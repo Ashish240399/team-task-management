@@ -2,6 +2,8 @@ import Link from "next/link";
 import { AlertTriangle, FolderPlus, Hand, ShieldAlert, Sparkles } from "lucide-react";
 import { requireAdminPage } from "@/server/auth";
 import { adminDashboard } from "@/server/queries";
+import { workloadNext2Weeks } from "@/server/insights";
+import { WorkloadBars } from "@/components/pages/workload-bars";
 import { PageHeader, Section, Empty, StatCard } from "@/components/pages/section";
 import { ProjectCard } from "@/components/pages/project-card";
 import { LiveNow } from "@/components/pages/live-now";
@@ -16,7 +18,8 @@ export const metadata = { title: "Dashboard" };
 
 export default async function DashboardPage() {
   const me = await requireAdminPage();
-  const d = await adminDashboard(me);
+  const [d, load] = await Promise.all([adminDashboard(me), workloadNext2Weeks()]);
+  const risky = d.projects.filter((p) => p.status === "active" && (p.health === "at_risk" || p.health === "will_miss")).length;
   const working = d.people.filter((p) => p.state === "working").length;
   const attention = d.overEstimate.length + d.staleDeps.length + d.needsReview.length + d.proposed.length;
 
@@ -30,7 +33,7 @@ export default async function DashboardPage() {
 
       <div className="mb-8 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label="Working now" value={`${working} / ${d.people.length}`} />
-        <StatCard label="Active projects" value={d.projects.filter((p) => p.status === "active").length} />
+        <StatCard label="Active projects" value={d.projects.filter((p) => p.status === "active").length} hint={risky ? <span className="font-medium text-destructive">{risky} at risk</span> : "All on track"} />
         <StatCard label="Open dependencies" value={d.openDeps.length} />
         <StatCard label="Needs attention" value={attention} className={attention ? "border-warning/50 bg-warning/5" : ""} />
       </div>
@@ -70,6 +73,9 @@ export default async function DashboardPage() {
         <aside className="space-y-8">
           <Section title="Today" count={d.people.length}>
             <LiveNow people={d.people} />
+          </Section>
+          <Section title="Workload · next 2 weeks" action={<Link href="/workload" className="text-xs font-medium text-primary hover:underline">Queues →</Link>}>
+            <WorkloadBars rows={load} />
           </Section>
           <Section title="Open dependencies" count={d.openDeps.length}>
             <DependencyList deps={d.openDeps.slice(0, 8)} me={me.id} isAdmin empty="No one is blocked." />

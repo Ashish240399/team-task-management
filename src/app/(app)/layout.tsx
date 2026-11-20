@@ -1,17 +1,18 @@
 import { Suspense } from "react";
 import { requireUser } from "@/server/auth";
 import { runningTimer, unreadCount } from "@/server/queries";
+import { approvalsCount } from "@/server/insights";
 import { AppShell } from "@/components/shell/app-shell";
 import { WorkProvider } from "@/components/work/work-provider";
 import { ItemDrawer } from "@/components/work/item-drawer";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const me = await requireUser();
-  const [running, unread] = await Promise.all([runningTimer(me), unreadCount(me)]);
+  const [running, unread, approvals] = await Promise.all([runningTimer(me), unreadCount(me), me.isAdmin ? approvalsCount() : Promise.resolve(0)]);
   return (
     <Suspense>
       <WorkProvider userId={me.id} running={running}>
-        <AppShell me={me} unread={unread}>{children}</AppShell>
+        <AppShell me={me} unread={unread} approvals={approvals}>{children}</AppShell>
         <ItemDrawer me={me.id} />
       </WorkProvider>
     </Suspense>

@@ -2,7 +2,9 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
-import { Bell, BarChart3, FolderKanban, Home, ListTodo, LogOut, TestTube2, Users, Timer } from "lucide-react";
+import { Bell, BarChart3, CalendarRange, FolderKanban, GanttChart, Home, Inbox, ListTodo, LogOut, Menu, ScrollText, Settings2, TestTube2, Trophy, Users, Timer } from "lucide-react";
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { PushToggle } from "@/components/shell/push-toggle";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -14,22 +16,50 @@ import { cn } from "@/lib/utils";
 
 type Me = { name: string; username: string; roles: string[]; isAdmin: boolean; isQa: boolean };
 
-function navFor(me: Me) {
+type NavItem = { href: string; label: string; short: string; icon: typeof Home; badge?: number };
+
+function navFor(me: Me, approvals: number): { tabs: NavItem[]; groups: { title?: string; items: NavItem[] }[] } {
   if (me.isAdmin) {
-    return [
+    const work: NavItem[] = [
       { href: "/dashboard", label: "Dashboard", short: "Home", icon: Home },
       { href: "/projects", label: "Projects", short: "Projects", icon: FolderKanban },
       { href: "/qa", label: "QA queue", short: "QA", icon: TestTube2 },
-      { href: "/users", label: "Team & logins", short: "Team", icon: Users },
-      { href: "/reports", label: "Daily reports", short: "Reports", icon: BarChart3 },
+      { href: "/approvals", label: "Approvals", short: "Approvals", icon: Inbox, badge: approvals },
+      { href: "/workload", label: "Workload & queues", short: "Workload", icon: GanttChart },
     ];
+    const reports: NavItem[] = [
+      { href: "/reports", label: "Daily report", short: "Daily", icon: BarChart3 },
+      { href: "/reports/timesheet", label: "Timesheet", short: "Timesheet", icon: CalendarRange },
+      { href: "/reports/scorecard", label: "Team scorecard", short: "Scorecard", icon: Trophy },
+    ];
+    const admin: NavItem[] = [
+      { href: "/users", label: "Team & logins", short: "Team", icon: Users },
+      { href: "/settings", label: "Settings", short: "Settings", icon: Settings2 },
+      { href: "/audit", label: "Audit log", short: "Audit", icon: ScrollText },
+    ];
+    return { tabs: work.slice(0, 4), groups: [{ items: work }, { title: "Reports", items: reports }, { title: "Admin", items: admin }] };
   }
-  return [
+  const work: NavItem[] = [
     { href: "/my-work", label: "My work", short: "My work", icon: ListTodo },
     ...(me.isQa ? [{ href: "/qa", label: "QA queue", short: "QA", icon: TestTube2 }] : []),
     { href: "/projects", label: "Projects", short: "Projects", icon: FolderKanban },
-    { href: "/reports", label: "My day", short: "My day", icon: BarChart3 },
   ];
+  const reports: NavItem[] = [
+    { href: "/reports", label: "My day", short: "My day", icon: BarChart3 },
+    { href: "/reports/timesheet", label: "My timesheet", short: "Timesheet", icon: CalendarRange },
+    { href: "/me", label: "My performance", short: "Me", icon: Trophy },
+  ];
+  return { tabs: [...work, reports[0]].slice(0, 4), groups: [{ items: work }, { title: "Reports", items: reports }] };
+}
+
+function SideLink({ n, active }: { n: NavItem; active: boolean }) {
+  return (
+    <Link href={n.href} className={cn("flex h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground", active && "bg-sidebar-accent text-sidebar-accent-foreground")}>
+      <n.icon className="size-4.5" />
+      <span className="flex-1">{n.label}</span>
+      {!!n.badge && <span className="rounded-full bg-destructive px-1.5 text-[11px] font-semibold leading-5 text-white">{n.badge}</span>}
+    </Link>
+  );
 }
 
 function Bell_({ initial }: { initial: number }) {
@@ -68,6 +98,8 @@ function UserMenu({ me }: { me: Me }) {
           <p className="text-xs font-normal text-muted-foreground">@{me.username} · {me.roles.join(", ")}</p>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
+        <div className="px-1 py-1"><PushToggle compact /></div>
+        <DropdownMenuSeparator />
         <DropdownMenuItem className="py-2 text-destructive focus:text-destructive" onSelect={() => logoutAction()}>
           <LogOut />Log out
         </DropdownMenuItem>
@@ -76,10 +108,15 @@ function UserMenu({ me }: { me: Me }) {
   );
 }
 
-export function AppShell({ me, unread, children }: { me: Me; unread: number; children: ReactNode }) {
+export function AppShell({ me, unread, approvals = 0, children }: { me: Me; unread: number; approvals?: number; children: ReactNode }) {
   const pathname = usePathname();
-  const nav = navFor(me);
-  const active = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
+  const nav = navFor(me, approvals);
+  const [moreOpen, setMoreOpen] = useState(false);
+  useEffect(() => setMoreOpen(false), [pathname]);
+  const hrefs = nav.groups.flatMap((g) => g.items.map((i) => i.href));
+  const matches = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
+  const best = hrefs.filter(matches).sort((a, b) => b.length - a.length)[0];
+  const active = (href: string) => href === best;
 
   return (
     <div className="min-h-dvh md:pl-60">
@@ -89,12 +126,12 @@ export function AppShell({ me, unread, children }: { me: Me; unread: number; chi
           <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground"><Timer className="size-4.5" /></span>
           TeamTrack
         </Link>
-        <nav className="flex-1 space-y-1 px-3">
-          {nav.map((n) => (
-            <Link key={n.href} href={n.href} className={cn("flex h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground", active(n.href) && "bg-sidebar-accent text-sidebar-accent-foreground")}>
-              <n.icon className="size-4.5" />
-              {n.label}
-            </Link>
+        <nav className="flex-1 space-y-4 overflow-y-auto px-3 pb-4">
+          {nav.groups.map((g, gi) => (
+            <div key={gi} className="space-y-1">
+              {g.title && <p className="px-3 pt-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70">{g.title}</p>}
+              {g.items.map((n) => <SideLink key={n.href} n={n} active={active(n.href)} />)}
+            </div>
           ))}
         </nav>
         <div className="border-t p-3 text-xs text-muted-foreground">Start the timer when you start, pause it for every break.</div>
@@ -117,13 +154,31 @@ export function AppShell({ me, unread, children }: { me: Me; unread: number; chi
       <main className="mx-auto max-w-6xl px-4 pb-40 pt-4 md:px-6 md:pb-12 md:pt-6">{children}</main>
 
       {/* Mobile bottom tabs */}
-      <nav className="fixed inset-x-0 bottom-0 z-40 grid border-t bg-background pb-[env(safe-area-inset-bottom)] md:hidden" style={{ gridTemplateColumns: `repeat(${nav.length}, minmax(0, 1fr))` }}>
-        {nav.map((n) => (
-          <Link key={n.href} href={n.href} className={cn("flex h-16 flex-col items-center justify-center gap-1 text-[11px] font-medium text-muted-foreground", active(n.href) && "text-primary")}>
+      <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t bg-background pb-[env(safe-area-inset-bottom)] md:hidden">
+        {nav.tabs.map((n) => (
+          <Link key={n.href} href={n.href} className={cn("relative flex h-16 flex-col items-center justify-center gap-1 text-[11px] font-medium text-muted-foreground", active(n.href) && "text-primary")}>
             <n.icon className="size-5" />
             {n.short}
+            {!!n.badge && <span className="absolute right-[22%] top-2 min-w-4 rounded-full bg-destructive px-1 text-center text-[10px] leading-4 text-white">{n.badge}</span>}
           </Link>
         ))}
+        <Sheet open={moreOpen} onOpenChange={setMoreOpen}>
+          <SheetTrigger asChild>
+            <button className="flex h-16 flex-col items-center justify-center gap-1 text-[11px] font-medium text-muted-foreground"><Menu className="size-5" />More</button>
+          </SheetTrigger>
+          <SheetContent side="bottom" className="max-h-[85dvh] overflow-y-auto rounded-t-2xl pb-[calc(1rem+env(safe-area-inset-bottom))]">
+            <SheetHeader><SheetTitle>Menu</SheetTitle></SheetHeader>
+            <div className="space-y-4 px-4">
+              {nav.groups.map((g, gi) => (
+                <div key={gi} className="space-y-1">
+                  {g.title && <p className="px-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70">{g.title}</p>}
+                  {g.items.map((n) => <SideLink key={n.href} n={n} active={active(n.href)} />)}
+                </div>
+              ))}
+              <PushToggle />
+            </div>
+          </SheetContent>
+        </Sheet>
       </nav>
     </div>
   );

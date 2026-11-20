@@ -1,6 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
-import { CalendarDays, ChevronRight, Pencil, Plus, Users, History } from "lucide-react";
+import { ChevronRight, GitPullRequestArrow, Pencil, Plus, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
@@ -8,39 +8,45 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { StatusBadge, ProjectStatusBadge, PriorityBadge } from "@/components/badges";
+import { HealthBadge } from "@/components/health-badge";
 import { useWork } from "@/components/work/work-provider";
 import { ItemActions } from "@/components/work/item-actions";
 import { Empty } from "@/components/pages/section";
 import { daysLeft } from "@/components/pages/project-card";
 import { ItemFormDialog } from "./item-form";
 import { ProjectFormDialog, DateChangeDialog } from "./project-form";
+import { ChangeRequestDialog } from "./change-request-dialog";
+import { ProjectTimeline } from "./project-timeline";
+import { ProjectBoard } from "./project-board";
+import { ProjectChanges } from "./project-changes";
+import { ProjectReport } from "./project-report";
 import { buildTree, type TreeNode } from "./tree";
 import { formatDuration } from "@/lib/domain/time";
-import { STATUS_LABEL, type Status } from "@/lib/domain/workflow";
 import { fmtDate, hoursLabel, initials } from "@/lib/format";
 import type { ItemRow, UserLite, projectDetail } from "@/server/queries";
+import type { projectPlan, projectReport } from "@/server/insights";
 import { cn } from "@/lib/utils";
 
 type D = Awaited<ReturnType<typeof projectDetail>>;
+type Plan = Awaited<ReturnType<typeof projectPlan>>;
+type Report = Awaited<ReturnType<typeof projectReport>>;
+type Proj = Plan["items"];
 
-const BOARD: { title: string; statuses: Status[] }[] = [
-  { title: "To Do", statuses: ["todo"] },
-  { title: "In Progress", statuses: ["in_progress", "paused", "qa_failed"] },
-  { title: "Blocked", statuses: ["blocked"] },
-  { title: "QA", statuses: ["ready_for_qa", "in_qa"] },
-  { title: "Done", statuses: ["done"] },
-];
-
-export function ProjectView({ d, users, me }: { d: D; users: UserLite[]; me: { id: string; isAdmin: boolean } }) {
+export function ProjectView({ d, plan, report, users, me }: { d: D; plan: Plan; report: Report; users: UserLite[]; me: { id: string; isAdmin: boolean } }) {
   const { project: p, stats } = d;
   const tree = useMemo(() => buildTree(d.items), [d.items]);
   const [addTask, setAddTask] = useState(false);
+  const [cr, setCr] = useState(false);
   const [edit, setEdit] = useState(false);
   const [dateField, setDateField] = useState<"startDate" | "deadline" | null>(null);
   const memberName = (id: string | null) => d.members.find((m) => m.id === id)?.name ?? "Unassigned";
   const pct = stats?.estimateHours ? Math.round((stats.doneHours / stats.estimateHours) * 100) : 0;
   const left = daysLeft(p.deadline);
   const leaves = d.items.filter((i) => !i.hasSubtasks && !i.isProposed);
+  const active = p.status === "active";
+  const live = ["planning", "active", "on_hold"].includes(p.status);
+  const deadline = p.deadline.slice(0, 10);
+  const itemTitle = (id: string) => d.items.find((i) => i.id === id)?.title ?? "";
 
   return (
     <>
@@ -55,22 +61,28 @@ export function ProjectView({ d, users, me }: { d: D; users: UserLite[]; me: { i
             <ProjectStatusBadge status={p.status} />
             <PriorityBadge priority={p.priority as never} />
             {me.isAdmin && <Button variant="outline" size="sm" onClick={() => setEdit(true)}><Pencil />Edit</Button>}
-            {me.isAdmin && <Button size="sm" onClick={() => setAddTask(true)}><Plus />Add task</Button>}
+            {me.isAdmin && active && <Button size="sm" onClick={() => setCr(true)}><GitPullRequestArrow />Change request</Button>}
+            {me.isAdmin && !active && live && <Button size="sm" onClick={() => setAddTask(true)}><Plus />Add task</Button>}
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
           <DateCard label="Start" value={p.startDate} editable={me.isAdmin} onEdit={() => setDateField("startDate")} />
-          <DateCard label="Deadline" value={p.deadline} editable={me.isAdmin} onEdit={() => setDateField("deadline")} hint={left < 0 ? `${-left} days late` : left === 0 ? "Due today" : `${left} days left`} danger={left < 0} />
+          <DateCard label="Deadline" value={p.deadline} editable={me.isAdmin} onEdit={() => setDateField("deadline")} hint={left < 0 ? `${-left} days late` : left === 0 ? "Due today" : `${left} days left`} danger={left < 0 && p.status !== "completed"} />
+          <Card className="gap-1 p-4">
+            <p className="text-xs text-muted-foreground">Projected finish</p>
+            <p className="text-lg font-semibold">{plan.finish ? fmtDate(plan.finish, { day: "numeric", month: "short" }) : live ? "Nothing left" : "—"}</p>
+            {live && <HealthBadge health={plan.health} className="w-fit" />}
+          </Card>
           <Card className="gap-1 p-4">
             <p className="text-xs text-muted-foreground">Progress (by hours)</p>
             <p className="text-2xl font-semibold">{pct}%</p>
             <Progress value={pct} className="h-1.5" />
           </Card>
-          <Card className="gap-1 p-4">
+          <Card className="col-span-2 gap-1 p-4 lg:col-span-1">
             <p className="text-xs text-muted-foreground">Hours</p>
             <p className="text-sm"><b>{hoursLabel(stats?.estimateHours ?? 0)}</b> planned</p>
-            <p className="text-sm"><b>{formatDuration(stats?.loggedMin ?? 0)}</b> logged</p>
+            <p className="text-sm"><b>{formatDuration(stats?.loggedMin ?? 0)}</b> logged · <b>{hoursLabel(Object.values(plan.items).reduce((s, x) => s + x.remainingHours, 0))}</b> left</p>
           </Card>
         </div>
 
@@ -91,53 +103,37 @@ export function ProjectView({ d, users, me }: { d: D; users: UserLite[]; me: { i
       </div>
 
       <Tabs defaultValue="list">
-        <TabsList>
-          <TabsTrigger value="list">List</TabsTrigger>
-          <TabsTrigger value="board">Board</TabsTrigger>
-          <TabsTrigger value="history"><History className="size-3.5" />History</TabsTrigger>
-        </TabsList>
+        <div className="-mx-4 overflow-x-auto px-4 md:mx-0 md:px-0">
+          <TabsList>
+            <TabsTrigger value="list">List</TabsTrigger>
+            <TabsTrigger value="board">Board</TabsTrigger>
+            <TabsTrigger value="timeline">Timeline</TabsTrigger>
+            <TabsTrigger value="changes">Changes</TabsTrigger>
+            <TabsTrigger value="report">Report</TabsTrigger>
+          </TabsList>
+        </div>
 
         <TabsContent value="list" className="pt-4">
           {tree.length ? (
-            <Card className="gap-0 divide-y p-0">{tree.map((t) => <TaskRow key={t.id} t={t} me={me} memberName={memberName} />)}</Card>
+            <Card className="gap-0 divide-y p-0">{tree.map((t) => <TaskRow key={t.id} t={t} me={me} memberName={memberName} plan={plan.items} />)}</Card>
           ) : (
             <Empty title="No tasks yet" hint={me.isAdmin ? "Add tasks with an assignee and an hour estimate. Break bigger ones into subtasks." : "The admin hasn’t added tasks yet."} />
           )}
         </TabsContent>
 
-        <TabsContent value="board" className="pt-4">
-          <div className="-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-2 md:mx-0 md:grid md:grid-cols-5 md:px-0">
-            {BOARD.map((col) => {
-              const items = leaves.filter((i) => col.statuses.includes(i.status));
-              return (
-                <div key={col.title} className="w-72 shrink-0 snap-start space-y-2 rounded-xl bg-muted/50 p-2 md:w-auto">
-                  <p className="flex items-center justify-between px-1 text-sm font-semibold">{col.title}<span className="text-xs text-muted-foreground">{items.length}</span></p>
-                  {items.map((i) => <BoardCard key={i.id} i={i} memberName={memberName} />)}
-                </div>
-              );
-            })}
-          </div>
+        <TabsContent value="board" className="pt-4"><ProjectBoard items={leaves} memberName={memberName} canDrag={me.isAdmin} /></TabsContent>
+
+        <TabsContent value="timeline" className="pt-4">
+          <ProjectTimeline tree={tree} plan={plan.items} today={plan.today} startDate={p.startDate.slice(0, 10)} deadline={deadline} memberName={memberName} />
         </TabsContent>
 
-        <TabsContent value="history" className="pt-4">
-          <Card className="gap-0 divide-y p-0">
-            {[...(p.dateHistory ?? [])].reverse().map((h, i) => (
-              <div key={i} className="flex flex-wrap items-center gap-2 px-4 py-3 text-sm">
-                <CalendarDays className="size-4 text-muted-foreground" />
-                <span className="font-medium">{h.field === "deadline" ? "Deadline" : "Start date"}</span>
-                <span className="text-muted-foreground line-through">{fmtDate(h.from)}</span>
-                <ChevronRight className="size-3.5" />
-                <span className="font-medium">{fmtDate(h.to)}</span>
-                <span className="text-muted-foreground">— {h.reason}</span>
-                <span className="ml-auto text-xs text-muted-foreground">{fmtDate(h.at)}</span>
-              </div>
-            ))}
-            {!p.dateHistory?.length && <p className="p-6 text-center text-sm text-muted-foreground">Dates haven’t changed since the project was created.</p>}
-          </Card>
-        </TabsContent>
+        <TabsContent value="changes" className="pt-4"><ProjectChanges plan={plan} dateHistory={p.dateHistory ?? []} itemTitle={itemTitle} /></TabsContent>
+
+        <TabsContent value="report" className="pt-4"><ProjectReport r={report} health={plan.health} finish={plan.finish} deadline={deadline} /></TabsContent>
       </Tabs>
 
       {addTask && <ItemFormDialog open onOpenChange={setAddTask} projectId={p.id} members={d.members} />}
+      {cr && <ChangeRequestDialog open onOpenChange={setCr} projectId={p.id} items={d.items} members={d.members} />}
       {edit && <ProjectFormDialog open onOpenChange={setEdit} users={users} initial={{ id: p.id, name: p.name, description: p.description, priority: p.priority, status: p.status, memberIds: p.memberIds }} />}
       {dateField && <DateChangeDialog open onOpenChange={(o) => !o && setDateField(null)} projectId={p.id} field={dateField} current={p[dateField]} />}
     </>
@@ -157,24 +153,26 @@ function DateCard({ label, value, hint, editable, onEdit, danger }: { label: str
   );
 }
 
-function TaskRow({ t, me, memberName }: { t: TreeNode; me: { id: string; isAdmin: boolean }; memberName: (id: string | null) => string }) {
+function TaskRow({ t, me, memberName, plan }: { t: TreeNode; me: { id: string; isAdmin: boolean }; memberName: (id: string | null) => string; plan: Proj }) {
   const [open, setOpen] = useState(true);
   const has = t.children.length > 0;
+  const finishes = t.children.map((c) => plan[c.id]?.finish).filter(Boolean).sort() as string[];
+  const finish = has ? finishes.at(-1) ?? null : plan[t.id]?.finish ?? null;
   return (
     <div>
-      <ItemLine i={t} me={me} memberName={memberName} est={t.rollup.estimateHours} logged={t.rollup.loggedMin} toggle={has ? () => setOpen((o) => !o) : undefined} open={open} />
+      <ItemLine i={t} me={me} memberName={memberName} est={t.rollup.estimateHours} logged={t.rollup.loggedMin} finish={finish} over={plan[t.id]?.overEstimate} toggle={has ? () => setOpen((o) => !o) : undefined} open={open} />
       {has && open && (
         <div className="border-t bg-muted/20">
-          {t.children.map((c) => <ItemLine key={c.id} i={c} me={me} memberName={memberName} est={c.estimateHours} logged={c.loggedMin} indent />)}
+          {t.children.map((c) => <ItemLine key={c.id} i={c} me={me} memberName={memberName} est={c.estimateHours} logged={c.loggedMin} finish={plan[c.id]?.finish ?? null} over={plan[c.id]?.overEstimate} indent />)}
         </div>
       )}
     </div>
   );
 }
 
-function ItemLine({ i, me, memberName, est, logged, indent, toggle, open }: { i: ItemRow; me: { id: string; isAdmin: boolean }; memberName: (id: string | null) => string; est: number; logged: number; indent?: boolean; toggle?: () => void; open?: boolean }) {
+function ItemLine({ i, me, memberName, est, logged, finish, over: overFlag, indent, toggle, open }: { i: ItemRow; me: { id: string; isAdmin: boolean }; memberName: (id: string | null) => string; est: number; logged: number; finish: string | null; over?: boolean; indent?: boolean; toggle?: () => void; open?: boolean }) {
   const w = useWork();
-  const over = est > 0 && logged > est * 60;
+  const over = overFlag || (est > 0 && logged > est * 60);
   return (
     <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 hover:bg-muted/40", indent && "pl-10")}>
       {toggle ? (
@@ -183,25 +181,19 @@ function ItemLine({ i, me, memberName, est, logged, indent, toggle, open }: { i:
         !indent && <span className="w-6" />
       )}
       <button className="min-w-0 flex-1 text-left" onClick={() => w.openItem(i.id)}>
-        <span className="block truncate text-sm font-medium">{i.title}{i.isProposed && <span className="ml-2 text-xs font-normal text-warning-foreground dark:text-warning">proposed</span>}</span>
-        <span className="block text-xs text-muted-foreground">{memberName(i.assigneeId)} · <span className={cn(over && "text-destructive")}>{formatDuration(logged)} / {hoursLabel(est)}</span>{i.qaCycles > 0 && ` · ${i.qaCycles} QA fail${i.qaCycles > 1 ? "s" : ""}`}</span>
+        <span className="block truncate text-sm font-medium">
+          {i.title}
+          {i.isProposed && <span className="ml-2 text-xs font-normal text-warning-foreground dark:text-warning">proposed</span>}
+          {(i as ItemRow & { tags?: string[] }).tags?.includes("Added mid-project") && <span className="ml-2 text-xs font-normal text-primary">added mid-project</span>}
+        </span>
+        <span className="block text-xs text-muted-foreground">
+          {memberName(i.assigneeId)} · <span className={cn(over && "text-destructive")}>{formatDuration(logged)} / {hoursLabel(est)}</span>
+          {i.status !== "done" && finish && ` · finish ${fmtDate(finish, { day: "numeric", month: "short" })}`}
+          {i.qaCycles > 0 && ` · ${i.qaCycles} QA fail${i.qaCycles > 1 ? "s" : ""}`}
+        </span>
       </button>
       <StatusBadge status={i.status} />
       <ItemActions item={i} can={{ work: i.assigneeId === me.id, qa: false, recordQa: false }} className="w-full justify-end sm:w-auto" />
     </div>
-  );
-}
-
-function BoardCard({ i, memberName }: { i: ItemRow; memberName: (id: string | null) => string }) {
-  const w = useWork();
-  return (
-    <button onClick={() => w.openItem(i.id)} className="block w-full space-y-2 rounded-lg border bg-card p-3 text-left shadow-xs hover:shadow-md">
-      <p className="text-sm font-medium leading-snug">{i.title}</p>
-      <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-        <span className="truncate">{memberName(i.assigneeId)}</span>
-        <span>{formatDuration(i.loggedMin)} / {hoursLabel(i.estimateHours)}</span>
-      </div>
-      {i.status !== "todo" && i.status !== "done" && <span className="text-xs text-muted-foreground">{STATUS_LABEL[i.status]}</span>}
-    </button>
   );
 }

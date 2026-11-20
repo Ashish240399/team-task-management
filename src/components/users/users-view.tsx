@@ -70,7 +70,7 @@ function UserCard({ u, me, onEdit, onReset }: { u: U; me: string; onEdit: () => 
       <div className="flex items-start gap-3">
         <Avatar className="size-10"><AvatarFallback className="bg-primary/10 font-semibold text-primary">{initials(u.name)}</AvatarFallback></Avatar>
         <div className="min-w-0 flex-1">
-          <p className="truncate font-medium">{u.name}</p>
+          <Link href={isAdmin ? "#" : `/users/${u.id}`} className="block truncate font-medium hover:underline">{u.name}</Link>
           <div className="mt-1 flex flex-wrap gap-1">
             {u.roles.map((r) => <Badge key={r} variant={r === "admin" ? "default" : "outline"} className="capitalize">{r === "qa" ? "QA" : r}</Badge>)}
             {!u.isActive && <Badge variant="destructive">Deactivated</Badge>}
@@ -83,6 +83,7 @@ function UserCard({ u, me, onEdit, onReset }: { u: U; me: string; onEdit: () => 
             <DropdownMenuContent align="end" className="w-52">
               <DropdownMenuItem onSelect={onEdit}><Pencil />Edit details</DropdownMenuItem>
               <DropdownMenuItem onSelect={onReset}><KeyRound />Reset password</DropdownMenuItem>
+              <DropdownMenuItem asChild><Link href={`/users/${u.id}`}><BarChart3 />Profile, performance & leave</Link></DropdownMenuItem>
               <DropdownMenuItem asChild><Link href={`/reports?user=${u.id}`}><BarChart3 />Daily report</Link></DropdownMenuItem>
               {u.locked && <DropdownMenuItem onSelect={() => act(() => unlockAction(u.id), "Unlocked")}><Lock />Unlock</DropdownMenuItem>}
               <DropdownMenuItem onSelect={() => act(async () => { const r = await forceLogoutAction(u.id); return r.ok ? { ok: true } : r; }, "Signed out everywhere")}><LogOut />Force logout</DropdownMenuItem>

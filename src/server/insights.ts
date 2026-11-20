@@ -191,7 +191,7 @@ export async function projectReport(user: CurrentUser, projectId: string) {
     number: s.number,
     developer: name(s.developerId),
     submittedAt: s.submittedAt.toISOString(),
-    commits: s.commits.map((c: { url?: string | null; commitId?: string | null; repo?: string | null; description?: string | null }) => ({ url: c.url ?? "", commitId: c.commitId ?? "", repo: c.repo ?? "", description: c.description ?? "" })),
+    commits: (s.commits as { url?: string | null; commitId?: string | null; repo?: string | null; description?: string | null }[]).map((c): { url: string; commitId: string; repo: string; description: string } => ({ url: c.url ?? "", commitId: c.commitId ?? "", repo: c.repo ?? "", description: c.description ?? "" })),
     fixDescription: s.fixDescription ?? null,
     qaResult: s.qa?.result ?? "pending",
     qaReason: s.qa?.reason ?? null,

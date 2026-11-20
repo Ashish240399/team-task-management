@@ -7,6 +7,7 @@ import { run } from "@/server/action";
 import { audit } from "@/server/audit";
 import { env } from "@/server/env";
 import { Session, User } from "@/server/models";
+import { getSettings } from "@/server/work";
 import { decryptSecret, encryptSecret, generatePassword } from "@/lib/domain/credentials";
 import { userSchema, userUpdateSchema } from "@/lib/validation";
 import type { z } from "zod";
@@ -31,7 +32,8 @@ export async function createUserAction(input: z.input<typeof userSchema>) {
     const v = userSchema.parse(input);
     if (await User.exists({ username: v.username })) throw new UserError(`The username "${v.username}" is taken.`);
     const { password, ...rest } = v;
-    const u = await User.create({ ...rest, ...(await secrets(password)) });
+    const { defaultWorkDays } = await getSettings();
+    const u = await User.create({ ...rest, workDays: defaultWorkDays, ...(await secrets(password)) });
     await audit(admin.id, "user", u.id, "create", null, rest);
     refresh();
   });

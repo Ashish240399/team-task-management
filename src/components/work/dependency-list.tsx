@@ -7,6 +7,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { dependencyAction } from "@/app/actions/work";
+import { convertDependencyAction } from "@/app/actions/admin";
+import { ResponsiveDialog } from "./work-provider";
+import { Label } from "@/components/ui/label";
 import { DEP_LABEL, type DepAction } from "@/lib/domain/dependencies";
 import { fmtDate, timeAgo } from "@/lib/format";
 import type { DepRow } from "@/server/queries";
@@ -77,6 +80,8 @@ function DependencyRow({ d, me, isAdmin, showItem }: { d: DepRow; me: string; is
         <div className="flex flex-wrap gap-2">
           {amProvider && d.status === "open" && <Button size="sm" variant="outline" disabled={pending} onClick={() => act("acknowledge")}>Acknowledge</Button>}
           {amProvider && (d.status === "open" || d.status === "acknowledged") && <Button size="sm" disabled={pending} onClick={() => setNoteFor("deliver")}>Mark delivered</Button>}
+          {isAdmin && !d.providerItemId && d.status !== "resolved" && <ConvertButton d={d} />}
+          {d.providerItemId && <Button size="sm" variant="ghost" onClick={() => w.openItem(d.providerItemId!)}>Open task</Button>}
           {amRequester && d.status === "delivered" && (
             <>
               <Button size="sm" className="bg-success text-success-foreground hover:bg-success/90" disabled={pending} onClick={() => act("resolve")}>Got it — resolve</Button>
@@ -86,5 +91,35 @@ function DependencyRow({ d, me, isAdmin, showItem }: { d: DepRow; me: string; is
         </div>
       )}
     </li>
+  );
+}
+
+/** DEP-6: turn a request that is really new work into a task for the provider. */
+function ConvertButton({ d }: { d: DepRow }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [title, setTitle] = useState(d.description.slice(0, 80));
+  const [hours, setHours] = useState("");
+  const [pending, start] = useTransition();
+  return (
+    <>
+      <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>Make it a task</Button>
+      <ResponsiveDialog open={open} onOpenChange={setOpen} title="Convert to a task" description={`A task for ${d.providerName}. “${d.itemTitle}” will wait for it.`}>
+        <form className="space-y-3" onSubmit={(e) => {
+          e.preventDefault();
+          start(async () => {
+            const r = await convertDependencyAction(d.id, { title, estimateHours: Number(hours) });
+            if (!r.ok) return void toast.error(r.error);
+            toast.success("Task created");
+            setOpen(false);
+            router.refresh();
+          });
+        }}>
+          <div className="space-y-2"><Label htmlFor={`cv-t-${d.id}`}>Title</Label><Input id={`cv-t-${d.id}`} className="h-10" value={title} onChange={(e) => setTitle(e.target.value)} /></div>
+          <div className="space-y-2"><Label htmlFor={`cv-h-${d.id}`}>Estimate (hours)</Label><Input id={`cv-h-${d.id}`} type="number" step={0.25} min={0.25} className="h-10 w-28" value={hours} onChange={(e) => setHours(e.target.value)} /></div>
+          <Button className="h-11 w-full" disabled={pending || !title.trim() || !hours}>Create task</Button>
+        </form>
+      </ResponsiveDialog>
+    </>
   );
 }

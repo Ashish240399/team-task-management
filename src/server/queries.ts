@@ -5,6 +5,7 @@ import { Activity, Comment, Dependency, Notification, Project, Submission, TimeL
 import { UserError, type CurrentUser } from "./auth";
 import { serialize } from "./serialize";
 import { assertCanView, getRunningLog, getSettings } from "./work";
+import { getProjection } from "./planning";
 import { workDateOf, startOfWorkDate } from "@/lib/domain/time";
 import { dailyReport, taskTimeReport } from "@/lib/domain/reports";
 import { canQaItem, canWorkOnItem } from "@/lib/domain/permissions";
@@ -33,6 +34,8 @@ export type ItemRow = {
   createdAt: string;
   loggedMin: number;
   hasSubtasks?: boolean;
+  tags?: string[];
+  blockedByItemIds?: string[];
 };
 
 export async function itemMinutes(itemIds: Types.ObjectId[]) {
@@ -149,6 +152,7 @@ export type DepRow = {
   neededBy: string | null;
   status: "open" | "acknowledged" | "delivered" | "resolved";
   keepWorking: boolean;
+  providerItemId: string | null;
   createdAt: string;
   events: { status: string; by: string; at: string; note?: string | null }[];
 };
@@ -206,6 +210,8 @@ export type ProjectCard = {
   itemCount: number;
   doneCount: number;
   openDeps: number;
+  health: "on_track" | "at_risk" | "will_miss" | null;
+  projectedFinish: string | null;
 };
 
 export async function projectCards(user: CurrentUser): Promise<ProjectCard[]> {
@@ -217,6 +223,7 @@ export async function projectCards(user: CurrentUser): Promise<ProjectCard[]> {
   const parentIds = new Set(items.filter((i) => i.parentId).map((i) => i.parentId!.toString()));
   const leaves = items.filter((i) => !parentIds.has(i._id.toString()));
   const mins = await itemMinutes(leaves.map((l) => l._id));
+  const health = (await getProjection()).projects;
   const deps = await Dependency.aggregate<{ _id: Types.ObjectId; n: number }>([
     { $match: { projectId: { $in: ids }, status: { $ne: "resolved" } } },
     { $group: { _id: "$projectId", n: { $sum: 1 } } },
@@ -232,6 +239,8 @@ export async function projectCards(user: CurrentUser): Promise<ProjectCard[]> {
       itemCount: mine.length,
       doneCount: mine.filter((i) => i.status === "done").length,
       openDeps: deps.find((d) => d._id.equals(p._id))?.n ?? 0,
+      health: health[p._id.toString()]?.health ?? null,
+      projectedFinish: health[p._id.toString()]?.finish ?? null,
     };
   });
 }
@@ -278,6 +287,9 @@ export async function itemDetail(user: CurrentUser, id: string) {
   );
   const assigneeId = item.assigneeId?.toString() ?? null;
   const [row] = await toRows([item]);
+  const proj = await getProjection();
+  const siblings = user.isAdmin ? await WorkItem.find({ projectId: item.projectId, _id: { $ne: item._id }, isProposed: false }, { title: 1, status: 1, parentId: 1 }).sort({ createdAt: 1 }).lean() : [];
+  const blockers = await WorkItem.find({ _id: { $in: item.blockedByItemIds ?? [] } }, { title: 1, status: 1 }).lean();
   return {
     item: { ...row, parentTitle: parent?.title ?? null, projectCode: project.code, projectName: project.name },
     subtasks: await toRows(subtasks),
@@ -289,6 +301,10 @@ export async function itemDetail(user: CurrentUser, id: string) {
     report,
     members: serialize<UserLite[]>(members),
     users: await allUsersLite(),
+    plan: proj.items[id] ?? null,
+    projectStatus: project.status as string,
+    blockedBy: blockers.map((b) => ({ id: b._id.toString(), title: b.title, status: b.status as Status })),
+    projectItems: siblings.map((x) => ({ id: x._id.toString(), title: x.title, isSubtask: !!x.parentId })),
     can: {
       work: canWorkOnItem(user, { assigneeId }),
       qa: canQaItem(user, { assigneeId }) && item.status === "ready_for_qa",

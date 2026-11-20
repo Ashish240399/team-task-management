@@ -23,6 +23,7 @@ export function ItemFormDialog({
   parentTitle,
   members,
   initial,
+  lockEstimate,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
@@ -31,6 +32,7 @@ export function ItemFormDialog({
   parentTitle?: string;
   members: UserLite[];
   initial?: Initial;
+  lockEstimate?: boolean;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -73,7 +75,7 @@ export function ItemFormDialog({
           </div>
           <div className="space-y-2">
             <Label htmlFor="it-est">Estimate (hours)</Label>
-            <Input id="it-est" className="h-10" type="number" inputMode="decimal" min={0.25} step={0.25} value={f.estimateHours} onChange={(e) => set({ estimateHours: e.target.value })} placeholder="4" />
+            <Input id="it-est" disabled={lockEstimate} title={lockEstimate ? "Active project: change estimates through a Change Request" : undefined} className="h-10" type="number" inputMode="decimal" min={0.25} step={0.25} value={f.estimateHours} onChange={(e) => set({ estimateHours: e.target.value })} placeholder="4" />
           </div>
           <div className="space-y-2">
             <Label>Priority</Label>

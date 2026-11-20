@@ -2,7 +2,12 @@
 import { useCallback, useEffect, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { CornerDownRight, ExternalLink, GitCommitHorizontal, Pencil, Plus, ShieldAlert, Clock, MessageSquare } from "lucide-react";
+import { CornerDownRight, ExternalLink, GitCommitHorizontal, Pencil, Plus, ShieldAlert, Clock, MessageSquare, CalendarClock, Link2, CheckCheck } from "lucide-react";
+import { Checkbox } from "@/components/ui/checkbox";
+import { TimeEntryDialog } from "./time-entry-dialog";
+import { setBlockedByAction } from "@/app/actions/planning";
+import { fixCommitLinkAction } from "@/app/actions/admin";
+import { markReviewedAction } from "@/app/actions/time";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
@@ -23,7 +28,7 @@ import { addCommentAction, approveProposalAction, proposeSubtaskAction } from "@
 import { formatDuration } from "@/lib/domain/time";
 import { shortSha } from "@/lib/domain/commits";
 import { STATUSES, STATUS_LABEL, type Status } from "@/lib/domain/workflow";
-import { fmtDateTime, fmtTime, hoursLabel, timeAgo } from "@/lib/format";
+import { fmtDate, fmtDateTime, fmtTime, hoursLabel, timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 type Detail = Extract<Awaited<ReturnType<typeof getItemDetailAction>>, { ok: true }>["data"];
@@ -123,6 +128,32 @@ function DrawerBody({ d, me, reload }: { d: Detail; me: string; reload: () => vo
           </div>
         </div>
 
+        {(d.plan || d.blockedBy.length > 0 || d.can.admin) && (
+          <div className="space-y-2 rounded-lg border p-3 text-sm">
+            {d.plan && item.status !== "done" && (
+              <p className="flex flex-wrap items-center gap-2">
+                <CalendarClock className="size-4 text-muted-foreground" />
+                <span>Projected <b>{d.plan.start ? fmtDate(d.plan.start, { day: "numeric", month: "short" }) : "—"}</b> → <b>{d.plan.finish ? fmtDate(d.plan.finish, { day: "numeric", month: "short" }) : "—"}</b></span>
+                <span className="text-muted-foreground">· {hoursLabel(d.plan.remainingHours)} left</span>
+                {d.plan.overEstimate && <Badge variant="outline" className="text-destructive">Over estimate</Badge>}
+              </p>
+            )}
+            {(d.blockedBy.length > 0 || d.can.admin) && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Link2 className="size-4 text-muted-foreground" />
+                <span className="text-muted-foreground">Waits for:</span>
+                {d.blockedBy.map((b) => (
+                  <button key={b.id} onClick={() => w.openItem(b.id)} className="rounded-md bg-muted px-2 py-0.5 text-xs hover:underline">
+                    {b.title} {b.status === "done" ? "✓" : ""}
+                  </button>
+                ))}
+                {!d.blockedBy.length && <span className="text-xs text-muted-foreground">nothing</span>}
+                {d.can.admin && <BlockedByEditor d={d} onDone={reload} />}
+              </div>
+            )}
+          </div>
+        )}
+
         {item.description && <p className="whitespace-pre-wrap rounded-lg bg-muted/50 p-3 text-sm">{item.description}</p>}
 
         <Tabs defaultValue={item.submissionCount ? "history" : item.type === "task" && (d.subtasks.length || d.can.admin) ? "subtasks" : "deps"}>
@@ -146,18 +177,19 @@ function DrawerBody({ d, me, reload }: { d: Detail; me: string; reload: () => vo
                 </button>
               ))}
               {!d.subtasks.length && <p className="py-4 text-center text-sm text-muted-foreground">No subtasks.</p>}
-              {d.can.admin && <Button variant="outline" className="w-full" onClick={() => setAddSub(true)}><Plus />Add subtask</Button>}
+              {d.can.admin && d.projectStatus !== "active" && <Button variant="outline" className="w-full" onClick={() => setAddSub(true)}><Plus />Add subtask</Button>}
+              {d.can.admin && d.projectStatus === "active" && <p className="text-center text-xs text-muted-foreground">Active project: add subtasks with a Change Request on the project page.</p>}
               {d.can.propose && <ProposeSubtask parentId={item.id} onDone={reload} />}
             </TabsContent>
           )}
 
-          <TabsContent value="history" className="pt-3"><SubmissionHistory d={d} name={name} /></TabsContent>
+          <TabsContent value="history" className="pt-3"><SubmissionHistory d={d} name={name} onDone={reload} /></TabsContent>
 
           <TabsContent value="deps" className="space-y-3 pt-3">
             <DependencyList deps={d.dependencies} me={me} isAdmin={d.can.admin} showItem={false} empty="No dependencies on this item." />
           </TabsContent>
 
-          <TabsContent value="time" className="pt-3"><TimeTab d={d} name={name} /></TabsContent>
+          <TabsContent value="time" className="pt-3"><TimeTab d={d} name={name} me={me} onDone={reload} /></TabsContent>
 
           <TabsContent value="comments" className="pt-3"><Comments d={d} name={name} onDone={reload} /></TabsContent>
         </Tabs>
@@ -175,7 +207,7 @@ function DrawerBody({ d, me, reload }: { d: Detail; me: string; reload: () => vo
         </details>
       </div>
 
-      {edit && <ItemFormDialog open onOpenChange={(o) => { setEdit(o); if (!o) reload(); }} projectId={item.projectId} members={d.members} initial={item} />}
+      {edit && <ItemFormDialog open onOpenChange={(o) => { setEdit(o); if (!o) reload(); }} projectId={item.projectId} members={d.members} initial={item} lockEstimate={d.projectStatus === "active" && !item.isProposed} />}
       {addSub && <ItemFormDialog open onOpenChange={(o) => { setAddSub(o); if (!o) reload(); }} projectId={item.projectId} parentId={item.id} parentTitle={item.title} members={d.members} initial={{ assigneeId: item.assigneeId, qaRequired: item.qaRequired, priority: item.priority }} />}
     </>
   );
@@ -198,7 +230,8 @@ const QA_RESULT = {
 } as const;
 
 /** SUB-9: newest first, with clickable commit links and the QA said X → fixed by Y story. */
-function SubmissionHistory({ d, name }: { d: Detail; name: (id: string | null) => string }) {
+function SubmissionHistory({ d, name, onDone }: { d: Detail; name: (id: string | null) => string; onDone: () => void }) {
+  const [fix, setFix] = useState<{ subId: string; index: number; url: string } | null>(null);
   if (!d.submissions.length) return <p className="py-6 text-center text-sm text-muted-foreground">Nothing submitted yet. Use <b>Mark complete</b> when your code is pushed.</p>;
   return (
     <ol className="relative space-y-4 border-l pl-5">
@@ -215,8 +248,8 @@ function SubmissionHistory({ d, name }: { d: Detail; name: (id: string | null) =
               </div>
               {s.fixDescription && <p className="text-sm"><span className="font-medium">Fix:</span> {s.fixDescription}</p>}
               <ul className="space-y-1">
-                {s.commits.map((c) => (
-                  <li key={c.commitId}>
+                {s.commits.map((c, ci) => (
+                  <li key={c.commitId} className="flex items-start">
                     <a href={c.url} target="_blank" rel="noopener noreferrer" className="group flex items-start gap-2 rounded-md p-1.5 text-sm hover:bg-muted">
                       <GitCommitHorizontal className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
                       <span className="min-w-0 flex-1">
@@ -226,6 +259,9 @@ function SubmissionHistory({ d, name }: { d: Detail; name: (id: string | null) =
                       </span>
                       <ExternalLink className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
                     </a>
+                    {d.can.admin && (
+                      <Button variant="ghost" size="icon-xs" className="mt-1" aria-label="Fix this commit link" onClick={() => setFix({ subId: s.id, index: ci, url: c.url })}><Pencil /></Button>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -238,13 +274,70 @@ function SubmissionHistory({ d, name }: { d: Detail; name: (id: string | null) =
           </li>
         );
       })}
+      {fix && <FixLinkDialog fix={fix} onClose={() => setFix(null)} onDone={onDone} />}
     </ol>
   );
 }
 
+/** SUB-8: admin fixes a wrongly pasted link (audited). */
+function FixLinkDialog({ fix, onClose, onDone }: { fix: { subId: string; index: number; url: string }; onClose: () => void; onDone: () => void }) {
+  const [url, setUrl] = useState(fix.url);
+  const [pending, start] = useTransition();
+  return (
+    <ResponsiveDialog open onOpenChange={(o) => !o && onClose()} title="Fix commit link" description="The original link is kept in the audit log.">
+      <form className="space-y-3" onSubmit={(e) => {
+        e.preventDefault();
+        start(async () => {
+          const r = await fixCommitLinkAction(fix.subId, fix.index, url);
+          if (!r.ok) return void toast.error(r.error);
+          toast.success("Link fixed");
+          onClose();
+          onDone();
+        });
+      }}>
+        <Input className="h-10 font-mono text-xs" value={url} onChange={(e) => setUrl(e.target.value)} aria-label="Commit link" />
+        <Button className="h-11 w-full" disabled={pending || url === fix.url}>Save link</Button>
+      </form>
+    </ResponsiveDialog>
+  );
+}
+
+/** TSK-6: planning order — this item can't start until these are Done. */
+function BlockedByEditor({ d, onDone }: { d: Detail; onDone: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [sel, setSel] = useState<string[]>(d.blockedBy.map((b) => b.id));
+  const [pending, start] = useTransition();
+  return (
+    <>
+      <Button variant="ghost" size="xs" onClick={() => setOpen(true)}><Pencil />Edit</Button>
+      <ResponsiveDialog open={open} onOpenChange={setOpen} title="Can’t start until…" description="Used for planning order. The timeline won’t start this item before these finish.">
+        <div className="max-h-72 space-y-1 overflow-y-auto rounded-lg border p-2">
+          {d.projectItems.map((x) => (
+            <Label key={x.id} className={cn("flex items-center gap-2 rounded-md p-2 font-normal hover:bg-muted", x.isSubtask && "pl-6")}>
+              <Checkbox checked={sel.includes(x.id)} onCheckedChange={(c) => setSel(c ? [...sel, x.id] : sel.filter((y) => y !== x.id))} />
+              <span className="truncate">{x.title}</span>
+            </Label>
+          ))}
+          {!d.projectItems.length && <p className="p-3 text-sm text-muted-foreground">No other items in this project.</p>}
+        </div>
+        <Button className="mt-3 h-11 w-full" disabled={pending} onClick={() => start(async () => {
+          const r = await setBlockedByAction(d.item.id, sel);
+          if (!r.ok) return void toast.error(r.error);
+          toast.success("Saved");
+          setOpen(false);
+          onDone();
+        })}>Save</Button>
+      </ResponsiveDialog>
+    </>
+  );
+}
+
 /** RPT-4: per-task time report. */
-function TimeTab({ d, name }: { d: Detail; name: (id: string | null) => string }) {
+function TimeTab({ d, name, me, onDone }: { d: Detail; name: (id: string | null) => string; me: string; onDone: () => void }) {
   const r = d.report;
+  const [dlg, setDlg] = useState<{ kind: "correct" | "edit"; logId: string; startedAt: string; endedAt: string } | null>(null);
+  const [pending, start] = useTransition();
+  const [manual, setManual] = useState(false);
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-3 gap-2 text-center">
@@ -267,10 +360,26 @@ function TimeTab({ d, name }: { d: Detail; name: (id: string | null) => string }
             </span>
             {s.needsReview && <Badge variant="outline" className="text-warning-foreground dark:text-warning"><ShieldAlert />Review</Badge>}
             <span className="font-medium tabular-nums">{s.endedAt ? formatDuration(s.durationMin) : "running"}</span>
+            {s.endedAt && d.can.admin && (
+              <>
+                <Button variant="ghost" size="icon-xs" aria-label="Edit time entry" onClick={() => setDlg({ kind: "edit", logId: s.id, startedAt: s.startedAt, endedAt: s.endedAt! })}><Pencil /></Button>
+                {s.needsReview && <Button variant="ghost" size="icon-xs" aria-label="Mark reviewed" disabled={pending} onClick={() => start(async () => { const x = await markReviewedAction(s.id); if (!x.ok) toast.error(x.error); else onDone(); })}><CheckCheck /></Button>}
+              </>
+            )}
+            {s.endedAt && !d.can.admin && s.userId === me && (
+              <Button variant="ghost" size="xs" onClick={() => setDlg({ kind: "correct", logId: s.id, startedAt: s.startedAt, endedAt: s.endedAt! })}>Correct</Button>
+            )}
           </li>
         ))}
         {!d.segments.length && <li className="px-3 py-6 text-center text-muted-foreground">No time logged yet.</li>}
       </ul>
+      {d.can.work && (
+        <Button variant="outline" className="w-full" onClick={() => setManual(true)}>
+          <Plus />Add time manually
+        </Button>
+      )}
+      {manual && <TimeEntryDialog mode={{ kind: "manual", items: [{ id: d.item.id, title: d.item.title }], itemId: d.item.id }} onClose={() => setManual(false)} onDone={onDone} />}
+      {dlg && <TimeEntryDialog mode={dlg} onClose={() => setDlg(null)} onDone={onDone} />}
     </div>
   );
 }

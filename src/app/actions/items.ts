@@ -28,6 +28,9 @@ export async function createItemAction(projectId: string, parentId: string | nul
     const admin = await adminActor();
     const v = itemSchema.parse(input);
     await assertMember(projectId, v.assigneeId);
+    if ((await Project.findById(projectId, { status: 1 }).lean())?.status === "active") {
+      throw new UserError("This project is Active — add work through a Change Request so the baseline stays accurate.");
+    }
     if (parentId) {
       const parent = await loadItem(parentId);
       if (parent.parentId) throw new UserError("Subtasks can't have their own subtasks.");
@@ -54,6 +57,10 @@ export async function updateItemAction(itemId: string, input: ItemInput) {
     const item = await loadItem(itemId);
     await assertMember(item.projectId, v.assigneeId);
     const before = { title: item.title, assigneeId: item.assigneeId?.toString(), estimateHours: item.estimateHours, priority: item.priority, qaRequired: item.qaRequired };
+    const project = await Project.findById(item.projectId, { status: 1 }).lean();
+    if (project?.status === "active" && before.estimateHours !== v.estimateHours && !item.isProposed) {
+      throw new UserError("This project is Active — change estimates through a Change Request.");
+    }
     const reassigned = before.assigneeId !== v.assigneeId;
     Object.assign(item, v);
     await item.save();
@@ -128,6 +135,9 @@ export async function deleteItemAction(itemId: string) {
     await connectDb();
     const admin = await adminActor();
     const item = await loadItem(itemId);
+    if ((await Project.findById(item.projectId, { status: 1 }).lean())?.status === "active") {
+      throw new UserError("This project is Active — remove work through a Change Request.");
+    }
     const ids = [item._id, ...(await WorkItem.find({ parentId: item._id }, { _id: 1 }).lean()).map((k) => k._id)];
     if (await TimeLog.exists({ workItemId: { $in: ids } })) throw new UserError("Time has been logged on this item, so it can't be deleted.");
     await WorkItem.deleteMany({ _id: { $in: ids } });
