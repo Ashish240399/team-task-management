@@ -1,0 +1,103 @@
+"use client";
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Switch } from "@/components/ui/switch";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ResponsiveDialog } from "@/components/work/work-provider";
+import { createItemAction, updateItemAction } from "@/app/actions/items";
+import { PRIORITIES } from "@/lib/validation";
+import type { UserLite } from "@/server/queries";
+
+type Initial = { id?: string; title?: string; description?: string; priority?: string; assigneeId?: string | null; estimateHours?: number; qaRequired?: boolean };
+
+export function ItemFormDialog({
+  open,
+  onOpenChange,
+  projectId,
+  parentId = null,
+  parentTitle,
+  members,
+  initial,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  projectId: string;
+  parentId?: string | null;
+  parentTitle?: string;
+  members: UserLite[];
+  initial?: Initial;
+}) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const editing = !!initial?.id;
+  const [f, setF] = useState({
+    title: initial?.title ?? "",
+    description: initial?.description ?? "",
+    priority: initial?.priority ?? "medium",
+    assigneeId: initial?.assigneeId ?? "",
+    estimateHours: String(initial?.estimateHours ?? ""),
+    qaRequired: initial?.qaRequired ?? true,
+  });
+  const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
+  const title = editing ? "Edit item" : parentId ? "Add subtask" : "Add task";
+
+  const submit = () =>
+    start(async () => {
+      const input = { ...f, priority: f.priority as (typeof PRIORITIES)[number], estimateHours: Number(f.estimateHours) };
+      const r = editing ? await updateItemAction(initial!.id!, input) : await createItemAction(projectId, parentId, input);
+      if (!r.ok) return void toast.error(r.error);
+      toast.success(editing ? "Saved" : `${parentId ? "Subtask" : "Task"} added`);
+      onOpenChange(false);
+      router.refresh();
+    });
+
+  return (
+    <ResponsiveDialog open={open} onOpenChange={onOpenChange} title={title} description={parentTitle ? `Under “${parentTitle}”` : undefined}>
+      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+        <div className="space-y-2">
+          <Label htmlFor="it-title">Title</Label>
+          <Input id="it-title" className="h-10" autoFocus value={f.title} onChange={(e) => set({ title: e.target.value })} placeholder="e.g. Build login page" />
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div className="col-span-2 space-y-2 sm:col-span-1">
+            <Label>Assignee</Label>
+            <Select value={f.assigneeId} onValueChange={(v) => set({ assigneeId: v })}>
+              <SelectTrigger className="h-10 w-full"><SelectValue placeholder={members.length ? "Pick a person" : "Add members to the project first"} /></SelectTrigger>
+              <SelectContent>{members.map((m) => <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="it-est">Estimate (hours)</Label>
+            <Input id="it-est" className="h-10" type="number" inputMode="decimal" min={0.25} step={0.25} value={f.estimateHours} onChange={(e) => set({ estimateHours: e.target.value })} placeholder="4" />
+          </div>
+          <div className="space-y-2">
+            <Label>Priority</Label>
+            <Select value={f.priority} onValueChange={(v) => set({ priority: v })}>
+              <SelectTrigger className="h-10 w-full capitalize"><SelectValue /></SelectTrigger>
+              <SelectContent>{PRIORITIES.map((p) => <SelectItem key={p} value={p} className="capitalize">{p}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="it-desc">Description</Label>
+          <Textarea id="it-desc" rows={3} value={f.description} onChange={(e) => set({ description: e.target.value })} placeholder="What needs to be done? Acceptance criteria?" />
+        </div>
+        <Label className="flex items-center justify-between rounded-lg border p-3 font-normal">
+          <span>
+            QA required
+            <span className="block text-xs text-muted-foreground">A tester must pass it before it’s Done.</span>
+          </span>
+          <Switch checked={f.qaRequired} onCheckedChange={(v) => set({ qaRequired: v })} />
+        </Label>
+        <Button type="submit" size="lg" className="h-11 w-full" disabled={pending || !f.title.trim() || !f.assigneeId || !f.estimateHours}>
+          {pending ? "Saving…" : editing ? "Save changes" : title}
+        </Button>
+      </form>
+    </ResponsiveDialog>
+  );
+}

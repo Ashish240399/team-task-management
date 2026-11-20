@@ -1,0 +1,228 @@
+"use client";
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { toast } from "sonner";
+import { Copy, Eye, EyeOff, KeyRound, Lock, LogOut, MoreHorizontal, Pencil, Power, Sparkles, UserPlus, BarChart3 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { ResponsiveDialog } from "@/components/work/work-provider";
+import { createUserAction, forceLogoutAction, generatePasswordAction, resetPasswordAction, revealPasswordAction, setActiveAction, unlockAction, updateUserAction } from "@/app/actions/users";
+import type { usersAdmin } from "@/server/queries";
+import { hoursLabel, initials } from "@/lib/format";
+import { cn } from "@/lib/utils";
+
+type U = Awaited<ReturnType<typeof usersAdmin>>[number];
+
+export function UsersView({ users, me }: { users: U[]; me: string }) {
+  const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<U | null>(null);
+  const [resetting, setResetting] = useState<U | null>(null);
+  return (
+    <>
+      <div className="mb-4 flex justify-end"><Button onClick={() => setCreating(true)}><UserPlus />Add person</Button></div>
+      <div className="grid gap-3 md:grid-cols-2">
+        {users.map((u) => <UserCard key={u.id} u={u} me={me} onEdit={() => setEditing(u)} onReset={() => setResetting(u)} />)}
+      </div>
+      {creating && <UserDialog onClose={() => setCreating(false)} />}
+      {editing && <UserDialog user={editing} onClose={() => setEditing(null)} />}
+      {resetting && <ResetDialog user={resetting} onClose={() => setResetting(null)} />}
+    </>
+  );
+}
+
+function UserCard({ u, me, onEdit, onReset }: { u: U; me: string; onEdit: () => void; onReset: () => void }) {
+  const router = useRouter();
+  const [pw, setPw] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const isAdmin = u.roles.includes("admin");
+
+  const reveal = () =>
+    start(async () => {
+      if (pw) return setPw(null);
+      const r = await revealPasswordAction(u.id);
+      if (!r.ok) return void toast.error(r.error);
+      setPw(r.data);
+    });
+  const copy = (text: string, what: string) => navigator.clipboard.writeText(text).then(() => toast.success(`${what} copied`));
+  const copyPw = () =>
+    start(async () => {
+      const r = pw ? { ok: true as const, data: pw } : await revealPasswordAction(u.id);
+      if (!r.ok) return void toast.error(r.error);
+      copy(r.data, "Password");
+    });
+  const act = (fn: () => Promise<{ ok: boolean; error?: string }>, msg: string) =>
+    start(async () => {
+      const r = await fn();
+      if (!r.ok) return void toast.error(r.error);
+      toast.success(msg);
+      router.refresh();
+    });
+
+  return (
+    <Card className={cn("gap-3 p-4", !u.isActive && "opacity-60")}>
+      <div className="flex items-start gap-3">
+        <Avatar className="size-10"><AvatarFallback className="bg-primary/10 font-semibold text-primary">{initials(u.name)}</AvatarFallback></Avatar>
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-medium">{u.name}</p>
+          <div className="mt-1 flex flex-wrap gap-1">
+            {u.roles.map((r) => <Badge key={r} variant={r === "admin" ? "default" : "outline"} className="capitalize">{r === "qa" ? "QA" : r}</Badge>)}
+            {!u.isActive && <Badge variant="destructive">Deactivated</Badge>}
+            {u.locked && <Badge variant="destructive"><Lock />Locked</Badge>}
+          </div>
+        </div>
+        {!isAdmin && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label={`Actions for ${u.name}`}><MoreHorizontal /></Button></DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-52">
+              <DropdownMenuItem onSelect={onEdit}><Pencil />Edit details</DropdownMenuItem>
+              <DropdownMenuItem onSelect={onReset}><KeyRound />Reset password</DropdownMenuItem>
+              <DropdownMenuItem asChild><Link href={`/reports?user=${u.id}`}><BarChart3 />Daily report</Link></DropdownMenuItem>
+              {u.locked && <DropdownMenuItem onSelect={() => act(() => unlockAction(u.id), "Unlocked")}><Lock />Unlock</DropdownMenuItem>}
+              <DropdownMenuItem onSelect={() => act(async () => { const r = await forceLogoutAction(u.id); return r.ok ? { ok: true } : r; }, "Signed out everywhere")}><LogOut />Force logout</DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem className={u.isActive ? "text-destructive focus:text-destructive" : ""} disabled={u.id === me} onSelect={() => act(() => setActiveAction(u.id, !u.isActive), u.isActive ? "Deactivated" : "Reactivated")}>
+                <Power />{u.isActive ? "Deactivate" : "Reactivate"}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+      </div>
+
+      <div className="space-y-1.5 rounded-lg bg-muted/50 p-2 text-sm">
+        <div className="flex items-center gap-2">
+          <span className="w-20 text-xs text-muted-foreground">Username</span>
+          <code className="flex-1 truncate font-mono">{u.username}</code>
+          <Button variant="ghost" size="icon-sm" aria-label="Copy username" onClick={() => copy(u.username, "Username")}><Copy /></Button>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="w-20 text-xs text-muted-foreground">Password</span>
+          <code className="flex-1 truncate font-mono">{pw ?? "••••••••••••"}</code>
+          <Button variant="ghost" size="icon-sm" aria-label={pw ? "Hide password" : "Reveal password"} disabled={pending} onClick={reveal}>{pw ? <EyeOff /> : <Eye />}</Button>
+          <Button variant="ghost" size="icon-sm" aria-label="Copy password" disabled={pending} onClick={copyPw}><Copy /></Button>
+        </div>
+      </div>
+
+      {!isAdmin && (
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          <span>{hoursLabel(u.remainingHours)} remaining</span>
+          <span>{u.capacityHoursPerDay} h/day</span>
+          <span>{u.projects.length ? u.projects.join(", ") : "No projects"}</span>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function UserDialog({ user, onClose }: { user?: U; onClose: () => void }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [f, setF] = useState({
+    name: user?.name ?? "",
+    username: user?.username ?? "",
+    email: user?.email ?? "",
+    phone: user?.phone ?? "",
+    roles: (user?.roles.filter((r) => r !== "admin") ?? ["member"]) as ("member" | "qa")[],
+    password: "",
+    capacityHoursPerDay: user?.capacityHoursPerDay ?? 8,
+  });
+  const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
+  const gen = () => start(async () => { const r = await generatePasswordAction(); if (r.ok) set({ password: r.data }); });
+  const toggleRole = (r: "member" | "qa", on: boolean) => set({ roles: on ? [...new Set([...f.roles, r])] : f.roles.filter((x) => x !== r) });
+
+  const submit = () =>
+    start(async () => {
+      const r = user ? await updateUserAction(user.id, f) : await createUserAction(f);
+      if (!r.ok) return void toast.error(r.error);
+      toast.success(user ? "Saved" : `Account created for ${f.name}. Share the username and password with them.`);
+      onClose();
+      router.refresh();
+    });
+
+  return (
+    <ResponsiveDialog open onOpenChange={(o) => !o && onClose()} title={user ? `Edit ${user.name}` : "Add a person"}>
+      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+        <div className="space-y-2">
+          <Label htmlFor="u-name">Full name</Label>
+          <Input id="u-name" className="h-10" autoFocus value={f.name} onChange={(e) => set({ name: e.target.value })} />
+        </div>
+        {!user && (
+          <>
+            <div className="space-y-2">
+              <Label htmlFor="u-username">Username</Label>
+              <Input id="u-username" className="h-10" autoCapitalize="none" value={f.username} onChange={(e) => set({ username: e.target.value.toLowerCase().replace(/\s/g, "") })} placeholder="e.g. ravi" />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="u-pw">Password</Label>
+              <div className="flex gap-2">
+                <Input id="u-pw" className="h-10 font-mono" value={f.password} onChange={(e) => set({ password: e.target.value })} placeholder="8+ characters" />
+                <Button type="button" variant="outline" className="h-10" onClick={gen} disabled={pending}><Sparkles />Generate</Button>
+              </div>
+            </div>
+          </>
+        )}
+        <div className="space-y-2">
+          <Label>Roles</Label>
+          <div className="grid grid-cols-2 gap-2">
+            {(["member", "qa"] as const).map((r) => (
+              <Label key={r} className="flex items-center gap-2 rounded-lg border p-3 font-normal">
+                <Checkbox checked={f.roles.includes(r)} onCheckedChange={(c) => toggleRole(r, c === true)} />
+                {r === "member" ? "Developer / member" : "QA tester"}
+              </Label>
+            ))}
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div className="space-y-2">
+            <Label htmlFor="u-email">Email (optional)</Label>
+            <Input id="u-email" className="h-10" type="email" value={f.email} onChange={(e) => set({ email: e.target.value })} />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="u-phone">Phone (optional)</Label>
+            <Input id="u-phone" className="h-10" type="tel" value={f.phone} onChange={(e) => set({ phone: e.target.value })} />
+          </div>
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="u-cap">Working hours per day (Mon–Fri)</Label>
+          <Input id="u-cap" className="h-10 w-28" type="number" min={1} max={16} value={f.capacityHoursPerDay} onChange={(e) => set({ capacityHoursPerDay: Number(e.target.value) })} />
+        </div>
+        <Button size="lg" className="h-11 w-full" disabled={pending || !f.name.trim() || (!user && (!f.username || f.password.length < 8)) || !f.roles.length}>
+          {user ? "Save" : "Create account"}
+        </Button>
+      </form>
+    </ResponsiveDialog>
+  );
+}
+
+function ResetDialog({ user, onClose }: { user: U; onClose: () => void }) {
+  const router = useRouter();
+  const [pw, setPw] = useState("");
+  const [pending, start] = useTransition();
+  return (
+    <ResponsiveDialog open onOpenChange={(o) => !o && onClose()} title={`Reset password for ${user.name}`} description="They’ll be signed out everywhere and need the new password.">
+      <form className="space-y-4" onSubmit={(e) => {
+        e.preventDefault();
+        start(async () => {
+          const r = await resetPasswordAction(user.id, pw);
+          if (!r.ok) return void toast.error(r.error);
+          await navigator.clipboard?.writeText(pw).catch(() => {});
+          toast.success("Password reset and copied");
+          onClose();
+          router.refresh();
+        });
+      }}>
+        <div className="flex gap-2">
+          <Input className="h-10 font-mono" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="New password" aria-label="New password" />
+          <Button type="button" variant="outline" className="h-10" onClick={() => start(async () => { const r = await generatePasswordAction(); if (r.ok) setPw(r.data); })}><Sparkles />Generate</Button>
+        </div>
+        <Button size="lg" className="h-11 w-full" disabled={pending || pw.length < 8}>Reset password</Button>
+      </form>
+    </ResponsiveDialog>
+  );
+}

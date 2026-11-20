@@ -1,0 +1,145 @@
+"use client";
+import { useState } from "react";
+import { CheckCircle2, GitCommitHorizontal, Plus, Trash2, AlertCircle } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { parseCommitLink, shortSha } from "@/lib/domain/commits";
+import { cn } from "@/lib/utils";
+
+export type SubmitPayload = {
+  commits: { url: string; description: string }[];
+  fixDescription?: string;
+  note?: string;
+  qaReady: boolean;
+};
+
+type Props = {
+  submissionNumber: number;
+  qaRequiredDefault: boolean;
+  lastFailReason?: string | null;
+  pending?: boolean;
+  onSubmit: (p: SubmitPayload) => void;
+};
+
+const PROVIDER = { github: "GitHub", gitlab: "GitLab" } as const;
+
+export function SubmitForm({ submissionNumber, qaRequiredDefault, lastFailReason, pending, onSubmit }: Props) {
+  const [rows, setRows] = useState([{ url: "", description: "" }]);
+  const [fix, setFix] = useState("");
+  const [note, setNote] = useState("");
+  const [qa, setQa] = useState(qaRequiredDefault ? "yes" : "no");
+  const needsFix = submissionNumber >= 2;
+
+  const parsed = rows.map((r) => (r.url.trim() ? parseCommitLink(r.url) : null));
+  const valid =
+    rows.every((r, i) => parsed[i]?.ok && r.description.trim()) && (!needsFix || fix.trim().length > 0);
+
+  const update = (i: number, patch: Partial<(typeof rows)[number]>) =>
+    setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+
+  return (
+    <form
+      className="space-y-5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!valid) return;
+        onSubmit({
+          commits: rows.map((r) => ({ url: r.url.trim(), description: r.description.trim() })),
+          fixDescription: needsFix ? fix.trim() : undefined,
+          note: note.trim() || undefined,
+          qaReady: qa === "yes",
+        });
+      }}
+    >
+      {needsFix && (
+        <div className="space-y-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
+          {lastFailReason && (
+            <p className="text-sm">
+              <span className="font-medium text-destructive">QA said:</span> “{lastFailReason}”
+            </p>
+          )}
+          <Label htmlFor="fix">What was failing and how did you fix it?</Label>
+          <Textarea id="fix" value={fix} onChange={(e) => setFix(e.target.value)} placeholder="e.g. Null user caused a 500 — now returns 401" rows={2} />
+        </div>
+      )}
+
+      <div className="space-y-4">
+        {rows.map((r, i) => {
+          const p = parsed[i];
+          return (
+            <div key={i} className="space-y-2 rounded-lg border bg-muted/30 p-3">
+              <div className="flex items-center justify-between">
+                <Label htmlFor={`url-${i}`} className="flex items-center gap-1.5">
+                  <GitCommitHorizontal className="size-4 text-muted-foreground" />
+                  <span>Commit link {i + 1}</span>
+                </Label>
+                {rows.length > 1 && (
+                  <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove commit ${i + 1}`} onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))}>
+                    <Trash2 />
+                  </Button>
+                )}
+              </div>
+              <Input
+                id={`url-${i}`}
+                aria-label={`Commit link ${i + 1}`}
+                inputMode="url"
+                placeholder="https://github.com/org/repo/commit/a1b2c3d"
+                value={r.url}
+                onChange={(e) => update(i, { url: e.target.value })}
+                aria-invalid={p ? !p.ok : undefined}
+                className="h-10 font-mono text-xs"
+              />
+              {p && (
+                <p className={cn("flex items-center gap-1.5 text-xs", p.ok ? "text-success" : "text-destructive")}>
+                  {p.ok ? <CheckCircle2 className="size-3.5" /> : <AlertCircle className="size-3.5" />}
+                  {p.ok ? `${PROVIDER[p.value.provider]} · ${p.value.repo} · ${shortSha(p.value.commitId)}` : p.error}
+                </p>
+              )}
+              <Input
+                aria-label={`What does commit ${i + 1} do?`}
+                placeholder="What does this commit do?"
+                value={r.description}
+                onChange={(e) => update(i, { description: e.target.value })}
+                className="h-10"
+              />
+            </div>
+          );
+        })}
+        <Button type="button" variant="outline" className="w-full" onClick={() => setRows((rs) => [...rs, { url: "", description: "" }])}>
+          <Plus /> Add another commit
+        </Button>
+      </div>
+
+      <div className="space-y-2">
+        <Label>Ready for QA?</Label>
+        <RadioGroup value={qa} onValueChange={setQa} className="grid grid-cols-2 gap-2">
+          {[
+            { v: "yes", label: "Yes, QA can start" },
+            { v: "no", label: "No QA needed" },
+          ].map((o) => (
+            <Label
+              key={o.v}
+              htmlFor={`qa-${o.v}`}
+              className="flex cursor-pointer items-center gap-2 rounded-lg border p-3 font-normal has-[[data-state=checked]]:border-primary has-[[data-state=checked]]:bg-accent"
+            >
+              <RadioGroupItem id={`qa-${o.v}`} value={o.v} aria-label={o.label} />
+              {o.label}
+            </Label>
+          ))}
+        </RadioGroup>
+      </div>
+
+      <div className="space-y-2">
+        <Label htmlFor="note">Note (optional)</Label>
+        <Textarea id="note" value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="Anything QA should know" />
+      </div>
+
+      <Button type="submit" size="lg" className="h-11 w-full" disabled={!valid || pending}>
+        {pending ? "Submitting…" : `Submit #${submissionNumber}`}
+      </Button>
+    </form>
+  );
+}

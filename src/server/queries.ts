@@ -118,8 +118,9 @@ export async function myWork(user: CurrentUser) {
   const { timezone } = await getSettings();
   const today = workDateOf(new Date(), timezone);
   const projectIds = await projectIdsFor(user);
-  const items = await WorkItem.find({ assigneeId: user.id, projectId: { $in: projectIds }, status: { $ne: "done" } }).sort({ priority: -1, createdAt: 1 }).lean();
-  const rows = (await withProjectInfo(await toRows(items))).filter((r) => !r.hasSubtasks);
+  const items = await WorkItem.find({ assigneeId: user.id, projectId: { $in: projectIds }, status: { $ne: "done" } }).sort({ createdAt: 1 }).lean();
+  const rank = { critical: 0, high: 1, medium: 2, low: 3 } as const;
+  const rows = (await withProjectInfo(await toRows(items))).filter((r) => !r.hasSubtasks).sort((a, b) => rank[a.priority] - rank[b.priority]);
   const [waitingOn, requestedFromMe] = await Promise.all([
     depRows({ requesterId: user.id, status: { $ne: "resolved" } }),
     depRows({ providerId: user.id, status: { $ne: "resolved" } }),

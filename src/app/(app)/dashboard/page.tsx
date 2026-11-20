@@ -1,0 +1,96 @@
+import Link from "next/link";
+import { AlertTriangle, FolderPlus, Hand, ShieldAlert, Sparkles } from "lucide-react";
+import { requireAdminPage } from "@/server/auth";
+import { adminDashboard } from "@/server/queries";
+import { PageHeader, Section, Empty, StatCard } from "@/components/pages/section";
+import { ProjectCard } from "@/components/pages/project-card";
+import { LiveNow } from "@/components/pages/live-now";
+import { OpenItemButton } from "@/components/pages/open-item-button";
+import { DependencyList } from "@/components/work/dependency-list";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { formatDuration } from "@/lib/domain/time";
+import { hoursLabel } from "@/lib/format";
+
+export const metadata = { title: "Dashboard" };
+
+export default async function DashboardPage() {
+  const me = await requireAdminPage();
+  const d = await adminDashboard(me);
+  const working = d.people.filter((p) => p.state === "working").length;
+  const attention = d.overEstimate.length + d.staleDeps.length + d.needsReview.length + d.proposed.length;
+
+  return (
+    <>
+      <PageHeader
+        title="Dashboard"
+        subtitle={new Date().toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", weekday: "long", day: "numeric", month: "long" })}
+        actions={<Button asChild><Link href="/projects?new=1"><FolderPlus />New project</Link></Button>}
+      />
+
+      <div className="mb-8 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <StatCard label="Working now" value={`${working} / ${d.people.length}`} />
+        <StatCard label="Active projects" value={d.projects.filter((p) => p.status === "active").length} />
+        <StatCard label="Open dependencies" value={d.openDeps.length} />
+        <StatCard label="Needs attention" value={attention} className={attention ? "border-warning/50 bg-warning/5" : ""} />
+      </div>
+
+      <div className="grid gap-8 lg:grid-cols-[1fr_360px]">
+        <div className="space-y-8">
+          <Section title="Projects" count={d.projects.length}>
+            {d.projects.length ? (
+              <div className="grid gap-3 sm:grid-cols-2">{d.projects.map((p) => <ProjectCard key={p.id} p={p} />)}</div>
+            ) : (
+              <Empty icon={<FolderPlus className="size-8" />} title="No projects yet" hint="Add your team on the Team page, then create a project with a start date and deadline." />
+            )}
+          </Section>
+
+          <Section title="Needs attention" count={attention}>
+            {attention === 0 ? (
+              <p className="text-sm text-muted-foreground">All clear. 🎉</p>
+            ) : (
+              <Card className="divide-y gap-0 p-0">
+                {d.proposed.map((p) => (
+                  <Row key={p.id} icon={<Sparkles className="text-primary" />} title={`Proposed subtask: ${p.title}`} meta={`${p.proposerName} · ${p.projectCode} · under “${p.parentTitle}”`} itemId={p.id} />
+                ))}
+                {d.needsReview.map((l) => (
+                  <Row key={l.id} icon={<ShieldAlert className="text-warning-foreground dark:text-warning" />} title={`Timer auto-paused: ${l.itemTitle}`} meta={`${l.userName} · ${l.workDate} · ${formatDuration(l.durationMin)}`} href={l.href} />
+                ))}
+                {d.overEstimate.map((i) => (
+                  <Row key={i.id} icon={<AlertTriangle className="text-destructive" />} title={i.title} meta={`${i.projectCode} · ${formatDuration(i.loggedMin)} of ${hoursLabel(i.estimateHours)} — over estimate`} itemId={i.id} />
+                ))}
+                {d.staleDeps.map((x) => (
+                  <Row key={x.id} icon={<Hand className="text-warning-foreground dark:text-warning" />} title={`${x.requesterName} waiting on ${x.providerName}`} meta={`“${x.description}” · open over 2 days`} itemId={x.workItemId} />
+                ))}
+              </Card>
+            )}
+          </Section>
+        </div>
+
+        <aside className="space-y-8">
+          <Section title="Today" count={d.people.length}>
+            <LiveNow people={d.people} />
+          </Section>
+          <Section title="Open dependencies" count={d.openDeps.length}>
+            <DependencyList deps={d.openDeps.slice(0, 8)} me={me.id} isAdmin empty="No one is blocked." />
+          </Section>
+        </aside>
+      </div>
+    </>
+  );
+}
+
+function Row({ icon, title, meta, itemId, href }: { icon: React.ReactNode; title: string; meta: string; itemId?: string; href?: string }) {
+  const body = (
+    <>
+      <span className="[&>svg]:size-4.5">{icon}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-medium">{title}</span>
+        <span className="block truncate text-xs text-muted-foreground">{meta}</span>
+      </span>
+    </>
+  );
+  const cls = "flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-muted/50";
+  if (href) return <Link href={href} className={cls}>{body}</Link>;
+  return <OpenItemButton itemId={itemId!} className={cls}>{body}</OpenItemButton>;
+}

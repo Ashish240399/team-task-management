@@ -1,0 +1,90 @@
+"use client";
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+import { ArrowRight, CalendarClock } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { dependencyAction } from "@/app/actions/work";
+import { DEP_LABEL, type DepAction } from "@/lib/domain/dependencies";
+import { fmtDate, timeAgo } from "@/lib/format";
+import type { DepRow } from "@/server/queries";
+import { useWork } from "./work-provider";
+import { cn } from "@/lib/utils";
+
+const STYLE = {
+  open: "bg-destructive/10 text-destructive",
+  acknowledged: "bg-warning/15 text-warning-foreground dark:text-warning",
+  delivered: "bg-sky-500/10 text-sky-700 dark:text-sky-300",
+  resolved: "bg-success/15 text-success",
+} as const;
+
+export function DependencyList({ deps, me, isAdmin, empty = "Nothing here.", showItem = true }: { deps: DepRow[]; me: string; isAdmin?: boolean; empty?: string; showItem?: boolean }) {
+  if (!deps.length) return <p className="py-6 text-center text-sm text-muted-foreground">{empty}</p>;
+  return (
+    <ul className="space-y-2">
+      {deps.map((d) => <DependencyRow key={d.id} d={d} me={me} isAdmin={isAdmin} showItem={showItem} />)}
+    </ul>
+  );
+}
+
+function DependencyRow({ d, me, isAdmin, showItem }: { d: DepRow; me: string; isAdmin?: boolean; showItem: boolean }) {
+  const router = useRouter();
+  const w = useWork();
+  const [pending, start] = useTransition();
+  const [noteFor, setNoteFor] = useState<DepAction | null>(null);
+  const [note, setNote] = useState("");
+  const amProvider = d.providerId === me || isAdmin;
+  const amRequester = d.requesterId === me || isAdmin;
+  const overdue = d.neededBy && d.status !== "resolved" && new Date(d.neededBy) < new Date();
+  const lastNote = [...d.events].reverse().find((e) => e.note)?.note;
+
+  const act = (a: DepAction, n?: string) =>
+    start(async () => {
+      const r = await dependencyAction(d.id, a, n);
+      if (!r.ok) return void toast.error(r.error);
+      toast.success({ acknowledge: "Acknowledged", deliver: "Marked delivered", resolve: "Resolved — unblocked", reject: "Sent back" }[a]);
+      setNoteFor(null);
+      setNote("");
+      router.refresh();
+    });
+
+  return (
+    <li className="space-y-2 rounded-lg border bg-card p-3">
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <span className="font-medium">{d.requesterName}</span>
+        <ArrowRight className="size-3.5 text-muted-foreground" />
+        <span className="font-medium">{d.providerName}</span>
+        <Badge className={cn("ml-auto border-0", STYLE[d.status])}>{DEP_LABEL[d.status]}</Badge>
+      </div>
+      <p className="text-sm">{d.description}</p>
+      {lastNote && <p className="rounded bg-muted px-2 py-1 text-xs">“{lastNote}”</p>}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+        {showItem && <button className="truncate underline-offset-2 hover:underline" onClick={() => w.openItem(d.workItemId)}>{d.itemTitle}</button>}
+        <span>{timeAgo(d.createdAt)}</span>
+        {d.neededBy && <span className={cn("flex items-center gap-1", overdue && "font-medium text-destructive")}><CalendarClock className="size-3" />by {fmtDate(d.neededBy, { day: "numeric", month: "short" })}</span>}
+        {d.keepWorking && <span>working in parallel</span>}
+      </div>
+
+      {noteFor ? (
+        <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); act(noteFor, note); }}>
+          <Input autoFocus className="h-9" value={note} onChange={(e) => setNote(e.target.value)} placeholder={noteFor === "deliver" ? "What did you deliver?" : "What's still missing?"} />
+          <Button className="h-9" disabled={!note.trim() || pending}>Send</Button>
+          <Button type="button" variant="ghost" className="h-9" onClick={() => setNoteFor(null)}>Cancel</Button>
+        </form>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          {amProvider && d.status === "open" && <Button size="sm" variant="outline" disabled={pending} onClick={() => act("acknowledge")}>Acknowledge</Button>}
+          {amProvider && (d.status === "open" || d.status === "acknowledged") && <Button size="sm" disabled={pending} onClick={() => setNoteFor("deliver")}>Mark delivered</Button>}
+          {amRequester && d.status === "delivered" && (
+            <>
+              <Button size="sm" className="bg-success text-success-foreground hover:bg-success/90" disabled={pending} onClick={() => act("resolve")}>Got it — resolve</Button>
+              <Button size="sm" variant="outline" disabled={pending} onClick={() => setNoteFor("reject")}>Not yet</Button>
+            </>
+          )}
+        </div>
+      )}
+    </li>
+  );
+}

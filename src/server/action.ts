@@ -1,6 +1,7 @@
 import "server-only";
 import { ZodError } from "zod";
 import { UserError } from "./auth";
+import { DB_UNREACHABLE_MESSAGE, isDbUnreachable } from "@/lib/errors";
 
 export type ActionResult<T = undefined> = { ok: true; data: T } | { ok: false; error: string };
 
@@ -13,6 +14,7 @@ export async function run<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
     if (e instanceof ZodError) return { ok: false, error: e.issues[0]?.message ?? "Please check the form." };
     if (e && typeof e === "object" && "digest" in e) throw e; // let Next.js redirects through
     console.error(e);
+    if (isDbUnreachable(e)) return { ok: false, error: DB_UNREACHABLE_MESSAGE };
     return { ok: false, error: "Something went wrong. Please try again." };
   }
 }

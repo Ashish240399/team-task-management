@@ -1,0 +1,70 @@
+import Link from "next/link";
+import { CheckCircle2, Coffee } from "lucide-react";
+import { requireUser } from "@/server/auth";
+import { myWork } from "@/server/queries";
+import { PageHeader, Section, Empty, StatCard } from "@/components/pages/section";
+import { ItemList } from "@/components/pages/item-list";
+import { DependencyList } from "@/components/work/dependency-list";
+import { Progress } from "@/components/ui/progress";
+import { Button } from "@/components/ui/button";
+import { formatDuration } from "@/lib/domain/time";
+import type { Status } from "@/lib/domain/workflow";
+
+export const metadata = { title: "My work" };
+
+const GROUPS: { title: string; statuses: Status[]; hint?: string }[] = [
+  { title: "Fix these first — QA failed", statuses: ["qa_failed"] },
+  { title: "In progress", statuses: ["in_progress", "paused"] },
+  { title: "Blocked", statuses: ["blocked"], hint: "Waiting on a teammate" },
+  { title: "To do", statuses: ["todo"] },
+  { title: "With QA", statuses: ["ready_for_qa", "in_qa"] },
+];
+
+export default async function MyWorkPage() {
+  const me = await requireUser();
+  const d = await myWork(me);
+  const pct = d.capacityMin ? Math.min(100, Math.round((d.todayMin / d.capacityMin) * 100)) : 0;
+  const hello = me.name.split(" ")[0];
+
+  return (
+    <>
+      <PageHeader title={`Hi ${hello} 👋`} subtitle="Everything assigned to you, across all projects." />
+
+      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <StatCard label="Today" value={formatDuration(d.todayMin)} hint={<Progress value={pct} className="mt-2 h-1.5" />} />
+        <StatCard label="This week" value={formatDuration(d.weekMin)} />
+        <StatCard label="Open items" value={d.items.length} />
+        <StatCard label="Requested from me" value={d.requestedFromMe.length} className={d.requestedFromMe.length ? "border-warning/50 bg-warning/5" : ""} />
+      </div>
+
+      <div className="grid gap-8 lg:grid-cols-[1fr_340px]">
+        <div className="space-y-8">
+          {d.items.length === 0 && <Empty icon={<CheckCircle2 className="size-8" />} title="You’re all caught up" hint="New assignments will show up here and in your notifications." />}
+          {GROUPS.map((g) => {
+            const rows = d.items.filter((i) => g.statuses.includes(i.status));
+            if (!rows.length) return null;
+            return (
+              <Section key={g.title} title={g.title} count={rows.length}>
+                <ItemList items={rows} me={me.id} />
+              </Section>
+            );
+          })}
+        </div>
+
+        <aside className="space-y-8">
+          <Section title="Requested from me" count={d.requestedFromMe.length}>
+            <DependencyList deps={d.requestedFromMe} me={me.id} empty="No one is waiting on you." />
+          </Section>
+          <Section title="I’m waiting on" count={d.waitingOn.length}>
+            <DependencyList deps={d.waitingOn} me={me.id} empty="You’re not waiting on anyone." />
+          </Section>
+          <div className="flex items-center gap-3 rounded-xl border bg-muted/40 p-4 text-sm">
+            <Coffee className="size-5 shrink-0 text-muted-foreground" />
+            <span className="flex-1">See your full day: worked time, breaks and tasks.</span>
+            <Button asChild size="sm" variant="outline"><Link href="/reports">My day</Link></Button>
+          </div>
+        </aside>
+      </div>
+    </>
+  );
+}

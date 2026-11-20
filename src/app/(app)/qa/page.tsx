@@ -1,0 +1,32 @@
+import { redirect } from "next/navigation";
+import { TestTube2 } from "lucide-react";
+import { requireUser } from "@/server/auth";
+import { qaHome } from "@/server/queries";
+import { PageHeader, Section, Empty } from "@/components/pages/section";
+import { ItemList } from "@/components/pages/item-list";
+
+export const metadata = { title: "QA queue" };
+
+export default async function QaPage() {
+  const me = await requireUser();
+  if (!me.isQa && !me.isAdmin) redirect("/");
+  const d = await qaHome(me);
+  return (
+    <>
+      <PageHeader title="QA queue" subtitle="Items you developed are hidden — someone else tests those." />
+      <div className="space-y-8">
+        <Section title="I’m testing" count={d.inQa.length}>
+          {d.inQa.length ? <ItemList items={d.inQa} me={me.id} mode="testing" /> : <p className="text-sm text-muted-foreground">Nothing in progress. Pick one from the queue below.</p>}
+        </Section>
+        <Section title="Ready for QA" count={d.queue.length}>
+          {d.queue.length ? <ItemList items={d.queue} me={me.id} mode="qa" /> : <Empty icon={<TestTube2 className="size-8" />} title="The queue is empty" hint="You’ll get a notification when something is ready." />}
+        </Section>
+        {d.recentlyFailed.length > 0 && (
+          <Section title="Recently failed by me" count={d.recentlyFailed.length}>
+            <ItemList items={d.recentlyFailed} me={me.id} mode="testing" />
+          </Section>
+        )}
+      </div>
+    </>
+  );
+}

@@ -1,0 +1,38 @@
+import { describe, it, expect } from "vitest";
+import { availableActions } from "./item-actions-logic";
+
+const dev = { work: true, qa: false, recordQa: false };
+const base = { hasSubtasks: false, isProposed: false };
+
+describe("availableActions", () => {
+  it("To Do → Start (primary) and Raise dependency", () => {
+    expect(availableActions({ ...base, status: "todo" }, dev, false)).toEqual(["start", "raiseDependency"]);
+  });
+  it("running → Pause, Complete, Raise dependency", () => {
+    expect(availableActions({ ...base, status: "in_progress" }, dev, true)).toEqual(["pause", "complete", "raiseDependency"]);
+  });
+  it("paused → Resume, Complete, Raise dependency", () => {
+    expect(availableActions({ ...base, status: "paused" }, dev, false)).toEqual(["resume", "complete", "raiseDependency"]);
+  });
+  it("in progress but timer elsewhere → Resume first", () => {
+    expect(availableActions({ ...base, status: "in_progress" }, dev, false)[0]).toBe("resume");
+  });
+  it("QA failed → Start rework", () => {
+    expect(availableActions({ ...base, status: "qa_failed" }, dev, false)).toEqual(["startRework"]);
+  });
+  it("QA can start testing a ready item", () => {
+    expect(availableActions({ ...base, status: "ready_for_qa" }, { work: false, qa: true, recordQa: false }, false)).toEqual(["startQa"]);
+  });
+  it("tester sees Pass / Fail and can pause or resume the QA timer", () => {
+    const can = { work: false, qa: false, recordQa: true };
+    expect(availableActions({ ...base, status: "in_qa" }, can, true)).toEqual(["pass", "fail", "pause"]);
+    expect(availableActions({ ...base, status: "in_qa" }, can, false)).toEqual(["pass", "fail", "resumeQa"]);
+  });
+  it("non-assignees get no work actions", () => {
+    expect(availableActions({ ...base, status: "todo" }, { work: false, qa: false, recordQa: false }, false)).toEqual([]);
+  });
+  it("parents with subtasks and proposed items get none", () => {
+    expect(availableActions({ ...base, hasSubtasks: true, status: "todo" }, dev, false)).toEqual([]);
+    expect(availableActions({ ...base, isProposed: true, status: "todo" }, dev, false)).toEqual([]);
+  });
+});
