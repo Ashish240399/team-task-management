@@ -113,3 +113,26 @@ export async function forceLogoutAction(id: string) {
     return deletedCount;
   });
 }
+
+/** Permissions matrix: only the admin can change their own username/password. */
+export async function changeOwnCredentialsAction(input: { username: string; currentPassword: string; newPassword?: string }) {
+  return run(async () => {
+    await connectDb();
+    const admin = await adminActor();
+    const u = await User.findById(admin.id);
+    if (!u) throw new UserError("Account not found.");
+    if (!(await bcrypt.compare(input.currentPassword, u.passwordHash))) throw new UserError("Your current password is wrong.");
+    const username = input.username.trim().toLowerCase();
+    if (!/^[a-z0-9._-]{3,32}$/.test(username)) throw new UserError("Username: 3–32 letters, numbers, dots, dashes or underscores");
+    if (username !== u.username && (await User.exists({ username }))) throw new UserError(`The username "${username}" is taken.`);
+    const before = { username: u.username };
+    u.username = username;
+    if (input.newPassword) {
+      if (input.newPassword.length < 8) throw new UserError("Password must be at least 8 characters.");
+      Object.assign(u, await secrets(input.newPassword));
+    }
+    await u.save();
+    await audit(admin.id, "credential", admin.id, "change_own", before, { username, passwordChanged: !!input.newPassword });
+    refresh();
+  });
+}

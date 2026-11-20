@@ -8,6 +8,8 @@ import { Session, User } from "./models";
 import { SESSION_COOKIE, hashToken, newSessionToken, sessionExpiry } from "@/lib/domain/session";
 import { isLocked, recordFailedLogin } from "@/lib/domain/lockout";
 import { isAdmin, isQa } from "@/lib/domain/permissions";
+import { shouldBootstrapAdmin } from "@/lib/domain/seed";
+import { encryptSecret } from "@/lib/domain/credentials";
 
 export type CurrentUser = {
   id: string;
@@ -23,6 +25,7 @@ export class UserError extends Error {}
 
 export async function login(username: string, password: string, remember: boolean) {
   await connectDb();
+  await bootstrapAdmin(username);
   const user = await User.findOne({ username: username.trim().toLowerCase() });
   const now = new Date();
   const generic = "Wrong username or password.";
@@ -61,6 +64,18 @@ export async function login(username: string, password: string, remember: boolea
     ...(remember ? { expires: expiresAt } : {}),
   });
   return user;
+}
+
+async function bootstrapAdmin(username: string) {
+  if (!shouldBootstrapAdmin({ adminExists: !!(await User.exists({ roles: "admin" })), username, env: { SEED_ADMIN_USERNAME: process.env.SEED_ADMIN_USERNAME, SEED_ADMIN_PASSWORD: process.env.SEED_ADMIN_PASSWORD } })) return;
+  const password = process.env.SEED_ADMIN_PASSWORD!;
+  await User.create({
+    name: process.env.SEED_ADMIN_NAME || "Team Lead",
+    username: process.env.SEED_ADMIN_USERNAME!.trim().toLowerCase(),
+    roles: ["admin"],
+    passwordHash: await bcrypt.hash(password, 12),
+    passwordEnc: encryptSecret(password, process.env.CREDENTIAL_ENC_KEY!),
+  });
 }
 
 export async function logout() {

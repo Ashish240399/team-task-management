@@ -5,6 +5,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Bell, BarChart3, CalendarRange, FolderKanban, GanttChart, Home, Inbox, ListTodo, LogOut, Menu, ScrollText, Settings2, TestTube2, Trophy, Users, Timer } from "lucide-react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { PushToggle } from "@/components/shell/push-toggle";
+import { AccountDialog } from "@/components/shell/account-dialog";
+import { KeyRound } from "lucide-react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -85,7 +87,9 @@ function Bell_({ initial }: { initial: number }) {
 }
 
 function UserMenu({ me }: { me: Me }) {
+  const [account, setAccount] = useState(false);
   return (
+    <>
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" className="h-10 gap-2 px-1.5" aria-label="Account menu">
@@ -98,6 +102,8 @@ function UserMenu({ me }: { me: Me }) {
           <p className="text-xs font-normal text-muted-foreground">@{me.username} · {me.roles.join(", ")}</p>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
+        {me.isAdmin && <DropdownMenuItem className="py-2" onSelect={() => setAccount(true)}><KeyRound />My login</DropdownMenuItem>}
+        {!me.isAdmin && <DropdownMenuItem className="py-2" asChild><Link href="/me"><Trophy />My performance</Link></DropdownMenuItem>}
         <div className="px-1 py-1"><PushToggle compact /></div>
         <DropdownMenuSeparator />
         <DropdownMenuItem className="py-2 text-destructive focus:text-destructive" onSelect={() => logoutAction()}>
@@ -105,6 +111,8 @@ function UserMenu({ me }: { me: Me }) {
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+    {account && <AccountDialog username={me.username} onClose={() => setAccount(false)} />}
+    </>
   );
 }
 
