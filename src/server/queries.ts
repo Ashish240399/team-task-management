@@ -1,0 +1,442 @@
+import "server-only";
+import { Types } from "mongoose";
+import { connectDb } from "./db";
+import { Activity, Comment, Dependency, Notification, Project, Submission, TimeLog, User, WorkItem } from "./models";
+import { UserError, type CurrentUser } from "./auth";
+import { serialize } from "./serialize";
+import { assertCanView, getRunningLog, getSettings } from "./work";
+import { workDateOf, startOfWorkDate } from "@/lib/domain/time";
+import { dailyReport, taskTimeReport } from "@/lib/domain/reports";
+import { canQaItem, canWorkOnItem } from "@/lib/domain/permissions";
+import type { Status } from "@/lib/domain/workflow";
+
+// ── shared plain types for the UI ──────────────────────
+export type UserLite = { id: string; name: string; username: string; roles: string[] };
+export type ItemRow = {
+  id: string;
+  projectId: string;
+  projectCode?: string;
+  projectName?: string;
+  parentId: string | null;
+  parentTitle?: string | null;
+  type: "task" | "subtask";
+  title: string;
+  description: string;
+  priority: "low" | "medium" | "high" | "critical";
+  assigneeId: string | null;
+  estimateHours: number;
+  status: Status;
+  qaRequired: boolean;
+  qaCycles: number;
+  submissionCount: number;
+  isProposed: boolean;
+  createdAt: string;
+  loggedMin: number;
+  hasSubtasks?: boolean;
+};
+
+export async function itemMinutes(itemIds: Types.ObjectId[]) {
+  if (!itemIds.length) return new Map<string, { dev: number; rework: number; qa: number }>();
+  const rows = await TimeLog.aggregate<{ _id: { item: Types.ObjectId; kind: string }; min: number }>([
+    { $match: { workItemId: { $in: itemIds }, approvalStatus: "approved", endedAt: { $ne: null } } },
+    { $group: { _id: { item: "$workItemId", kind: "$kind" }, min: { $sum: "$durationMin" } } },
+  ]);
+  const map = new Map<string, { dev: number; rework: number; qa: number }>();
+  for (const r of rows) {
+    const k = r._id.item.toString();
+    const m = map.get(k) ?? { dev: 0, rework: 0, qa: 0 };
+    m[r._id.kind as "dev" | "rework" | "qa"] += r.min;
+    map.set(k, m);
+  }
+  return map;
+}
+
+async function toRows(items: Record<string, unknown>[]): Promise<ItemRow[]> {
+  const ids = items.map((i) => i._id as Types.ObjectId);
+  const mins = await itemMinutes(ids);
+  const parents = await WorkItem.find({ parentId: { $in: ids }, isProposed: false }, { parentId: 1 }).lean();
+  const parentSet = new Set(parents.map((p) => p.parentId!.toString()));
+  return items.map((i) => {
+    const m = mins.get(String(i._id));
+    return { ...serialize<ItemRow>(i), loggedMin: m ? m.dev + m.rework : 0, hasSubtasks: parentSet.has(String(i._id)) };
+  });
+}
+
+async function projectIdsFor(user: CurrentUser) {
+  const filter = user.isAdmin ? { archived: false } : { memberIds: new Types.ObjectId(user.id), archived: false };
+  return (await Project.find(filter, { _id: 1 }).lean()).map((p) => p._id);
+}
+
+async function withProjectInfo(rows: ItemRow[]) {
+  const projects = await Project.find({ _id: { $in: [...new Set(rows.map((r) => r.projectId))] } }, { code: 1, name: 1 }).lean();
+  const parents = await WorkItem.find({ _id: { $in: rows.map((r) => r.parentId).filter(Boolean) } }, { title: 1 }).lean();
+  const pm = new Map(projects.map((p) => [p._id.toString(), p]));
+  const parm = new Map(parents.map((p) => [p._id.toString(), p.title]));
+  return rows.map((r) => ({ ...r, projectCode: pm.get(r.projectId)?.code, projectName: pm.get(r.projectId)?.name, parentTitle: r.parentId ? parm.get(r.parentId) ?? null : null }));
+}
+
+// ── running timer (for the global bar) ─────────────────
+export type RunningTimer = { itemId: string; title: string; projectId: string; projectCode: string; kind: "dev" | "rework" | "qa"; startedAt: string } | null;
+
+export async function runningTimer(user: CurrentUser): Promise<RunningTimer> {
+  await connectDb();
+  const log = await getRunningLog(user.id);
+  if (!log) return null;
+  const [item, project] = await Promise.all([
+    WorkItem.findById(log.workItemId, { title: 1 }).lean(),
+    Project.findById(log.projectId, { code: 1 }).lean(),
+  ]);
+  return { itemId: log.workItemId.toString(), title: item?.title ?? "", projectId: log.projectId.toString(), projectCode: project?.code ?? "", kind: log.kind as "dev", startedAt: log.startedAt.toISOString() };
+}
+
+export async function unreadCount(user: CurrentUser) {
+  await connectDb();
+  return Notification.countDocuments({ userId: user.id, isRead: false });
+}
+
+// ── people ─────────────────────────────────────────────
+export async function allUsersLite(): Promise<UserLite[]> {
+  const us = await User.find({}, { name: 1, username: 1, roles: 1 }).sort({ name: 1 }).lean();
+  return serialize(us);
+}
+
+async function minutesFor(userId: string, fromDate: string, toDate: string) {
+  const logs = await TimeLog.find({ userId, workDate: { $gte: fromDate, $lte: toDate }, approvalStatus: "approved", endedAt: { $ne: null } }, { durationMin: 1 }).lean();
+  return logs.reduce((s, l) => s + l.durationMin, 0);
+}
+
+function weekStart(today: string) {
+  const d = new Date(`${today}T00:00:00Z`);
+  const dow = (d.getUTCDay() + 6) % 7; // Monday = 0
+  d.setUTCDate(d.getUTCDate() - dow);
+  return d.toISOString().slice(0, 10);
+}
+
+// ── My Work ────────────────────────────────────────────
+export async function myWork(user: CurrentUser) {
+  await connectDb();
+  const { timezone } = await getSettings();
+  const today = workDateOf(new Date(), timezone);
+  const projectIds = await projectIdsFor(user);
+  const items = await WorkItem.find({ assigneeId: user.id, projectId: { $in: projectIds }, status: { $ne: "done" } }).sort({ priority: -1, createdAt: 1 }).lean();
+  const rows = (await withProjectInfo(await toRows(items))).filter((r) => !r.hasSubtasks);
+  const [waitingOn, requestedFromMe] = await Promise.all([
+    depRows({ requesterId: user.id, status: { $ne: "resolved" } }),
+    depRows({ providerId: user.id, status: { $ne: "resolved" } }),
+  ]);
+  return {
+    items: rows,
+    waitingOn,
+    requestedFromMe,
+    todayMin: await minutesFor(user.id, today, today),
+    weekMin: await minutesFor(user.id, weekStart(today), today),
+    capacityMin: user.capacityHoursPerDay * 60,
+    today,
+  };
+}
+
+export type DepRow = {
+  id: string;
+  workItemId: string;
+  itemTitle: string;
+  projectId: string;
+  requesterId: string;
+  requesterName: string;
+  providerId: string;
+  providerName: string;
+  description: string;
+  neededBy: string | null;
+  status: "open" | "acknowledged" | "delivered" | "resolved";
+  keepWorking: boolean;
+  createdAt: string;
+  events: { status: string; by: string; at: string; note?: string | null }[];
+};
+
+export async function depRows(filter: Record<string, unknown>): Promise<DepRow[]> {
+  const deps = await Dependency.find(filter).sort({ createdAt: -1 }).limit(200).lean();
+  const userIds = deps.flatMap((d) => [d.requesterId, d.providerId]);
+  const [users, items] = await Promise.all([
+    User.find({ _id: { $in: userIds } }, { name: 1 }).lean(),
+    WorkItem.find({ _id: { $in: deps.map((d) => d.workItemId) } }, { title: 1 }).lean(),
+  ]);
+  const un = new Map(users.map((u) => [u._id.toString(), u.name]));
+  const it = new Map(items.map((i) => [i._id.toString(), i.title]));
+  return deps.map((d) => ({
+    ...serialize<DepRow>(d),
+    itemTitle: it.get(d.workItemId.toString()) ?? "",
+    requesterName: un.get(d.requesterId.toString()) ?? "",
+    providerName: un.get(d.providerId.toString()) ?? "",
+  }));
+}
+
+// ── QA home ────────────────────────────────────────────
+export async function qaHome(user: CurrentUser) {
+  await connectDb();
+  const projectIds = await projectIdsFor(user);
+  const ready = await WorkItem.find({ projectId: { $in: projectIds }, status: "ready_for_qa" }).sort({ updatedAt: 1 }).lean();
+  const inQa = await WorkItem.find({ projectId: { $in: projectIds }, status: "in_qa", ...(user.isAdmin ? {} : { qaUserId: user.id }) }).lean();
+  const failedSubs = await Submission.find({ "qa.userId": new Types.ObjectId(user.id), "qa.result": "fail" }).sort({ "qa.at": -1 }).limit(10).lean();
+  const failedItems = await WorkItem.find({ _id: { $in: failedSubs.map((s) => s.workItemId) } }).lean();
+  const queue = (await withProjectInfo(await toRows(ready))).filter((r) => canQaItem(user, r));
+  return {
+    queue,
+    inQa: await withProjectInfo(await toRows(inQa)),
+    recentlyFailed: (await withProjectInfo(await toRows(failedItems))).map((r) => ({
+      ...r,
+      reason: failedSubs.find((s) => s.workItemId.toString() === r.id)?.qa?.reason ?? "",
+    })),
+  };
+}
+
+// ── Projects ───────────────────────────────────────────
+export type ProjectCard = {
+  id: string;
+  name: string;
+  code: string;
+  description: string;
+  status: string;
+  priority: string;
+  startDate: string;
+  deadline: string;
+  memberIds: string[];
+  estimateHours: number;
+  loggedMin: number;
+  doneHours: number;
+  itemCount: number;
+  doneCount: number;
+  openDeps: number;
+};
+
+export async function projectCards(user: CurrentUser): Promise<ProjectCard[]> {
+  await connectDb();
+  const filter = user.isAdmin ? { archived: false } : { memberIds: new Types.ObjectId(user.id), archived: false };
+  const projects = await Project.find(filter).sort({ deadline: 1 }).lean();
+  const ids = projects.map((p) => p._id);
+  const items = await WorkItem.find({ projectId: { $in: ids }, isProposed: false }, { projectId: 1, parentId: 1, estimateHours: 1, status: 1 }).lean();
+  const parentIds = new Set(items.filter((i) => i.parentId).map((i) => i.parentId!.toString()));
+  const leaves = items.filter((i) => !parentIds.has(i._id.toString()));
+  const mins = await itemMinutes(leaves.map((l) => l._id));
+  const deps = await Dependency.aggregate<{ _id: Types.ObjectId; n: number }>([
+    { $match: { projectId: { $in: ids }, status: { $ne: "resolved" } } },
+    { $group: { _id: "$projectId", n: { $sum: 1 } } },
+  ]);
+  return projects.map((p) => {
+    const mine = leaves.filter((l) => l.projectId.equals(p._id));
+    const m = (i: (typeof mine)[number]) => mins.get(i._id.toString());
+    return {
+      ...serialize<ProjectCard>({ ...p, dateHistory: undefined }),
+      estimateHours: mine.reduce((s, i) => s + (i.estimateHours ?? 0), 0),
+      doneHours: mine.filter((i) => i.status === "done").reduce((s, i) => s + (i.estimateHours ?? 0), 0),
+      loggedMin: mine.reduce((s, i) => s + (m(i)?.dev ?? 0) + (m(i)?.rework ?? 0), 0),
+      itemCount: mine.length,
+      doneCount: mine.filter((i) => i.status === "done").length,
+      openDeps: deps.find((d) => d._id.equals(p._id))?.n ?? 0,
+    };
+  });
+}
+
+export async function projectDetail(user: CurrentUser, id: string) {
+  await connectDb();
+  if (!Types.ObjectId.isValid(id)) throw new UserError("Not found.");
+  const p = await assertCanView(user, id);
+  const items = await WorkItem.find({ projectId: p._id }).sort({ queueOrder: 1, createdAt: 1 }).lean();
+  const rows = await toRows(items);
+  const members = await User.find({ _id: { $in: p.memberIds ?? [] } }, { name: 1, username: 1, roles: 1 }).sort({ name: 1 }).lean();
+  const card = (await projectCards(user)).find((c) => c.id === id);
+  return {
+    project: serialize<ProjectCard & { dateHistory: { field: string; from: string; to: string; reason: string; by: string; at: string }[] }>(p),
+    stats: card,
+    items: rows,
+    members: serialize<UserLite[]>(members),
+  };
+}
+
+// ── Item detail (drawer) ───────────────────────────────
+export async function itemDetail(user: CurrentUser, id: string) {
+  await connectDb();
+  if (!Types.ObjectId.isValid(id)) throw new UserError("Not found.");
+  const item = await WorkItem.findById(id).lean();
+  if (!item) throw new UserError("That item no longer exists.");
+  const project = await assertCanView(user, item.projectId);
+  const { timezone } = await getSettings();
+  const [subtasks, submissions, deps, comments, acts, logs, parent] = await Promise.all([
+    WorkItem.find({ parentId: item._id }).sort({ createdAt: 1 }).lean(),
+    Submission.find({ workItemId: item._id }).sort({ number: -1 }).lean(),
+    depRows({ workItemId: item._id }),
+    Comment.find({ workItemId: item._id }).sort({ createdAt: 1 }).lean(),
+    Activity.find({ workItemId: item._id }).sort({ createdAt: -1 }).limit(100).lean(),
+    TimeLog.find({ workItemId: item._id, approvalStatus: "approved" }).sort({ startedAt: -1 }).lean(),
+    item.parentId ? WorkItem.findById(item.parentId, { title: 1 }).lean() : null,
+  ]);
+  const members = await User.find({ _id: { $in: project.memberIds ?? [] } }, { name: 1, username: 1, roles: 1 }).sort({ name: 1 }).lean();
+  const closed = logs.filter((l) => l.endedAt);
+  const report = taskTimeReport(
+    closed.map((l) => ({ workItemId: String(l.workItemId), startedAt: l.startedAt, endedAt: l.endedAt!, durationMin: l.durationMin, kind: l.kind, submissionNumber: l.submissionNumber })),
+    item.estimateHours ?? 0,
+    timezone,
+  );
+  const assigneeId = item.assigneeId?.toString() ?? null;
+  const [row] = await toRows([item]);
+  return {
+    item: { ...row, parentTitle: parent?.title ?? null, projectCode: project.code, projectName: project.name },
+    subtasks: await toRows(subtasks),
+    submissions: serialize<SubmissionView[]>(submissions),
+    dependencies: deps,
+    comments: serialize<{ id: string; authorId: string; body: string; createdAt: string }[]>(comments),
+    activity: serialize<{ id: string; actorId: string; text: string; createdAt: string }[]>(acts),
+    segments: serialize<{ id: string; userId: string; kind: string; startedAt: string; endedAt: string | null; durationMin: number; pauseReason: string | null; source: string; needsReview: boolean }[]>(logs),
+    report,
+    members: serialize<UserLite[]>(members),
+    users: await allUsersLite(),
+    can: {
+      work: canWorkOnItem(user, { assigneeId }),
+      qa: canQaItem(user, { assigneeId }) && item.status === "ready_for_qa",
+      recordQa: item.status === "in_qa" && (user.isAdmin || item.qaUserId?.toString() === user.id),
+      admin: user.isAdmin,
+      propose: !user.isAdmin && item.type === "task" && assigneeId === user.id,
+    },
+  };
+}
+
+export type SubmissionView = {
+  id: string;
+  number: number;
+  developerId: string;
+  commits: { url: string; provider: string; repo: string; commitId: string; description: string }[];
+  fixDescription: string | null;
+  note: string | null;
+  devHoursSinceLast: number;
+  submittedAt: string;
+  qaRequired: boolean;
+  qa: { userId: string | null; result: "pending" | "pass" | "fail" | "not_required"; reason: string | null; qaHours: number; at: string | null };
+};
+
+// ── Admin dashboard ────────────────────────────────────
+export async function adminDashboard(user: CurrentUser) {
+  await connectDb();
+  const { timezone } = await getSettings();
+  const today = workDateOf(new Date(), timezone);
+  const users = await User.find({ isActive: true }, { name: 1, username: 1, roles: 1, capacityHoursPerDay: 1 }).sort({ name: 1 }).lean();
+  const running = await TimeLog.find({ endedAt: null, source: "timer" }).lean();
+  const todayLogs = await TimeLog.find({ workDate: today, approvalStatus: "approved" }).lean();
+  const runItems = await WorkItem.find({ _id: { $in: running.map((r) => r.workItemId) } }, { title: 1, projectId: 1 }).lean();
+  const now = Date.now();
+
+  const people = users
+    .filter((u) => !(u.roles ?? []).includes("admin") || todayLogs.some((l) => l.userId.equals(u._id)))
+    .map((u) => {
+      const run = running.find((r) => r.userId.equals(u._id));
+      const doneMin = todayLogs.filter((l) => l.userId.equals(u._id) && l.endedAt).reduce((s, l) => s + l.durationMin, 0);
+      const liveMin = run ? Math.round((now - run.startedAt.getTime()) / 60000) : 0;
+      const item = run ? runItems.find((i) => i._id.equals(run.workItemId)) : null;
+      return {
+        id: u._id.toString(),
+        name: u.name,
+        capacityMin: (u.capacityHoursPerDay ?? 8) * 60,
+        todayMin: doneMin + liveMin,
+        state: run ? ("working" as const) : doneMin > 0 ? ("break" as const) : ("offline" as const),
+        current: item ? { itemId: item._id.toString(), projectId: item.projectId.toString(), title: item.title, kind: run!.kind, startedAt: run!.startedAt.toISOString() } : null,
+      };
+    });
+
+  // Needs attention
+  const leaves = await WorkItem.find({ status: { $nin: ["done"] }, isProposed: false, estimateHours: { $gt: 0 } }).lean();
+  const mins = await itemMinutes(leaves.map((l) => l._id));
+  const overEstimate = (await withProjectInfo(await toRows(leaves)))
+    .filter((r) => !r.hasSubtasks && r.loggedMin > r.estimateHours * 60)
+    .map((r) => ({ ...r, loggedMin: (mins.get(r.id)?.dev ?? 0) + (mins.get(r.id)?.rework ?? 0) }));
+  const staleDeps = await depRows({ status: { $ne: "resolved" }, createdAt: { $lt: new Date(now - 2 * 86_400_000) } });
+  const reviewLogs = await TimeLog.find({ needsReview: true }).sort({ startedAt: -1 }).limit(20).lean();
+  const proposed = await withProjectInfo(await toRows(await WorkItem.find({ isProposed: true }).lean()));
+  const userName = new Map(users.map((u) => [u._id.toString(), u.name]));
+  const reviewItems = await WorkItem.find({ _id: { $in: reviewLogs.map((l) => l.workItemId) } }, { title: 1, projectId: 1 }).lean();
+
+  return {
+    projects: await projectCards(user),
+    people,
+    overEstimate,
+    staleDeps,
+    openDeps: await depRows({ status: { $ne: "resolved" } }),
+    needsReview: reviewLogs.map((l) => ({
+      id: l._id.toString(),
+      userName: userName.get(l.userId.toString()) ?? "",
+      itemTitle: reviewItems.find((i) => i._id.equals(l.workItemId))?.title ?? "",
+      href: `/projects/${l.projectId}?item=${l.workItemId}`,
+      durationMin: l.durationMin,
+      workDate: l.workDate,
+    })),
+    proposed: proposed.map((p) => ({ ...p, proposerName: userName.get(p.assigneeId ?? "") ?? "" })),
+    today,
+  };
+}
+
+// ── Users (admin) ──────────────────────────────────────
+export async function usersAdmin() {
+  await connectDb();
+  const users = await User.find({}, { passwordHash: 0, passwordEnc: 0 }).sort({ isActive: -1, name: 1 }).lean();
+  const items = await WorkItem.find({ status: { $ne: "done" }, isProposed: false }, { assigneeId: 1, estimateHours: 1, parentId: 1 }).lean();
+  const parentIds = new Set(items.filter((i) => i.parentId).map((i) => i.parentId!.toString()));
+  const leaves = items.filter((i) => !parentIds.has(i._id.toString()));
+  const mins = await itemMinutes(leaves.map((l) => l._id));
+  const projects = await Project.find({ archived: false }, { code: 1, memberIds: 1 }).lean();
+  return users.map((u) => {
+    const mine = leaves.filter((l) => l.assigneeId?.equals(u._id));
+    const remainingH = mine.reduce((s, l) => {
+      const m = mins.get(l._id.toString());
+      return s + Math.max((l.estimateHours ?? 0) - ((m?.dev ?? 0) + (m?.rework ?? 0)) / 60, 0);
+    }, 0);
+    return {
+      ...serialize<{ id: string; name: string; username: string; email?: string; phone?: string; roles: string[]; isActive: boolean; capacityHoursPerDay: number; lockedUntil: string | null; createdAt: string }>(u),
+      locked: !!u.lockedUntil && u.lockedUntil.getTime() > Date.now(),
+      remainingHours: Math.round(remainingH * 4) / 4,
+      projects: projects.filter((p) => (p.memberIds ?? []).some((m: Types.ObjectId) => m.equals(u._id))).map((p) => p.code),
+    };
+  });
+}
+
+// ── Reports ────────────────────────────────────────────
+export async function dailyWorkReport(user: CurrentUser, targetUserId: string, date: string) {
+  await connectDb();
+  if (!user.isAdmin && targetUserId !== user.id) throw new UserError("You can only see your own reports.");
+  const target = await User.findById(targetUserId, { name: 1, capacityHoursPerDay: 1 }).lean();
+  if (!target) throw new UserError("User not found.");
+  const { timezone } = await getSettings();
+  const logs = await TimeLog.find({ userId: target._id, workDate: date, approvalStatus: "approved" }).sort({ startedAt: 1 }).lean();
+  const now = new Date();
+  const closed = logs.map((l) => ({
+    workItemId: l.workItemId.toString(),
+    startedAt: l.startedAt,
+    endedAt: l.endedAt ?? now,
+    durationMin: l.endedAt ? l.durationMin : Math.round((now.getTime() - l.startedAt.getTime()) / 60000),
+    pauseReason: l.pauseReason,
+    kind: l.kind,
+    running: !l.endedAt,
+  }));
+  const r = dailyReport(closed, target.capacityHoursPerDay ?? 8);
+  const items = await WorkItem.find({ _id: { $in: r.perTask.map((t) => t.workItemId) } }, { title: 1, projectId: 1 }).lean();
+  const projects = await Project.find({ _id: { $in: items.map((i) => i.projectId) } }, { code: 1 }).lean();
+  const label = (id: string) => {
+    const i = items.find((x) => x._id.toString() === id);
+    const p = projects.find((x) => i && x._id.equals(i.projectId));
+    return { title: i?.title ?? "", projectCode: p?.code ?? "", projectId: i?.projectId.toString() ?? "" };
+  };
+  return {
+    user: { id: target._id.toString(), name: target.name },
+    date,
+    dayStart: startOfWorkDate(date, timezone).toISOString(),
+    report: {
+      ...r,
+      firstStart: r.firstStart?.toISOString() ?? null,
+      lastStop: r.lastStop?.toISOString() ?? null,
+      breaks: r.breaks.map((b) => ({ ...b, from: b.from.toISOString(), to: b.to.toISOString() })),
+      perTask: r.perTask.map((t) => ({ ...t, ...label(t.workItemId) })),
+    },
+    segments: closed.map((c) => ({ ...c, startedAt: c.startedAt.toISOString(), endedAt: c.endedAt.toISOString(), ...label(c.workItemId) })),
+  };
+}
+
+export async function notificationsFor(user: CurrentUser) {
+  await connectDb();
+  const ns = await Notification.find({ userId: user.id }).sort({ createdAt: -1 }).limit(100).lean();
+  return serialize<{ id: string; type: string; text: string; href: string | null; isRead: boolean; createdAt: string }[]>(ns);
+}

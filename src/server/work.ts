@@ -1,0 +1,316 @@
+import "server-only";
+import { Types } from "mongoose";
+import { Dependency, Project, Settings, Submission, TimeLog, User, WorkItem, type WorkItemDoc } from "./models";
+import { UserError, type CurrentUser } from "./auth";
+import { activity, audit, notify } from "./audit";
+import { transition, deriveParentStatus, STATUS_LABEL, type Action, type Status } from "@/lib/domain/workflow";
+import { canQaItem, canViewProject, canWorkOnItem } from "@/lib/domain/permissions";
+import { closeSegment } from "@/lib/domain/timer";
+import { workDateOf } from "@/lib/domain/time";
+import { validateSubmission, type CommitInput } from "@/lib/domain/submission";
+import { dependencyTransition, type DepAction } from "@/lib/domain/dependencies";
+import { shortSha } from "@/lib/domain/commits";
+
+const oid = (id: string) => {
+  if (!Types.ObjectId.isValid(id)) throw new UserError("Not found.");
+  return new Types.ObjectId(id);
+};
+
+export async function getSettings() {
+  const s = await Settings.findOne({ key: "global" }).lean();
+  return {
+    timezone: s?.timezone ?? process.env.APP_TIMEZONE ?? "Asia/Kolkata",
+    autoPauseHours: s?.autoPauseHours ?? 10,
+  };
+}
+
+export async function loadItem(id: string) {
+  const item = await WorkItem.findById(oid(id));
+  if (!item) throw new UserError("That item no longer exists.");
+  return item;
+}
+
+export async function assertCanView(user: CurrentUser, projectId: Types.ObjectId | string) {
+  const p = await Project.findById(projectId).lean();
+  if (!p || !canViewProject(user, { memberIds: (p.memberIds ?? []).map(String) })) throw new UserError("You don't have access to this project.");
+  return p;
+}
+
+const itemHref = (item: { projectId: unknown; _id: unknown }) => `/projects/${item.projectId}?item=${item._id}`;
+
+function apply(item: { status: string }, action: Action) {
+  const r = transition(item.status as Status, action);
+  if (!r.ok) throw new UserError(r.error);
+  return r.status;
+}
+
+async function hasSubtasks(itemId: Types.ObjectId) {
+  return !!(await WorkItem.exists({ parentId: itemId, isProposed: false }));
+}
+
+/** WF-10: keep a parent task's status in sync with its subtasks. */
+export async function recomputeParent(parentId: Types.ObjectId | null | undefined) {
+  if (!parentId) return;
+  const kids = await WorkItem.find({ parentId, isProposed: false }, { status: 1 }).lean();
+  if (!kids.length) return;
+  const status = deriveParentStatus(kids.map((k) => k.status as Status));
+  await WorkItem.updateOne({ _id: parentId }, { status, completedAt: status === "done" ? new Date() : null });
+}
+
+async function setStatus(item: InstanceType<typeof WorkItem>, status: Status) {
+  item.status = status;
+  item.completedAt = status === "done" ? new Date() : null;
+  await item.save();
+  await recomputeParent(item.parentId);
+}
+
+// ── timer ──────────────────────────────────────────────
+
+async function closeLog(log: InstanceType<typeof TimeLog>, pauseReason?: string, now = new Date()) {
+  const s = await getSettings();
+  const { pieces, autoPaused } = closeSegment({ startedAt: log.startedAt, now, cutoffHours: s.autoPauseHours, tz: s.timezone, pauseReason });
+  const [first, ...rest] = pieces.length ? pieces : [{ startedAt: log.startedAt, endedAt: log.startedAt, workDate: log.workDate, durationMin: 0, pauseReason, needsReview: false }];
+  Object.assign(log, { endedAt: first.endedAt, durationMin: first.durationMin, workDate: first.workDate, pauseReason: first.pauseReason ?? null, autoPaused, needsReview: first.needsReview });
+  await log.save();
+  const base = log.toObject();
+  for (const p of rest) {
+    await TimeLog.create({ ...base, _id: undefined, createdAt: undefined, updatedAt: undefined, ...p, pauseReason: p.pauseReason ?? null, autoPaused });
+  }
+  return { autoPaused };
+}
+
+/** The user's running timer. A timer over the cutoff is auto-paused here (TMR-5). */
+export async function getRunningLog(userId: string) {
+  const log = await TimeLog.findOne({ userId: oid(userId), endedAt: null, source: "timer" });
+  if (!log) return null;
+  const s = await getSettings();
+  if (Date.now() - log.startedAt.getTime() > s.autoPauseHours * 3_600_000) {
+    await closeLog(log);
+    const item = await WorkItem.findById(log.workItemId);
+    if (item?.status === "in_progress") await setStatus(item, "paused");
+    await notify([userId], { type: "timer_auto_paused", text: `Your timer on "${item?.title}" was auto-paused after ${s.autoPauseHours} h. The admin will review it.`, href: item ? itemHref(item) : undefined });
+    return null;
+  }
+  return log;
+}
+
+/** Stop whatever is running. Pauses the item it was on (dev/rework only). */
+export async function stopRunning(user: CurrentUser, pauseReason?: string) {
+  const log = await getRunningLog(user.id);
+  if (!log) return null;
+  await closeLog(log, pauseReason);
+  const item = await WorkItem.findById(log.workItemId);
+  if (item && log.kind !== "qa" && item.status === "in_progress") await setStatus(item, "paused");
+  return log;
+}
+
+async function beginLog(user: CurrentUser, item: WorkItemDoc, kind: "dev" | "rework" | "qa", confirmSwitch: boolean) {
+  const running = await getRunningLog(user.id);
+  if (running && running.workItemId.equals(item._id) && running.kind === kind) throw new UserError("Your timer is already running on this item.");
+  if (running && !confirmSwitch) {
+    const cur = await WorkItem.findById(running.workItemId, { title: 1 }).lean();
+    return { needsConfirm: true as const, currentTitle: cur?.title ?? "another item" };
+  }
+  if (running) await stopRunning(user, "Switching task");
+  const s = await getSettings();
+  const now = new Date();
+  await TimeLog.create({
+    workItemId: item._id,
+    projectId: item.projectId,
+    userId: user.id,
+    kind,
+    startedAt: now,
+    workDate: workDateOf(now, s.timezone),
+    submissionNumber: kind === "qa" ? item.submissionCount : item.submissionCount + 1,
+  });
+  return null;
+}
+
+/** Start / Resume / Start Rework / Resume QA — whichever fits the item's state. */
+export async function startTimer(user: CurrentUser, itemId: string, confirmSwitch = false) {
+  const item = await loadItem(itemId);
+  await assertCanView(user, item.projectId);
+  if (item.isProposed) throw new UserError("This subtask is waiting for the admin's approval.");
+  if (await hasSubtasks(item._id)) throw new UserError("Track time on the subtasks of this task.");
+
+  if (item.status === "in_qa") {
+    if (!item.qaUserId?.equals(user.id) && !user.isAdmin) throw new UserError("Someone else is testing this item.");
+    return (await beginLog(user, item, "qa", confirmSwitch)) ?? { needsConfirm: false as const };
+  }
+  if (!canWorkOnItem(user, { assigneeId: item.assigneeId?.toString() })) throw new UserError("Only the assignee can work on this item.");
+
+  const rework = item.status === "qa_failed";
+  const next = item.status === "in_progress" ? "in_progress" : apply(item, { type: rework ? "startRework" : "start" });
+  const kind = rework || item.qaCycles > 0 ? "rework" : "dev";
+  const pending = await beginLog(user, item, kind, confirmSwitch);
+  if (pending) return pending;
+  if (rework) item.qaCycles += 1;
+  const was = item.status;
+  await setStatus(item, next);
+  if (was !== next) await activity(item.id, user.id, rework ? "started rework" : was === "todo" ? "started work" : "resumed work");
+  return { needsConfirm: false as const };
+}
+
+export async function pauseTimer(user: CurrentUser, reason?: string) {
+  const log = await stopRunning(user, reason);
+  if (!log) throw new UserError("No timer is running.");
+}
+
+// ── submissions & QA ───────────────────────────────────
+
+export async function completeWork(
+  user: CurrentUser,
+  itemId: string,
+  input: { commits: CommitInput[]; fixDescription?: string; note?: string; qaReady: boolean },
+) {
+  const item = await loadItem(itemId);
+  if (!canWorkOnItem(user, { assigneeId: item.assigneeId?.toString() })) throw new UserError("Only the assignee can mark this complete.");
+  const next = apply(item, { type: "complete", qaReady: input.qaReady });
+  const prev = await Submission.find({ workItemId: item._id }, { commits: 1 }).lean();
+  const number = item.submissionCount + 1;
+  const v = validateSubmission({ number, commits: input.commits, fixDescription: input.fixDescription, usedCommitIds: prev.flatMap((s) => s.commits.map((c: { commitId?: string | null }) => c.commitId ?? "")) });
+  if (!v.ok) throw new UserError(v.errors.join(" · "));
+
+  const running = await getRunningLog(user.id);
+  if (running?.workItemId.equals(item._id)) await closeLog(running);
+
+  const logs = await TimeLog.find({ workItemId: item._id, submissionNumber: number, kind: { $ne: "qa" }, approvalStatus: "approved" }, { durationMin: 1 }).lean();
+  const devHours = logs.reduce((s, l) => s + l.durationMin, 0) / 60;
+
+  await Submission.create({
+    workItemId: item._id,
+    projectId: item.projectId,
+    number,
+    developerId: user.id,
+    commits: v.commits,
+    fixDescription: input.fixDescription?.trim() || null,
+    note: input.note?.trim() || null,
+    devHoursSinceLast: Math.round(devHours * 100) / 100,
+    submittedAt: new Date(),
+    qaRequired: input.qaReady,
+    qa: { result: input.qaReady ? "pending" : "not_required" },
+  });
+  item.submissionCount = number;
+  await setStatus(item, next);
+  await activity(item.id, user.id, `submitted #${number} (${v.commits.map((c) => shortSha(c.commitId)).join(", ")})${input.qaReady ? " — ready for QA" : " — no QA needed"}`);
+
+  if (input.qaReady) {
+    const project = await Project.findById(item.projectId, { memberIds: 1 }).lean();
+    const qas = await User.find({ _id: { $in: project?.memberIds ?? [] }, roles: "qa", isActive: true }, { _id: 1 }).lean();
+    await notify(qas.map((q) => q._id.toString()), { type: "ready_for_qa", text: `"${item.title}" is ready for QA (submission #${number}).`, href: itemHref(item) }, item.assigneeId?.toString());
+  }
+}
+
+export async function startQa(user: CurrentUser, itemId: string, confirmSwitch = false) {
+  const item = await loadItem(itemId);
+  await assertCanView(user, item.projectId);
+  if (!canQaItem(user, { assigneeId: item.assigneeId?.toString() })) {
+    throw new UserError(user.isQa ? "You can't QA an item you developed." : "Only QA can test items.");
+  }
+  const next = apply(item, { type: "startQa" });
+  const pending = await beginLog(user, item, "qa", confirmSwitch);
+  if (pending) return pending;
+  item.qaUserId = new Types.ObjectId(user.id);
+  await setStatus(item, next);
+  await activity(item.id, user.id, `started QA on submission #${item.submissionCount}`);
+  return { needsConfirm: false as const };
+}
+
+export async function recordQaResult(user: CurrentUser, itemId: string, result: "pass" | "fail", reason?: string) {
+  const item = await loadItem(itemId);
+  if (!user.isAdmin && !item.qaUserId?.equals(user.id)) throw new UserError("Only the person testing this item can record the result.");
+  if (result === "fail" && !reason?.trim()) throw new UserError("Tell the developer why it failed.");
+  const next = apply(item, { type: result === "pass" ? "qaPass" : "qaFail" });
+
+  const running = await getRunningLog(user.id);
+  if (running?.workItemId.equals(item._id) && running.kind === "qa") await closeLog(running);
+  const qaLogs = await TimeLog.find({ workItemId: item._id, kind: "qa", submissionNumber: item.submissionCount }, { durationMin: 1 }).lean();
+  const qaHours = qaLogs.reduce((s, l) => s + l.durationMin, 0) / 60;
+
+  await Submission.updateOne(
+    { workItemId: item._id, number: item.submissionCount },
+    { qa: { userId: user.id, result, reason: result === "fail" ? reason!.trim() : null, qaHours: Math.round(qaHours * 100) / 100, at: new Date() } },
+  );
+  await setStatus(item, next);
+  await activity(item.id, user.id, result === "pass" ? `passed QA on #${item.submissionCount}` : `failed QA on #${item.submissionCount}: "${reason!.trim()}"`);
+  await notify([item.assigneeId?.toString()], {
+    type: result === "pass" ? "qa_passed" : "qa_failed",
+    text: result === "pass" ? `"${item.title}" passed QA 🎉` : `"${item.title}" failed QA: ${reason!.trim()}`,
+    href: itemHref(item),
+  }, user.id);
+}
+
+// ── dependencies ───────────────────────────────────────
+
+export async function raiseDependency(user: CurrentUser, itemId: string, input: { providerId: string; description: string; neededBy?: Date | null; keepWorking: boolean }) {
+  const item = await loadItem(itemId);
+  const project = await assertCanView(user, item.projectId);
+  if (!canWorkOnItem(user, { assigneeId: item.assigneeId?.toString() })) throw new UserError("You can only raise dependencies on your own items.");
+  if (input.providerId === user.id) throw new UserError("Pick someone other than yourself.");
+  if (!(project.memberIds ?? []).some((m: Types.ObjectId) => m.equals(input.providerId))) throw new UserError("That person isn't on this project.");
+
+  const dep = await Dependency.create({
+    workItemId: item._id,
+    projectId: item.projectId,
+    requesterId: user.id,
+    providerId: input.providerId,
+    description: input.description.trim(),
+    neededBy: input.neededBy ?? null,
+    keepWorking: input.keepWorking,
+    events: [{ status: "open", by: user.id, at: new Date() }],
+  });
+  if (!input.keepWorking && ["todo", "in_progress", "paused"].includes(item.status)) {
+    const running = await getRunningLog(user.id);
+    if (running?.workItemId.equals(item._id)) await closeLog(running, "Other");
+    await setStatus(item, "blocked");
+  }
+  const provider = await User.findById(input.providerId, { name: 1 }).lean();
+  await activity(item.id, user.id, `raised a dependency on ${provider?.name}: "${dep.description}"`);
+  await notify([input.providerId], { type: "dependency_raised", text: `${user.name} needs something from you: "${dep.description}"`, href: itemHref(item) });
+  return dep;
+}
+
+export async function actOnDependency(user: CurrentUser, depId: string, action: DepAction, note?: string) {
+  const dep = await Dependency.findById(oid(depId));
+  if (!dep) throw new UserError("That dependency no longer exists.");
+  const r = dependencyTransition(
+    { status: dep.status as never, requesterId: dep.requesterId.toString(), providerId: dep.providerId.toString() },
+    action,
+    user.id,
+    user.isAdmin,
+  );
+  if (!r.ok) throw new UserError(r.error);
+  if ((action === "deliver" || action === "reject") && !note?.trim()) {
+    throw new UserError(action === "deliver" ? "Add a note about what you delivered." : "Say what's still missing.");
+  }
+  dep.status = r.status;
+  dep.events.push({ status: action === "reject" ? "rejected" : r.status, by: new Types.ObjectId(user.id), at: new Date(), note: note?.trim() });
+  await dep.save();
+
+  const item = await WorkItem.findById(dep.workItemId);
+  if (!item) return;
+  const href = itemHref(item);
+  if (action === "deliver") await notify([dep.requesterId.toString()], { type: "dependency_delivered", text: `${user.name} delivered: "${note}". Please confirm.`, href });
+  if (action === "acknowledge") await notify([dep.requesterId.toString()], { type: "dependency_ack", text: `${user.name} is on it: "${dep.description}"`, href });
+  if (action === "reject") await notify([dep.providerId.toString()], { type: "dependency_rejected", text: `${user.name} says it's not done yet: "${note}"`, href });
+  if (action === "resolve") {
+    const stillBlocking = await Dependency.exists({ workItemId: item._id, status: { $ne: "resolved" }, keepWorking: false });
+    if (!stillBlocking && item.status === "blocked") {
+      await setStatus(item, apply(item, { type: "unblock" }));
+      await notify([item.assigneeId?.toString()], { type: "unblocked", text: `"${item.title}" is unblocked. Press Resume to continue.`, href }, user.id);
+    }
+  }
+  await activity(item.id, user.id, `${action === "reject" ? "rejected the delivery of" : `${r.status} the`} dependency "${dep.description}"`);
+}
+
+// ── admin overrides ────────────────────────────────────
+
+export async function overrideStatus(user: CurrentUser, itemId: string, status: Status, reason: string) {
+  if (!user.isAdmin) throw new UserError("Only the admin can override a status.");
+  if (!reason.trim()) throw new UserError("Give a reason for the override.");
+  const item = await loadItem(itemId);
+  const before = item.status;
+  await setStatus(item, status);
+  await audit(user.id, "workItem", item.id, "status_override", { status: before }, { status, reason });
+  await activity(item.id, user.id, `changed status ${STATUS_LABEL[before as Status]} → ${STATUS_LABEL[status]} (${reason})`);
+}

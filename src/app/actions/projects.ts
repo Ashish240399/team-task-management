@@ -1,0 +1,65 @@
+"use server";
+import { revalidatePath } from "next/cache";
+import { connectDb } from "@/server/db";
+import { adminActor, UserError } from "@/server/auth";
+import { run } from "@/server/action";
+import { audit, notify } from "@/server/audit";
+import { Project } from "@/server/models";
+import { dateChangeSchema, projectEditSchema, projectSchema } from "@/lib/validation";
+import type { z } from "zod";
+
+const day = (d: string) => new Date(`${d}T00:00:00Z`);
+
+export async function createProjectAction(input: z.input<typeof projectSchema>) {
+  return run(async () => {
+    await connectDb();
+    const admin = await adminActor();
+    const v = projectSchema.parse(input);
+    if (await Project.exists({ code: v.code })) throw new UserError(`The code ${v.code} is already used.`);
+    const p = await Project.create({ ...v, startDate: day(v.startDate), deadline: day(v.deadline) });
+    await audit(admin.id, "project", p.id, "create", null, v);
+    await notify(v.memberIds, { type: "added_to_project", text: `You were added to ${v.name}`, href: `/projects/${p.id}` }, admin.id);
+    revalidatePath("/", "layout");
+    return { id: p.id as string };
+  });
+}
+
+export async function updateProjectAction(id: string, input: z.input<typeof projectEditSchema>) {
+  return run(async () => {
+    await connectDb();
+    const admin = await adminActor();
+    const v = projectEditSchema.parse(input);
+    const p = await Project.findById(id);
+    if (!p) throw new UserError("Project not found.");
+    const before = { name: p.name, status: p.status, priority: p.priority, memberIds: p.memberIds.map(String) };
+    const added = v.memberIds.filter((m) => !before.memberIds.includes(m));
+    Object.assign(p, v);
+    await p.save();
+    await audit(admin.id, "project", id, "update", before, v);
+    await notify(added, { type: "added_to_project", text: `You were added to ${p.name}`, href: `/projects/${id}` }, admin.id);
+    revalidatePath("/", "layout");
+  });
+}
+
+/** PRJ-3: admin-only date change with history and member notification. */
+export async function changeProjectDateAction(id: string, input: z.input<typeof dateChangeSchema>) {
+  return run(async () => {
+    await connectDb();
+    const admin = await adminActor();
+    const v = dateChangeSchema.parse(input);
+    const p = await Project.findById(id);
+    if (!p) throw new UserError("Project not found.");
+    const to = day(v.to);
+    const start = v.field === "startDate" ? to : p.startDate;
+    const deadline = v.field === "deadline" ? to : p.deadline;
+    if (deadline < start) throw new UserError("The deadline must be on or after the start date.");
+    const from = p[v.field];
+    p.dateHistory.push({ field: v.field, from, to, reason: v.reason, by: admin.id, at: new Date() });
+    p[v.field] = to;
+    await p.save();
+    await audit(admin.id, "project", id, "date_change", { [v.field]: from }, { [v.field]: to, reason: v.reason });
+    const label = v.field === "deadline" ? "deadline" : "start date";
+    await notify(p.memberIds.map(String), { type: "project_dates", text: `${p.name}: ${label} changed to ${v.to} (${v.reason})`, href: `/projects/${id}` }, admin.id);
+    revalidatePath("/", "layout");
+  });
+}

@@ -1,0 +1,122 @@
+import "server-only";
+import { cache } from "react";
+import { cookies, headers } from "next/headers";
+import { redirect } from "next/navigation";
+import bcrypt from "bcryptjs";
+import { connectDb } from "./db";
+import { Session, User } from "./models";
+import { SESSION_COOKIE, hashToken, newSessionToken, sessionExpiry } from "@/lib/domain/session";
+import { isLocked, recordFailedLogin } from "@/lib/domain/lockout";
+import { isAdmin, isQa } from "@/lib/domain/permissions";
+
+export type CurrentUser = {
+  id: string;
+  name: string;
+  username: string;
+  roles: string[];
+  isAdmin: boolean;
+  isQa: boolean;
+  capacityHoursPerDay: number;
+};
+
+export class UserError extends Error {}
+
+export async function login(username: string, password: string, remember: boolean) {
+  await connectDb();
+  const user = await User.findOne({ username: username.trim().toLowerCase() });
+  const now = new Date();
+  const generic = "Wrong username or password.";
+  if (!user) throw new UserError(generic);
+  if (!user.isActive) throw new UserError("This account is deactivated. Contact your team lead.");
+  if (isLocked(user, now)) {
+    const mins = Math.ceil((user.lockedUntil!.getTime() - now.getTime()) / 60000);
+    throw new UserError(`Too many wrong passwords. Try again in ${mins} minute${mins === 1 ? "" : "s"}.`);
+  }
+  const ok = await bcrypt.compare(password, user.passwordHash);
+  if (!ok) {
+    const next = recordFailedLogin({ failedLogins: user.failedLogins, lockedUntil: user.lockedUntil ?? null }, now);
+    user.failedLogins = next.failedLogins;
+    user.lockedUntil = next.lockedUntil;
+    await user.save();
+    if (next.lockedUntil) throw new UserError("Too many wrong passwords. Your account is locked for 15 minutes.");
+    throw new UserError(generic);
+  }
+  user.failedLogins = 0;
+  user.lockedUntil = null;
+  await user.save();
+
+  const token = newSessionToken();
+  const expiresAt = sessionExpiry(remember, now);
+  await Session.create({
+    userId: user._id,
+    tokenHash: hashToken(token),
+    userAgent: (await headers()).get("user-agent") ?? "",
+    expiresAt,
+  });
+  (await cookies()).set(SESSION_COOKIE, token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/",
+    ...(remember ? { expires: expiresAt } : {}),
+  });
+  return user;
+}
+
+export async function logout() {
+  const jar = await cookies();
+  const token = jar.get(SESSION_COOKIE)?.value;
+  if (token) {
+    await connectDb();
+    await Session.deleteOne({ tokenHash: hashToken(token) });
+  }
+  jar.delete(SESSION_COOKIE);
+}
+
+/** The signed-in user, or null. Cached per request. */
+export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
+  const token = (await cookies()).get(SESSION_COOKIE)?.value;
+  if (!token) return null;
+  await connectDb();
+  const session = await Session.findOne({ tokenHash: hashToken(token), expiresAt: { $gt: new Date() } }).lean();
+  if (!session) return null;
+  const u = await User.findById(session.userId).lean();
+  if (!u || !u.isActive) return null;
+  const roles = u.roles ?? [];
+  const actor = { id: u._id.toString(), roles };
+  return {
+    id: actor.id,
+    name: u.name,
+    username: u.username,
+    roles,
+    isAdmin: isAdmin(actor),
+    isQa: isQa(actor),
+    capacityHoursPerDay: u.capacityHoursPerDay ?? 8,
+  };
+});
+
+/** For pages: redirect to /login when signed out. */
+export async function requireUser() {
+  const u = await getCurrentUser();
+  if (!u) redirect("/login");
+  return u;
+}
+
+export async function requireAdminPage() {
+  const u = await requireUser();
+  if (!u.isAdmin) redirect("/");
+  return u;
+}
+
+/** For server actions: throw instead of redirecting. */
+export async function actor() {
+  const u = await getCurrentUser();
+  if (!u) throw new UserError("Your session has ended. Please sign in again.");
+  return u;
+}
+
+export async function adminActor() {
+  const u = await actor();
+  if (!u.isAdmin) throw new UserError("Only the admin can do that.");
+  return u;
+}

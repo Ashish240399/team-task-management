@@ -1,0 +1,233 @@
+import mongoose, { Schema, type InferSchemaType, type Model } from "mongoose";
+import { STATUSES } from "@/lib/domain/workflow";
+import { DEP_STATUSES } from "@/lib/domain/dependencies";
+
+const { ObjectId } = Schema.Types;
+const PRIORITIES = ["low", "medium", "high", "critical"] as const;
+
+function model<T>(name: string, schema: Schema<T>): Model<T> {
+  return (mongoose.models[name] as Model<T>) ?? mongoose.model<T>(name, schema);
+}
+
+// ── users ──────────────────────────────────────────────
+const userSchema = new Schema(
+  {
+    name: { type: String, required: true, trim: true },
+    username: { type: String, required: true, unique: true, lowercase: true, trim: true },
+    email: String,
+    phone: String,
+    passwordHash: { type: String, required: true },
+    passwordEnc: { type: String, required: true },
+    roles: { type: [String], enum: ["admin", "member", "qa"], default: ["member"] },
+    isActive: { type: Boolean, default: true },
+    capacityHoursPerDay: { type: Number, default: 8 },
+    workDays: { type: [Number], default: [1, 2, 3, 4, 5] },
+    failedLogins: { type: Number, default: 0 },
+    lockedUntil: { type: Date, default: null },
+  },
+  { timestamps: true },
+);
+export const User = model("User", userSchema);
+export type UserDoc = InferSchemaType<typeof userSchema> & { _id: mongoose.Types.ObjectId };
+
+// ── sessions ───────────────────────────────────────────
+const sessionSchema = new Schema(
+  {
+    userId: { type: ObjectId, ref: "User", required: true, index: true },
+    tokenHash: { type: String, required: true, unique: true },
+    userAgent: String,
+    expiresAt: { type: Date, required: true },
+  },
+  { timestamps: { createdAt: true, updatedAt: false } },
+);
+sessionSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+export const Session = model("Session", sessionSchema);
+
+// ── projects ───────────────────────────────────────────
+const projectSchema = new Schema(
+  {
+    name: { type: String, required: true, trim: true },
+    code: { type: String, required: true, uppercase: true, trim: true },
+    description: { type: String, default: "" },
+    startDate: { type: Date, required: true },
+    deadline: { type: Date, required: true },
+    dateHistory: [
+      {
+        field: { type: String, enum: ["startDate", "deadline"] },
+        from: Date,
+        to: Date,
+        reason: String,
+        by: { type: ObjectId, ref: "User" },
+        at: Date,
+      },
+    ],
+    status: { type: String, enum: ["planning", "active", "on_hold", "completed", "cancelled"], default: "planning" },
+    priority: { type: String, enum: PRIORITIES, default: "medium" },
+    memberIds: [{ type: ObjectId, ref: "User" }],
+    archived: { type: Boolean, default: false },
+  },
+  { timestamps: true },
+);
+export const Project = model("Project", projectSchema);
+export type ProjectDoc = InferSchemaType<typeof projectSchema> & { _id: mongoose.Types.ObjectId };
+
+// ── work items (tasks & subtasks) ──────────────────────
+const workItemSchema = new Schema(
+  {
+    projectId: { type: ObjectId, ref: "Project", required: true, index: true },
+    parentId: { type: ObjectId, ref: "WorkItem", default: null, index: true },
+    type: { type: String, enum: ["task", "subtask"], default: "task" },
+    title: { type: String, required: true, trim: true },
+    description: { type: String, default: "" },
+    priority: { type: String, enum: PRIORITIES, default: "medium" },
+    assigneeId: { type: ObjectId, ref: "User", default: null, index: true },
+    estimateHours: { type: Number, default: 0 },
+    status: { type: String, enum: STATUSES, default: "todo" },
+    qaRequired: { type: Boolean, default: true },
+    qaCycles: { type: Number, default: 0 },
+    qaUserId: { type: ObjectId, ref: "User", default: null },
+    submissionCount: { type: Number, default: 0 },
+    tags: [String],
+    isProposed: { type: Boolean, default: false },
+    proposedBy: { type: ObjectId, ref: "User", default: null },
+    queueOrder: { type: Number, default: 0 },
+    completedAt: { type: Date, default: null },
+  },
+  { timestamps: true },
+);
+export const WorkItem = model("WorkItem", workItemSchema);
+export type WorkItemDoc = InferSchemaType<typeof workItemSchema> & { _id: mongoose.Types.ObjectId };
+
+// ── time logs ──────────────────────────────────────────
+const timeLogSchema = new Schema(
+  {
+    workItemId: { type: ObjectId, ref: "WorkItem", required: true, index: true },
+    projectId: { type: ObjectId, ref: "Project", required: true },
+    userId: { type: ObjectId, ref: "User", required: true },
+    kind: { type: String, enum: ["dev", "rework", "qa"], default: "dev" },
+    source: { type: String, enum: ["timer", "manual"], default: "timer" },
+    approvalStatus: { type: String, enum: ["approved", "pending", "rejected"], default: "approved" },
+    startedAt: { type: Date, required: true },
+    endedAt: { type: Date, default: null }, // null = running
+    durationMin: { type: Number, default: 0 },
+    workDate: { type: String, required: true },
+    pauseReason: { type: String, default: null },
+    submissionNumber: { type: Number, default: null },
+    reason: String,
+    autoPaused: { type: Boolean, default: false },
+    needsReview: { type: Boolean, default: false },
+  },
+  { timestamps: true },
+);
+timeLogSchema.index({ userId: 1, workDate: 1 });
+timeLogSchema.index({ userId: 1, endedAt: 1 });
+export const TimeLog = model("TimeLog", timeLogSchema);
+export type TimeLogDoc = InferSchemaType<typeof timeLogSchema> & { _id: mongoose.Types.ObjectId };
+
+// ── submissions ────────────────────────────────────────
+const submissionSchema = new Schema(
+  {
+    workItemId: { type: ObjectId, ref: "WorkItem", required: true, index: true },
+    projectId: { type: ObjectId, ref: "Project", required: true },
+    number: { type: Number, required: true },
+    developerId: { type: ObjectId, ref: "User", required: true },
+    commits: [{ url: String, provider: String, repo: String, commitId: String, description: String }],
+    fixDescription: { type: String, default: null },
+    note: { type: String, default: null },
+    devHoursSinceLast: { type: Number, default: 0 },
+    submittedAt: { type: Date, required: true },
+    qaRequired: { type: Boolean, default: true },
+    qa: {
+      userId: { type: ObjectId, ref: "User", default: null },
+      result: { type: String, enum: ["pending", "pass", "fail", "not_required"], default: "pending" },
+      reason: { type: String, default: null },
+      qaHours: { type: Number, default: 0 },
+      at: { type: Date, default: null },
+    },
+  },
+  { timestamps: false },
+);
+submissionSchema.index({ workItemId: 1, number: 1 }, { unique: true });
+export const Submission = model("Submission", submissionSchema);
+export type SubmissionDoc = InferSchemaType<typeof submissionSchema> & { _id: mongoose.Types.ObjectId };
+
+// ── dependencies ───────────────────────────────────────
+const dependencySchema = new Schema(
+  {
+    workItemId: { type: ObjectId, ref: "WorkItem", required: true, index: true },
+    projectId: { type: ObjectId, ref: "Project", required: true },
+    requesterId: { type: ObjectId, ref: "User", required: true, index: true },
+    providerId: { type: ObjectId, ref: "User", required: true, index: true },
+    providerItemId: { type: ObjectId, ref: "WorkItem", default: null },
+    description: { type: String, required: true },
+    neededBy: { type: Date, default: null },
+    status: { type: String, enum: DEP_STATUSES, default: "open" },
+    keepWorking: { type: Boolean, default: false },
+    events: [{ status: String, by: { type: ObjectId, ref: "User" }, at: Date, note: String }],
+  },
+  { timestamps: true },
+);
+export const Dependency = model("Dependency", dependencySchema);
+export type DependencyDoc = InferSchemaType<typeof dependencySchema> & { _id: mongoose.Types.ObjectId };
+
+// ── comments ───────────────────────────────────────────
+const commentSchema = new Schema(
+  {
+    workItemId: { type: ObjectId, ref: "WorkItem", required: true, index: true },
+    authorId: { type: ObjectId, ref: "User", required: true },
+    body: { type: String, required: true },
+    mentions: [{ type: ObjectId, ref: "User" }],
+  },
+  { timestamps: { createdAt: true, updatedAt: false } },
+);
+export const Comment = model("Comment", commentSchema);
+
+// ── activity (per-item history, TSK-9) ─────────────────
+const activitySchema = new Schema(
+  {
+    workItemId: { type: ObjectId, ref: "WorkItem", required: true, index: true },
+    actorId: { type: ObjectId, ref: "User", required: true },
+    text: { type: String, required: true },
+  },
+  { timestamps: { createdAt: true, updatedAt: false } },
+);
+export const Activity = model("Activity", activitySchema);
+
+// ── notifications ──────────────────────────────────────
+const notificationSchema = new Schema(
+  {
+    userId: { type: ObjectId, ref: "User", required: true, index: true },
+    type: { type: String, required: true },
+    refId: { type: String, default: null },
+    href: { type: String, default: null },
+    text: { type: String, required: true },
+    isRead: { type: Boolean, default: false },
+  },
+  { timestamps: { createdAt: true, updatedAt: false } },
+);
+notificationSchema.index({ createdAt: 1 }, { expireAfterSeconds: 90 * 24 * 3600 });
+export const Notification = model("Notification", notificationSchema);
+
+// ── audit log ──────────────────────────────────────────
+const auditSchema = new Schema({
+  actorId: { type: ObjectId, ref: "User", required: true },
+  entity: { type: String, required: true },
+  entityId: { type: String, default: null },
+  action: { type: String, required: true },
+  before: { type: Schema.Types.Mixed, default: null },
+  after: { type: Schema.Types.Mixed, default: null },
+  at: { type: Date, default: () => new Date() },
+});
+auditSchema.index({ at: 1 }, { expireAfterSeconds: 180 * 24 * 3600 });
+export const AuditLog = model("AuditLog", auditSchema);
+
+// ── settings (single document) ─────────────────────────
+const settingsSchema = new Schema({
+  key: { type: String, default: "global", unique: true },
+  timezone: { type: String, default: "Asia/Kolkata" },
+  autoPauseHours: { type: Number, default: 10 },
+  deadlineBufferDays: { type: Number, default: 1 },
+  overEstimateRemainderPct: { type: Number, default: 25 },
+  withinEstimateTolerancePct: { type: Number, default: 10 },
+});
+export const Settings = model("Settings", settingsSchema);

@@ -1,0 +1,64 @@
+"use server";
+import { revalidatePath } from "next/cache";
+import { connectDb } from "@/server/db";
+import { actor } from "@/server/auth";
+import { run } from "@/server/action";
+import * as work from "@/server/work";
+import { itemDetail, runningTimer } from "@/server/queries";
+import { dependencySchema } from "@/lib/validation";
+import type { CommitInput } from "@/lib/domain/submission";
+import type { DepAction } from "@/lib/domain/dependencies";
+import type { Status } from "@/lib/domain/workflow";
+
+const ctx = async () => {
+  await connectDb();
+  return actor();
+};
+const done = <T>(x: T) => {
+  revalidatePath("/", "layout");
+  return x;
+};
+
+export async function startTimerAction(itemId: string, confirmSwitch = false) {
+  return run(async () => done(await work.startTimer(await ctx(), itemId, confirmSwitch)));
+}
+
+export async function pauseTimerAction(reason?: string) {
+  return run(async () => done(await work.pauseTimer(await ctx(), reason)));
+}
+
+export async function completeAction(itemId: string, input: { commits: CommitInput[]; fixDescription?: string; note?: string; qaReady: boolean }) {
+  return run(async () => done(await work.completeWork(await ctx(), itemId, input)));
+}
+
+export async function startQaAction(itemId: string, confirmSwitch = false) {
+  return run(async () => done(await work.startQa(await ctx(), itemId, confirmSwitch)));
+}
+
+export async function qaResultAction(itemId: string, result: "pass" | "fail", reason?: string) {
+  return run(async () => done(await work.recordQaResult(await ctx(), itemId, result, reason)));
+}
+
+export async function raiseDependencyAction(itemId: string, input: { providerId: string; description: string; neededBy?: string; keepWorking: boolean }) {
+  return run(async () => {
+    const v = dependencySchema.parse(input);
+    await work.raiseDependency(await ctx(), itemId, { ...v, neededBy: v.neededBy ? new Date(`${v.neededBy}T12:00:00Z`) : null });
+    return done(undefined);
+  });
+}
+
+export async function dependencyAction(depId: string, action: DepAction, note?: string) {
+  return run(async () => done(await work.actOnDependency(await ctx(), depId, action, note)));
+}
+
+export async function overrideStatusAction(itemId: string, status: Status, reason: string) {
+  return run(async () => done(await work.overrideStatus(await ctx(), itemId, status, reason)));
+}
+
+export async function getItemDetailAction(itemId: string) {
+  return run(async () => itemDetail(await ctx(), itemId));
+}
+
+export async function getRunningTimerAction() {
+  return run(async () => runningTimer(await ctx()));
+}
