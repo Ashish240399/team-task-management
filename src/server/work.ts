@@ -7,6 +7,7 @@ import { transition, deriveParentStatus, STATUS_LABEL, type Action, type Status 
 import { canQaItem, canViewProject, canWorkOnItem } from "@/lib/domain/permissions";
 import { closeSegment } from "@/lib/domain/timer";
 import { workDateOf } from "@/lib/domain/time";
+import { crossedThresholds } from "@/lib/domain/workload";
 import { validateSubmission, type CommitInput } from "@/lib/domain/submission";
 import { dependencyTransition, type DepAction } from "@/lib/domain/dependencies";
 import { shortSha } from "@/lib/domain/commits";
@@ -19,8 +20,13 @@ const oid = (id: string) => {
 export async function getSettings() {
   const s = await Settings.findOne({ key: "global" }).lean();
   return {
-    timezone: s?.timezone ?? process.env.APP_TIMEZONE ?? "Asia/Kolkata",
+    timezone: process.env.APP_TIMEZONE || s?.timezone || "Asia/Kolkata",
     autoPauseHours: s?.autoPauseHours ?? 10,
+    deadlineBufferDays: s?.deadlineBufferDays ?? 1,
+    overEstimateRemainderPct: s?.overEstimateRemainderPct ?? 25,
+    withinEstimateTolerancePct: s?.withinEstimateTolerancePct ?? 10,
+    defaultHoursPerDay: s?.defaultHoursPerDay ?? 8,
+    defaultWorkDays: s?.defaultWorkDays?.length ? s.defaultWorkDays : [1, 2, 3, 4, 5],
   };
 }
 
@@ -76,7 +82,23 @@ async function closeLog(log: InstanceType<typeof TimeLog>, pauseReason?: string,
   for (const p of rest) {
     await TimeLog.create({ ...base, _id: undefined, createdAt: undefined, updatedAt: undefined, ...p, pauseReason: p.pauseReason ?? null, autoPaused });
   }
+  if (log.kind !== "qa") await estimateAlerts(log.workItemId, pieces.reduce((s, p) => s + p.durationMin, 0));
   return { autoPaused };
+}
+
+/** NTF-2: tell the assignee and admin when an item reaches 80% / 100% of its estimate. */
+async function estimateAlerts(itemId: Types.ObjectId, addedMin: number) {
+  const item = await WorkItem.findById(itemId);
+  if (!item || !item.estimateHours) return;
+  const logs = await TimeLog.find({ workItemId: itemId, kind: { $ne: "qa" }, approvalStatus: "approved", endedAt: { $ne: null } }, { durationMin: 1 }).lean();
+  const after = logs.reduce((s, l) => s + l.durationMin, 0);
+  const crossed = crossedThresholds(after - addedMin, after, item.estimateHours).filter((t) => !item.estimateNotified.includes(t));
+  if (!crossed.length) return;
+  const top = Math.max(...crossed);
+  item.estimateNotified = [...item.estimateNotified, ...crossed];
+  await item.save();
+  const admins = (await User.find({ roles: "admin", isActive: true }, { _id: 1 }).lean()).map((a) => a._id.toString());
+  await notify([item.assigneeId?.toString(), ...admins], { type: "estimate_threshold", text: `“${item.title}” has used ${top}% of its ${item.estimateHours} h estimate.`, href: itemHref(item) });
 }
 
 /** The user's running timer. A timer over the cutoff is auto-paused here (TMR-5). */

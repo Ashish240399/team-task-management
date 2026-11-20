@@ -65,6 +65,10 @@ const projectSchema = new Schema(
     priority: { type: String, enum: PRIORITIES, default: "medium" },
     memberIds: [{ type: ObjectId, ref: "User" }],
     archived: { type: Boolean, default: false },
+    baselineVersion: { type: Number, default: 0 },
+    health: { type: String, enum: ["on_track", "at_risk", "will_miss", null], default: null },
+    projectedFinish: { type: String, default: null },
+    deadlineNotified: { type: Boolean, default: false },
   },
   { timestamps: true },
 );
@@ -92,6 +96,12 @@ const workItemSchema = new Schema(
     proposedBy: { type: ObjectId, ref: "User", default: null },
     queueOrder: { type: Number, default: 0 },
     completedAt: { type: Date, default: null },
+    blockedByItemIds: [{ type: ObjectId, ref: "WorkItem" }],
+    addedViaCrId: { type: ObjectId, ref: "ChangeRequest", default: null },
+    fromDependencyId: { type: ObjectId, ref: "Dependency", default: null },
+    estimateNotified: { type: [Number], default: [] },
+    projectedStart: { type: String, default: null },
+    projectedFinish: { type: String, default: null },
   },
   { timestamps: true },
 );
@@ -229,5 +239,81 @@ const settingsSchema = new Schema({
   deadlineBufferDays: { type: Number, default: 1 },
   overEstimateRemainderPct: { type: Number, default: 25 },
   withinEstimateTolerancePct: { type: Number, default: 10 },
+  defaultHoursPerDay: { type: Number, default: 8 },
+  defaultWorkDays: { type: [Number], default: [1, 2, 3, 4, 5] },
+  lastBackupReminder: { type: Date, default: null },
 });
 export const Settings = model("Settings", settingsSchema);
+
+// ── leave & holidays (userId null = global holiday) ───
+const leaveSchema = new Schema(
+  {
+    userId: { type: ObjectId, ref: "User", default: null, index: true },
+    from: { type: String, required: true },
+    to: { type: String, required: true },
+    note: { type: String, default: "" },
+  },
+  { timestamps: true },
+);
+export const Leave = model("Leave", leaveSchema);
+
+// ── change requests & baselines ────────────────────────
+const changeRequestSchema = new Schema({
+  projectId: { type: ObjectId, ref: "Project", required: true, index: true },
+  title: { type: String, required: true },
+  reason: { type: String, required: true },
+  changes: [Schema.Types.Mixed],
+  appliedBy: { type: ObjectId, ref: "User", required: true },
+  appliedAt: { type: Date, default: () => new Date() },
+  baselineFrom: Number,
+  baselineTo: Number,
+  finishBefore: { type: String, default: null },
+  finishAfter: { type: String, default: null },
+  hoursBefore: Number,
+  hoursAfter: Number,
+});
+export const ChangeRequest = model("ChangeRequest", changeRequestSchema);
+
+const baselineSchema = new Schema({
+  projectId: { type: ObjectId, ref: "Project", required: true, index: true },
+  version: { type: Number, required: true },
+  startDate: Date,
+  deadline: Date,
+  items: [{ id: String, estimateHours: Number, assigneeId: String }],
+  totalHours: Number,
+  projectedFinish: { type: String, default: null },
+  createdAt: { type: Date, default: () => new Date() },
+});
+baselineSchema.index({ projectId: 1, version: 1 }, { unique: true });
+export const Baseline = model("Baseline", baselineSchema);
+
+// ── time corrections (TMR-8) ───────────────────────────
+const timeCorrectionSchema = new Schema(
+  {
+    timeLogId: { type: ObjectId, ref: "TimeLog", required: true, index: true },
+    workItemId: { type: ObjectId, ref: "WorkItem", required: true },
+    requesterId: { type: ObjectId, ref: "User", required: true },
+    originalStart: Date,
+    originalEnd: Date,
+    requestedStart: { type: Date, required: true },
+    requestedEnd: { type: Date, required: true },
+    reason: { type: String, required: true },
+    status: { type: String, enum: ["pending", "approved", "rejected"], default: "pending", index: true },
+    decidedBy: { type: ObjectId, ref: "User", default: null },
+    decidedAt: { type: Date, default: null },
+    decisionNote: { type: String, default: null },
+  },
+  { timestamps: true },
+);
+export const TimeCorrection = model("TimeCorrection", timeCorrectionSchema);
+
+// ── web push subscriptions (NTF-3) ─────────────────────
+const pushSubscriptionSchema = new Schema(
+  {
+    userId: { type: ObjectId, ref: "User", required: true, index: true },
+    endpoint: { type: String, required: true, unique: true },
+    keys: { p256dh: String, auth: String },
+  },
+  { timestamps: true },
+);
+export const PushSubscription = model("PushSubscription", pushSubscriptionSchema);

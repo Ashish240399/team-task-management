@@ -74,3 +74,61 @@ export const dependencySchema = z.object({
 });
 
 export const commentSchema = z.object({ body: z.string().trim().min(1, "Write something").max(5000) });
+
+const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM");
+const hours = (min = 0.25) =>
+  z.coerce.number().min(min, `At least ${min} h`).max(500).refine((h) => Number.isInteger(h * 4), "Use 0.25 hour steps (15 minutes)");
+
+export const manualEntrySchema = z.object({
+  itemId: objectId("Pick an item"),
+  date: isoDate("Pick a date"),
+  start: hhmm,
+  end: hhmm,
+  reason: z.string().trim().min(1, "Say why the timer wasn't used"),
+});
+
+export const correctionSchema = z.object({
+  date: isoDate("Pick a date"),
+  start: hhmm,
+  end: hhmm,
+  reason: z.string().trim().min(1, "Say what's wrong with this entry"),
+});
+
+export const leaveSchema = z
+  .object({
+    userId: objectId("Pick a person").nullable(),
+    from: isoDate("Pick a start date"),
+    to: isoDate("Pick an end date"),
+    note: z.string().trim().default(""),
+  })
+  .refine((l) => l.to >= l.from, { message: "The end date must be on or after the start date", path: ["to"] });
+
+export const settingsSchema = z.object({
+  autoPauseHours: z.coerce.number().min(1).max(24),
+  deadlineBufferDays: z.coerce.number().int().min(0).max(30),
+  overEstimateRemainderPct: z.coerce.number().min(0).max(200),
+  withinEstimateTolerancePct: z.coerce.number().min(0).max(100),
+  defaultHoursPerDay: z.coerce.number().min(1).max(16),
+  defaultWorkDays: z.array(z.number().int().min(0).max(6)).min(1, "Pick at least one working day"),
+});
+
+const change = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("add"),
+    tempId: z.string().min(1),
+    title: z.string().trim().min(1, "Every new item needs a title"),
+    description: z.string().trim().optional(),
+    assigneeId: objectId("Pick who will do each new item"),
+    estimateHours: hours(),
+    priority: z.enum(PRIORITIES),
+    parentId: objectId("Invalid parent").nullable().optional(),
+  }),
+  z.object({ kind: z.literal("remove"), itemId: objectId("Invalid item") }),
+  z.object({ kind: z.literal("reestimate"), itemId: objectId("Invalid item"), estimateHours: hours() }),
+]);
+
+export const changeRequestSchema = z.object({
+  title: z.string().trim().min(1, "Give the change request a title"),
+  reason: z.string().trim().min(1, "Say why the scope is changing"),
+  changes: z.array(change).min(1, "Add at least one change"),
+});

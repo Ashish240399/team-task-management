@@ -1,0 +1,308 @@
+import "server-only";
+import { Types } from "mongoose";
+import { connectDb } from "./db";
+import { AuditLog, Baseline, ChangeRequest, Dependency, Leave, Project, Settings, Submission, TimeCorrection, TimeLog, User, WorkItem } from "./models";
+import { UserError, type CurrentUser } from "./auth";
+import { serialize } from "./serialize";
+import { calendars, getProjection } from "./planning";
+import { getSettings, assertCanView } from "./work";
+import { itemMinutes } from "./queries";
+import { computeMetrics, type MetricItem, type Metrics } from "@/lib/domain/metrics";
+import { buildTimesheet } from "@/lib/domain/timesheet";
+import { workload } from "@/lib/domain/workload";
+import { addDays, capacityBetween, daysBetween } from "@/lib/domain/capacity";
+import { workDateOf, startOfWorkDate } from "@/lib/domain/time";
+import type { Health } from "@/lib/domain/projection";
+
+// ── plan / projection for one project ──────────────────
+export async function projectPlan(user: CurrentUser, projectId: string) {
+  await connectDb();
+  await assertCanView(user, projectId);
+  const proj = await getProjection();
+  const p = await Project.findById(projectId).lean();
+  if (!p) throw new UserError("Project not found.");
+  const [crs, baselines] = await Promise.all([
+    ChangeRequest.find({ projectId }).sort({ appliedAt: -1 }).lean(),
+    Baseline.find({ projectId }, { items: 0 }).sort({ version: 1 }).lean(),
+  ]);
+  const items: Record<string, { start: string | null; finish: string | null; overEstimate: boolean; remainingHours: number }> = {};
+  for (const [id, v] of Object.entries(proj.items)) if (proj.input.items.find((i) => i.id === id)?.projectId === projectId) items[id] = v;
+  return {
+    today: proj.input.today,
+    finish: proj.projects[projectId]?.finish ?? null,
+    health: (proj.projects[projectId]?.health ?? "on_track") as Health,
+    items,
+    changeRequests: serialize<{ id: string; title: string; reason: string; changes: { kind: string; title?: string; itemId?: string; estimateHours?: number }[]; appliedAt: string; baselineFrom: number; baselineTo: number; finishBefore: string | null; finishAfter: string | null; hoursBefore: number; hoursAfter: number }[]>(crs),
+    baselines: serialize<{ id: string; version: number; totalHours: number; projectedFinish: string | null; createdAt: string; deadline: string }[]>(baselines),
+  };
+}
+
+export async function healthByProject() {
+  const proj = await getProjection();
+  return proj.projects;
+}
+
+// ── workload & queues ──────────────────────────────────
+export async function workloadNext2Weeks() {
+  const proj = await getProjection();
+  const { input } = proj;
+  const people = input.people.filter((p) => !p.roles.includes("admin"));
+  return workload({
+    today: input.today,
+    days: 14,
+    holidays: input.holidays,
+    people,
+    remaining: input.items.filter((i) => i.assigneeId && i.status !== "done").map((i) => ({ assigneeId: i.assigneeId!, hours: proj.items[i.id]?.remainingHours ?? 0 })),
+  });
+}
+
+export async function personQueues() {
+  await connectDb();
+  const proj = await getProjection();
+  const { input } = proj;
+  const codes = new Map(input.projects.map((p) => [p.id, p.code]));
+  const titles = new Map(input.allItems.map((i) => [i._id.toString(), { title: i.title, priority: i.priority, status: i.status }]));
+  return input.people
+    .filter((p) => !p.roles.includes("admin"))
+    .map((p) => ({
+      id: p.id,
+      name: p.name,
+      items: input.items
+        .filter((i) => i.assigneeId === p.id && i.status !== "done")
+        .map((i) => ({ id: i.id, projectId: i.projectId, projectCode: codes.get(i.projectId) ?? "", ...titles.get(i.id)!, queueOrder: i.queueOrder, estimateHours: i.estimateHours, ...proj.items[i.id] }))
+        .sort((a, b) => (a.start ?? "9").localeCompare(b.start ?? "9") || (a.finish ?? "9").localeCompare(b.finish ?? "9")),
+    }));
+}
+
+// ── metrics & scorecard (§5.11, RPT-7) ─────────────────
+async function metricsForUsers(userIds: string[], from: string, to: string) {
+  const { timezone, withinEstimateTolerancePct } = await getSettings();
+  const start = startOfWorkDate(from, timezone);
+  const end = startOfWorkDate(addDays(to, 1), timezone);
+  const ids = userIds.map((u) => new Types.ObjectId(u));
+  const [done, logs, deps, cal] = await Promise.all([
+    WorkItem.find({ assigneeId: { $in: ids }, status: "done", completedAt: { $gte: start, $lt: end } }).lean(),
+    TimeLog.find({ userId: { $in: ids }, workDate: { $gte: from, $lte: to }, approvalStatus: "approved", endedAt: { $ne: null } }, { userId: 1, kind: 1, durationMin: 1 }).lean(),
+    Dependency.find({ $or: [{ requesterId: { $in: ids } }, { providerId: { $in: ids } }], createdAt: { $gte: start, $lt: end } }).lean(),
+    calendars(),
+  ]);
+  const mins = await itemMinutes(done.map((d) => d._id));
+  const subs = await Submission.find({ workItemId: { $in: done.map((d) => d._id) } }, { workItemId: 1, number: 1, "qa.result": 1 }).lean();
+  const at = (events: { status?: string | null; at?: Date | null }[], s: string) => events.find((e) => e.status === s)?.at?.getTime() ?? null;
+  const out = new Map<string, Metrics>();
+  for (const uid of userIds) {
+    const items: MetricItem[] = done
+      .filter((d) => d.assigneeId?.toString() === uid)
+      .map((d) => ({
+        estimateHours: d.estimateHours ?? 0,
+        devMin: mins.get(d._id.toString())?.dev ?? 0,
+        reworkMin: mins.get(d._id.toString())?.rework ?? 0,
+        status: "done",
+        submissions: subs.filter((s) => s.workItemId.equals(d._id)).map((s) => ({ number: s.number, qaResult: (s as { qa?: { result?: string } }).qa?.result ?? "pending" })),
+      }));
+    const mine = logs.filter((l) => l.userId.toString() === uid);
+    const person = cal.people.find((p) => p.id === uid);
+    const m = computeMetrics({
+      userId: uid,
+      items,
+      deps: deps.map((d) => ({
+        requesterId: d.requesterId.toString(),
+        providerId: d.providerId.toString(),
+        keepWorking: d.keepWorking,
+        createdAt: (d.createdAt as Date).getTime(),
+        ackAt: at(d.events, "acknowledged"),
+        deliveredAt: at(d.events, "delivered"),
+        resolvedAt: at(d.events, "resolved"),
+      })),
+      workedMin: mine.reduce((s, l) => s + l.durationMin, 0),
+      capacityHours: person ? capacityBetween(from, to, person, cal.holidays) : 0,
+      tolerancePct: withinEstimateTolerancePct,
+      now: Date.now(),
+    });
+    // Rework hours: all rework logged in the period (not only on finished items).
+    m.reworkHours = Math.round((mine.filter((l) => l.kind === "rework").reduce((s, l) => s + l.durationMin, 0) / 60) * 10) / 10;
+    out.set(uid, m);
+  }
+  return out;
+}
+
+export async function metricsFor(user: CurrentUser, userId: string, from: string, to: string) {
+  await connectDb();
+  if (!user.isAdmin && userId !== user.id) throw new UserError("You can only see your own metrics.");
+  return (await metricsForUsers([userId], from, to)).get(userId)!;
+}
+
+export async function scorecard(from: string, to: string) {
+  await connectDb();
+  const len = daysBetween(from, to) + 1;
+  const prevTo = addDays(from, -1);
+  const prevFrom = addDays(prevTo, -(len - 1));
+  const users = await User.find({ isActive: true, roles: { $ne: "admin" } }, { name: 1, roles: 1 }).sort({ name: 1 }).lean();
+  const ids = users.map((u) => u._id.toString());
+  const [cur, prev] = await Promise.all([metricsForUsers(ids, from, to), metricsForUsers(ids, prevFrom, prevTo)]);
+  return { prevFrom, prevTo, rows: users.map((u) => ({ id: u._id.toString(), name: u.name, roles: u.roles, current: cur.get(u._id.toString())!, previous: prev.get(u._id.toString())! })) };
+}
+
+// ── timesheet (RPT-3) ──────────────────────────────────
+export async function timesheet(user: CurrentUser, from: string, to: string) {
+  await connectDb();
+  const { timezone } = await getSettings();
+  const cal = await calendars();
+  const people = cal.people.filter((p) => (user.isAdmin ? !p.roles.includes("admin") : p.id === user.id));
+  const logs = await TimeLog.find({ userId: { $in: people.map((p) => p.id) }, workDate: { $gte: from, $lte: to }, approvalStatus: "approved", endedAt: { $ne: null } }, { userId: 1, workDate: 1, durationMin: 1 }).lean();
+  return buildTimesheet({ from, to, today: workDateOf(new Date(), timezone), holidays: cal.holidays, people, logs: logs.map((l) => ({ userId: l.userId.toString(), workDate: l.workDate, durationMin: l.durationMin })) });
+}
+
+// ── project & QA-loop report (RPT-5, RPT-6) ────────────
+export async function projectReport(user: CurrentUser, projectId: string) {
+  await connectDb();
+  const p = await assertCanView(user, projectId);
+  const items = await WorkItem.find({ projectId, isProposed: false }).sort({ createdAt: 1 }).lean();
+  const parents = new Set(items.filter((i) => i.parentId).map((i) => i.parentId!.toString()));
+  const leaves = items.filter((i) => !parents.has(i._id.toString()));
+  const [mins, subs, users] = await Promise.all([
+    itemMinutes(leaves.map((l) => l._id)),
+    Submission.find({ projectId }).sort({ workItemId: 1, number: 1 }).lean(),
+    User.find({}, { name: 1 }).lean(),
+  ]);
+  const name = (id?: Types.ObjectId | null) => (id ? users.find((u) => u._id.equals(id))?.name ?? "" : "");
+  const rows = leaves.map((i) => {
+    const m = mins.get(i._id.toString()) ?? { dev: 0, rework: 0, qa: 0 };
+    const actual = m.dev + m.rework;
+    const est = (i.estimateHours ?? 0) * 60;
+    return {
+      id: i._id.toString(),
+      title: i.title,
+      assignee: name(i.assigneeId),
+      status: i.status,
+      estimateMin: est,
+      devMin: m.dev,
+      reworkMin: m.rework,
+      qaMin: m.qa,
+      actualMin: actual,
+      variancePct: est ? Math.round(((actual - est) / est) * 100) : 0,
+      qaFails: subs.filter((s) => s.workItemId.equals(i._id) && s.qa?.result === "fail").length,
+      addedMidProject: !!i.addedViaCrId,
+    };
+  });
+  const loop = subs.map((s) => ({
+    itemId: s.workItemId.toString(),
+    itemTitle: items.find((i) => i._id.equals(s.workItemId))?.title ?? "",
+    number: s.number,
+    developer: name(s.developerId),
+    submittedAt: s.submittedAt.toISOString(),
+    commits: s.commits.map((c: { url?: string | null; commitId?: string | null; repo?: string | null; description?: string | null }) => ({ url: c.url ?? "", commitId: c.commitId ?? "", repo: c.repo ?? "", description: c.description ?? "" })),
+    fixDescription: s.fixDescription ?? null,
+    qaResult: s.qa?.result ?? "pending",
+    qaReason: s.qa?.reason ?? null,
+    qaBy: name(s.qa?.userId),
+  }));
+  return { project: { id: p._id.toString(), name: p.name, code: p.code }, rows, loop };
+}
+
+// ── approvals (screen 17) ──────────────────────────────
+export async function approvals() {
+  await connectDb();
+  const [manual, corrections, proposed, review] = await Promise.all([
+    TimeLog.find({ source: "manual", approvalStatus: "pending" }).sort({ startedAt: -1 }).lean(),
+    TimeCorrection.find({ status: "pending" }).sort({ createdAt: -1 }).lean(),
+    WorkItem.find({ isProposed: true }).sort({ createdAt: -1 }).lean(),
+    TimeLog.find({ needsReview: true }).sort({ startedAt: -1 }).lean(),
+  ]);
+  const itemIds = [...manual, ...corrections, ...review].map((x) => x.workItemId);
+  const parentIds = proposed.map((p) => p.parentId).filter(Boolean);
+  const [items, users] = await Promise.all([
+    WorkItem.find({ _id: { $in: [...itemIds, ...parentIds] } }, { title: 1, projectId: 1 }).lean(),
+    User.find({}, { name: 1 }).lean(),
+  ]);
+  const title = (id: unknown) => items.find((i) => i._id.equals(id as Types.ObjectId))?.title ?? "";
+  const proj = (id: unknown) => items.find((i) => i._id.equals(id as Types.ObjectId))?.projectId.toString() ?? "";
+  const name = (id: unknown) => users.find((u) => u._id.equals(id as Types.ObjectId))?.name ?? "";
+  return {
+    manual: manual.map((l) => ({ id: l._id.toString(), user: name(l.userId), itemId: l.workItemId.toString(), projectId: l.projectId.toString(), item: title(l.workItemId), startedAt: l.startedAt.toISOString(), endedAt: l.endedAt!.toISOString(), durationMin: l.durationMin, reason: l.reason ?? "" })),
+    corrections: corrections.map((c) => ({ id: c._id.toString(), user: name(c.requesterId), itemId: c.workItemId.toString(), projectId: proj(c.workItemId), item: title(c.workItemId), originalStart: c.originalStart?.toISOString() ?? null, originalEnd: c.originalEnd?.toISOString() ?? null, requestedStart: c.requestedStart.toISOString(), requestedEnd: c.requestedEnd.toISOString(), reason: c.reason })),
+    proposed: proposed.map((p) => ({ id: p._id.toString(), title: p.title, description: p.description, user: name(p.proposedBy), projectId: p.projectId.toString(), parent: title(p.parentId) })),
+    review: review.map((l) => ({ id: l._id.toString(), user: name(l.userId), itemId: l.workItemId.toString(), projectId: l.projectId.toString(), item: title(l.workItemId), startedAt: l.startedAt.toISOString(), endedAt: l.endedAt?.toISOString() ?? null, durationMin: l.durationMin, workDate: l.workDate })),
+  };
+}
+
+export async function approvalsCount() {
+  await connectDb();
+  const [a, b, c, d] = await Promise.all([
+    TimeLog.countDocuments({ source: "manual", approvalStatus: "pending" }),
+    TimeCorrection.countDocuments({ status: "pending" }),
+    WorkItem.countDocuments({ isProposed: true }),
+    TimeLog.countDocuments({ needsReview: true }),
+  ]);
+  return a + b + c + d;
+}
+
+// ── my pending manual entries & corrections ────────────
+export async function myPendingTime(user: CurrentUser) {
+  await connectDb();
+  const [manual, corr] = await Promise.all([
+    TimeLog.find({ userId: user.id, source: "manual", approvalStatus: "pending" }).lean(),
+    TimeCorrection.find({ requesterId: user.id, status: "pending" }).lean(),
+  ]);
+  const items = await WorkItem.find({ _id: { $in: [...manual.map((m) => m.workItemId), ...corr.map((c) => c.workItemId)] } }, { title: 1 }).lean();
+  const t = (id: Types.ObjectId) => items.find((i) => i._id.equals(id))?.title ?? "";
+  return [
+    ...manual.map((m) => ({ id: m._id.toString(), kind: "manual" as const, item: t(m.workItemId), durationMin: m.durationMin, at: m.startedAt.toISOString() })),
+    ...corr.map((c) => ({ id: c._id.toString(), kind: "correction" as const, item: t(c.workItemId), durationMin: Math.round((c.requestedEnd.getTime() - c.requestedStart.getTime()) / 60000), at: c.requestedStart.toISOString() })),
+  ];
+}
+
+// ── user profile (screen 13) ───────────────────────────
+export async function userProfile(user: CurrentUser, userId: string) {
+  await connectDb();
+  if (!user.isAdmin && userId !== user.id) throw new UserError("You can only see your own profile.");
+  if (!Types.ObjectId.isValid(userId)) throw new UserError("User not found.");
+  const u = await User.findById(userId, { passwordHash: 0, passwordEnc: 0 }).lean();
+  if (!u) throw new UserError("User not found.");
+  const [projects, leaves] = await Promise.all([
+    Project.find({ memberIds: u._id, archived: false }, { name: 1, code: 1, status: 1 }).lean(),
+    Leave.find({ userId: u._id }).sort({ from: -1 }).lean(),
+  ]);
+  return {
+    user: serialize<{ id: string; name: string; username: string; roles: string[]; capacityHoursPerDay: number; workDays: number[]; isActive: boolean; email?: string; phone?: string }>(u),
+    projects: serialize<{ id: string; name: string; code: string; status: string }[]>(projects),
+    leaves: serialize<{ id: string; from: string; to: string; note: string }[]>(leaves),
+  };
+}
+
+// ── settings, holidays, leave (screen 19) ──────────────
+export async function settingsPage() {
+  await connectDb();
+  const [s, leaves, users] = await Promise.all([getSettings(), Leave.find({}).sort({ from: -1 }).lean(), User.find({ isActive: true, roles: { $ne: "admin" } }, { name: 1 }).sort({ name: 1 }).lean()]);
+  return {
+    settings: s,
+    holidays: serialize<{ id: string; from: string; to: string; note: string }[]>(leaves.filter((l) => !l.userId)),
+    leaves: leaves.filter((l) => l.userId).map((l) => ({ id: l._id.toString(), from: l.from, to: l.to, note: l.note, userId: l.userId!.toString(), name: users.find((u) => u._id.equals(l.userId!))?.name ?? "" })),
+    people: users.map((u) => ({ id: u._id.toString(), name: u.name })),
+  };
+}
+
+// ── audit log (screen 20) ──────────────────────────────
+export async function auditLog(filter: { entity?: string; page?: number }) {
+  await connectDb();
+  const q = filter.entity ? { entity: filter.entity } : {};
+  const page = Math.max(1, filter.page ?? 1);
+  const size = 50;
+  const [rows, total, entities] = await Promise.all([
+    AuditLog.find(q).sort({ at: -1 }).skip((page - 1) * size).limit(size).lean(),
+    AuditLog.countDocuments(q),
+    AuditLog.distinct("entity"),
+  ]);
+  const users = await User.find({ _id: { $in: rows.map((r) => r.actorId) } }, { name: 1 }).lean();
+  return {
+    page,
+    pages: Math.max(1, Math.ceil(total / size)),
+    entities: entities.sort(),
+    rows: rows.map((r) => ({ id: r._id.toString(), actor: users.find((u) => u._id.equals(r.actorId))?.name ?? "", entity: r.entity, entityId: r.entityId, action: r.action, before: r.before ? JSON.stringify(r.before) : null, after: r.after ? JSON.stringify(r.after) : null, at: r.at.toISOString() })),
+  };
+}
+
+export async function settingsDoc() {
+  await connectDb();
+  return Settings.findOne({ key: "global" }).lean();
+}

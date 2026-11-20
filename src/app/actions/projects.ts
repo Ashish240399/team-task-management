@@ -5,6 +5,8 @@ import { adminActor, UserError } from "@/server/auth";
 import { run } from "@/server/action";
 import { audit, notify } from "@/server/audit";
 import { Project } from "@/server/models";
+import { saveBaseline } from "@/server/baseline";
+import { getProjection } from "@/server/planning";
 import { dateChangeSchema, projectEditSchema, projectSchema } from "@/lib/validation";
 import type { z } from "zod";
 
@@ -18,6 +20,7 @@ export async function createProjectAction(input: z.input<typeof projectSchema>) 
     if (await Project.exists({ code: v.code })) throw new UserError(`The code ${v.code} is already used.`);
     const p = await Project.create({ ...v, startDate: day(v.startDate), deadline: day(v.deadline) });
     await audit(admin.id, "project", p.id, "create", null, v);
+    if (v.status === "active") await saveBaseline(p._id, null);
     await notify(v.memberIds, { type: "added_to_project", text: `You were added to ${v.name}`, href: `/projects/${p.id}` }, admin.id);
     revalidatePath("/", "layout");
     return { id: p.id as string };
@@ -36,6 +39,10 @@ export async function updateProjectAction(id: string, input: z.input<typeof proj
     Object.assign(p, v);
     await p.save();
     await audit(admin.id, "project", id, "update", before, v);
+    if (v.status === "active" && !p.baselineVersion) {
+      const proj = await getProjection();
+      await saveBaseline(p._id, proj.projects[id]?.finish ?? null);
+    }
     await notify(added, { type: "added_to_project", text: `You were added to ${p.name}`, href: `/projects/${id}` }, admin.id);
     revalidatePath("/", "layout");
   });

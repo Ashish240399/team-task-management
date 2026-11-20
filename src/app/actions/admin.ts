@@ -1,0 +1,128 @@
+"use server";
+import { revalidatePath } from "next/cache";
+import { connectDb } from "@/server/db";
+import { actor, adminActor, UserError } from "@/server/auth";
+import { run } from "@/server/action";
+import { activity, audit, notify } from "@/server/audit";
+import { Dependency, Leave, PushSubscription, Settings, Submission, User, WorkItem } from "@/server/models";
+import { loadItem } from "@/server/work";
+import { parseCommitLink } from "@/lib/domain/commits";
+import { leaveSchema, settingsSchema } from "@/lib/validation";
+import type { z } from "zod";
+
+const refresh = () => revalidatePath("/", "layout");
+
+export async function addLeaveAction(input: z.input<typeof leaveSchema>) {
+  return run(async () => {
+    await connectDb();
+    const admin = await adminActor();
+    const v = leaveSchema.parse(input);
+    const l = await Leave.create(v);
+    await audit(admin.id, v.userId ? "leave" : "holiday", l.id, "create", null, v);
+    if (v.userId) await notify([v.userId], { type: "leave", text: `Leave added: ${v.from}${v.to !== v.from ? ` → ${v.to}` : ""}${v.note ? ` (${v.note})` : ""}` }, admin.id);
+    refresh();
+  });
+}
+
+export async function deleteLeaveAction(id: string) {
+  return run(async () => {
+    await connectDb();
+    const admin = await adminActor();
+    const l = await Leave.findByIdAndDelete(id).lean();
+    await audit(admin.id, "leave", id, "delete", l);
+    refresh();
+  });
+}
+
+export async function updateSettingsAction(input: z.input<typeof settingsSchema>) {
+  return run(async () => {
+    await connectDb();
+    const admin = await adminActor();
+    const v = settingsSchema.parse(input);
+    const before = await Settings.findOneAndUpdate({ key: "global" }, { $set: v }, { upsert: true }).lean();
+    await audit(admin.id, "settings", null, "update", before, v);
+    refresh();
+  });
+}
+
+export async function setWorkDaysAction(userId: string, workDays: number[]) {
+  return run(async () => {
+    await connectDb();
+    const admin = await adminActor();
+    if (!workDays.length || workDays.some((d) => d < 0 || d > 6)) throw new UserError("Pick at least one working day.");
+    await User.updateOne({ _id: userId }, { workDays });
+    await audit(admin.id, "user", userId, "work_days", null, { workDays });
+    refresh();
+  });
+}
+
+/** DEP-6: the request is real work → a task for the provider, in one click. */
+export async function convertDependencyAction(depId: string, input: { title: string; estimateHours: number }) {
+  return run(async () => {
+    await connectDb();
+    const admin = await adminActor();
+    const dep = await Dependency.findById(depId);
+    if (!dep) throw new UserError("That dependency no longer exists.");
+    if (dep.providerItemId) throw new UserError("This dependency already has a task.");
+    if (!input.title.trim()) throw new UserError("Give the task a title.");
+    if (!(input.estimateHours > 0) || !Number.isInteger(input.estimateHours * 4)) throw new UserError("Set an estimate in 0.25 h steps.");
+    const requesterItem = await loadItem(dep.workItemId.toString());
+    const task = await WorkItem.create({
+      projectId: dep.projectId,
+      title: input.title.trim(),
+      description: `From a dependency raised on “${requesterItem.title}”: ${dep.description}`,
+      assigneeId: dep.providerId,
+      estimateHours: input.estimateHours,
+      priority: requesterItem.priority,
+      fromDependencyId: dep._id,
+      tags: ["From dependency"],
+      blockedByItemIds: [],
+    });
+    requesterItem.blockedByItemIds = [...(requesterItem.blockedByItemIds ?? []), task._id];
+    await requesterItem.save();
+    dep.providerItemId = task._id;
+    await dep.save();
+    await activity(task.id, admin.id, `created from a dependency (est ${input.estimateHours} h)`);
+    await audit(admin.id, "dependency", depId, "convert_to_task", null, { taskId: task.id });
+    await notify([dep.providerId.toString()], { type: "assigned", text: `You were assigned “${task.title}” (${input.estimateHours} h) — from a dependency.`, href: `/projects/${dep.projectId}?item=${task.id}` }, admin.id);
+    refresh();
+    return { id: task.id as string };
+  });
+}
+
+/** SUB-8: only the admin can fix a wrongly pasted commit link; the fix is audited. */
+export async function fixCommitLinkAction(submissionId: string, commitIndex: number, url: string) {
+  return run(async () => {
+    await connectDb();
+    const admin = await adminActor();
+    const parsed = parseCommitLink(url);
+    if (!parsed.ok) throw new UserError(parsed.error);
+    const sub = await Submission.findById(submissionId);
+    const c = sub?.commits[commitIndex];
+    if (!sub || !c) throw new UserError("That commit no longer exists.");
+    const before = { url: c.url, commitId: c.commitId, repo: c.repo };
+    Object.assign(c, { url: parsed.value.url, provider: parsed.value.provider, repo: parsed.value.repo, commitId: parsed.value.commitId });
+    await sub.save();
+    await audit(admin.id, "submission", submissionId, "fix_commit_link", before, parsed.value);
+    await activity(sub.workItemId.toString(), admin.id, `fixed a commit link on submission #${sub.number}`);
+    refresh();
+  });
+}
+
+// ── push subscriptions (NTF-3) ─────────────────────────
+export async function savePushSubscriptionAction(sub: { endpoint: string; keys: { p256dh: string; auth: string } }) {
+  return run(async () => {
+    await connectDb();
+    const user = await actor();
+    if (!sub?.endpoint?.startsWith("https://")) throw new UserError("Invalid subscription.");
+    await PushSubscription.updateOne({ endpoint: sub.endpoint }, { userId: user.id, endpoint: sub.endpoint, keys: sub.keys }, { upsert: true });
+  });
+}
+
+export async function deletePushSubscriptionAction(endpoint: string) {
+  return run(async () => {
+    await connectDb();
+    const user = await actor();
+    await PushSubscription.deleteOne({ endpoint, userId: user.id });
+  });
+}

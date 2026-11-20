@@ -1,0 +1,124 @@
+"use server";
+import { revalidatePath } from "next/cache";
+import { Types } from "mongoose";
+import { connectDb } from "@/server/db";
+import { adminActor, UserError } from "@/server/auth";
+import { run } from "@/server/action";
+import { activity, audit, notify } from "@/server/audit";
+import { ChangeRequest, Project, TimeLog, User, WorkItem } from "@/server/models";
+import { planningInput } from "@/server/planning";
+import { saveBaseline } from "@/server/baseline";
+import { recomputeParent, loadItem } from "@/server/work";
+import { previewChanges, type Change } from "@/lib/domain/change-request";
+import { changeRequestSchema } from "@/lib/validation";
+import type { z } from "zod";
+
+const refresh = () => revalidatePath("/", "layout");
+
+async function preview(projectId: string, changes: Change[]) {
+  const input = await planningInput();
+  return previewChanges({
+    items: input.items,
+    people: input.people,
+    projects: input.projects,
+    today: input.today,
+    holidays: input.holidays,
+    overRemainderPct: input.settings.overEstimateRemainderPct,
+    bufferDays: input.settings.deadlineBufferDays,
+    projectId,
+    changes,
+  });
+}
+
+export async function previewChangeRequestAction(projectId: string, changes: Change[]) {
+  return run(async () => {
+    await connectDb();
+    await adminActor();
+    const p = await preview(projectId, changes);
+    const users = await User.find({ _id: { $in: p.workload.map((w) => w.personId) } }, { name: 1 }).lean();
+    return { ...p, workload: p.workload.map((w) => ({ ...w, name: users.find((u) => u._id.toString() === w.personId)?.name ?? "" })) };
+  });
+}
+
+/** CHG-1..5: apply a grouped scope change, save a new baseline, notify affected people. */
+export async function applyChangeRequestAction(projectId: string, input: z.input<typeof changeRequestSchema>) {
+  return run(async () => {
+    await connectDb();
+    const admin = await adminActor();
+    const v = changeRequestSchema.parse(input);
+    const project = await Project.findById(projectId);
+    if (!project) throw new UserError("Project not found.");
+    if (project.status !== "active") throw new UserError("Change requests are for Active projects. Edit the plan directly while it's in Planning.");
+    const memberIds = project.memberIds.map(String);
+
+    for (const c of v.changes) {
+      if (c.kind === "add" && !memberIds.includes(c.assigneeId)) throw new UserError(`Add the assignee of “${c.title}” to the project first.`);
+      if (c.kind !== "add") {
+        const it = await WorkItem.findOne({ _id: c.itemId, projectId });
+        if (!it) throw new UserError("One of the items in this change no longer exists.");
+        if (c.kind === "remove") {
+          const ids = [it._id, ...(await WorkItem.find({ parentId: it._id }, { _id: 1 }).lean()).map((k) => k._id)];
+          if (await TimeLog.exists({ workItemId: { $in: ids } })) throw new UserError(`“${it.title}” has logged time — re-estimate it instead of removing it.`);
+        }
+      }
+    }
+
+    const pv = await preview(projectId, v.changes);
+    const from = project.baselineVersion ?? 0;
+    const cr = await ChangeRequest.create({ projectId, title: v.title, reason: v.reason, changes: v.changes, appliedBy: admin.id, baselineFrom: from, finishBefore: pv.before.finish, finishAfter: pv.after.finish, hoursBefore: pv.before.totalHours, hoursAfter: pv.after.totalHours });
+
+    const affected = new Set<string>();
+    for (const c of v.changes) {
+      if (c.kind === "add") {
+        const item = await WorkItem.create({ projectId, parentId: c.parentId ?? null, type: c.parentId ? "subtask" : "task", title: c.title, description: c.description ?? "", assigneeId: c.assigneeId, estimateHours: c.estimateHours, priority: c.priority, addedViaCrId: cr._id, tags: ["Added mid-project"] });
+        await activity(item.id, admin.id, `added via change request “${v.title}” (est ${c.estimateHours} h)`);
+        await recomputeParent(item.parentId);
+        affected.add(c.assigneeId);
+      } else if (c.kind === "remove") {
+        const it = await loadItem(c.itemId);
+        if (it.assigneeId) affected.add(it.assigneeId.toString());
+        await WorkItem.deleteMany({ $or: [{ _id: it._id }, { parentId: it._id }] });
+        await recomputeParent(it.parentId);
+      } else {
+        const it = await loadItem(c.itemId);
+        await activity(it.id, admin.id, `re-estimated ${it.estimateHours} h → ${c.estimateHours} h via “${v.title}”`);
+        it.estimateHours = c.estimateHours;
+        await it.save();
+        if (it.assigneeId) affected.add(it.assigneeId.toString());
+      }
+    }
+    const to = await saveBaseline(projectId, pv.after.finish);
+    cr.baselineTo = to ?? from;
+    await cr.save();
+    await audit(admin.id, "changeRequest", cr.id, "apply", { finish: pv.before.finish, hours: pv.before.totalHours }, { finish: pv.after.finish, hours: pv.after.totalHours, title: v.title });
+    await notify([...affected], { type: "scope_change", text: `${project.name}: scope changed — “${v.title}”. Check your assignments.`, href: `/projects/${projectId}` }, admin.id);
+    refresh();
+    return { baseline: to };
+  });
+}
+
+/** §5.10.8: drag to reorder a person's queue. */
+export async function reorderQueueAction(orderedItemIds: string[]) {
+  return run(async () => {
+    await connectDb();
+    const admin = await adminActor();
+    await WorkItem.bulkWrite(orderedItemIds.map((id, i) => ({ updateOne: { filter: { _id: new Types.ObjectId(id) }, update: { queueOrder: i + 1 } } })));
+    await audit(admin.id, "queue", null, "reorder", null, { orderedItemIds });
+    refresh();
+  });
+}
+
+/** TSK-6: "Task A can't start until Task B is Done". */
+export async function setBlockedByAction(itemId: string, blockerIds: string[]) {
+  return run(async () => {
+    await connectDb();
+    const admin = await adminActor();
+    const item = await loadItem(itemId);
+    const blockers = await WorkItem.find({ _id: { $in: blockerIds }, projectId: item.projectId }, { title: 1 }).lean();
+    if (blockers.some((b) => b._id.equals(item._id))) throw new UserError("An item can't be blocked by itself.");
+    item.blockedByItemIds = blockers.map((b) => b._id);
+    await item.save();
+    await activity(item.id, admin.id, blockers.length ? `set “blocked by” ${blockers.map((b) => `“${b.title}”`).join(", ")}` : "cleared “blocked by”");
+    refresh();
+  });
+}
