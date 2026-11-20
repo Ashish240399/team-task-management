@@ -1,0 +1,62 @@
+import { describe, it, expect } from "vitest";
+import { transition, deriveParentStatus, type Status } from "./workflow";
+
+const ok = (s: Status) => ({ ok: true, status: s });
+
+describe("transition", () => {
+  it("WF-1 Start on To Do → In Progress", () => {
+    expect(transition("todo", { type: "start" })).toEqual(ok("in_progress"));
+  });
+  it("Pause and Resume", () => {
+    expect(transition("in_progress", { type: "pause" })).toEqual(ok("paused"));
+    expect(transition("paused", { type: "start" })).toEqual(ok("in_progress"));
+  });
+  it("WF-2 Mark Complete routes to Ready for QA or Done", () => {
+    expect(transition("in_progress", { type: "complete", qaReady: true })).toEqual(ok("ready_for_qa"));
+    expect(transition("paused", { type: "complete", qaReady: false })).toEqual(ok("done"));
+  });
+  it("WF-4..6 QA loop", () => {
+    expect(transition("ready_for_qa", { type: "startQa" })).toEqual(ok("in_qa"));
+    expect(transition("in_qa", { type: "qaPass" })).toEqual(ok("done"));
+    expect(transition("in_qa", { type: "qaFail" })).toEqual(ok("qa_failed"));
+  });
+  it("WF-7 Start Rework from QA Failed → In Progress", () => {
+    expect(transition("qa_failed", { type: "startRework" })).toEqual(ok("in_progress"));
+  });
+  it("WF-8 block and unblock (back to paused so the person resumes the timer)", () => {
+    expect(transition("in_progress", { type: "block" })).toEqual(ok("blocked"));
+    expect(transition("todo", { type: "block" })).toEqual(ok("blocked"));
+    expect(transition("blocked", { type: "unblock" })).toEqual(ok("paused"));
+  });
+  it("rejects invalid moves with a friendly message", () => {
+    const r = transition("done", { type: "start" });
+    expect(r.ok).toBe(false);
+    expect(transition("todo", { type: "qaPass" })).toMatchObject({ ok: false });
+    expect(transition("todo", { type: "complete", qaReady: true })).toMatchObject({ ok: false });
+    expect(transition("qa_failed", { type: "start" })).toMatchObject({ ok: false });
+  });
+});
+
+describe("deriveParentStatus (WF-10)", () => {
+  it("is Done when every subtask is Done", () => {
+    expect(deriveParentStatus(["done", "done"])).toBe("done");
+  });
+  it("is To Do when nothing has started (or no subtasks)", () => {
+    expect(deriveParentStatus(["todo", "todo"])).toBe("todo");
+    expect(deriveParentStatus([])).toBe("todo");
+  });
+  it("is In Progress when any subtask is being worked on", () => {
+    expect(deriveParentStatus(["todo", "in_progress", "blocked"])).toBe("in_progress");
+    expect(deriveParentStatus(["done", "in_qa"])).toBe("in_progress");
+  });
+  it("surfaces Blocked and QA Failed when nothing is moving", () => {
+    expect(deriveParentStatus(["todo", "blocked"])).toBe("blocked");
+    expect(deriveParentStatus(["done", "qa_failed"])).toBe("qa_failed");
+  });
+  it("is Ready for QA when the rest is done", () => {
+    expect(deriveParentStatus(["done", "ready_for_qa"])).toBe("ready_for_qa");
+  });
+  it("is In Progress for a partly done mix", () => {
+    expect(deriveParentStatus(["done", "todo"])).toBe("in_progress");
+  });
+});

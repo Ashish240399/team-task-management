@@ -1,0 +1,32 @@
+import { describe, it, expect } from "vitest";
+import { isAdmin, isQa, canViewProject, canWorkOnItem, canQaItem } from "./permissions";
+
+const admin = { id: "a", roles: ["admin"] };
+const dev = { id: "d", roles: ["member"] };
+const qa = { id: "q", roles: ["member", "qa"] };
+const project = { memberIds: ["d", "q"] };
+
+describe("permissions", () => {
+  it("knows roles", () => {
+    expect(isAdmin(admin)).toBe(true);
+    expect(isAdmin(dev)).toBe(false);
+    expect(isQa(qa)).toBe(true);
+    expect(isQa(dev)).toBe(false);
+  });
+  it("PRJ-5 members see only their projects; admin sees all", () => {
+    expect(canViewProject(admin, { memberIds: [] })).toBe(true);
+    expect(canViewProject(dev, project)).toBe(true);
+    expect(canViewProject({ id: "x", roles: ["member"] }, project)).toBe(false);
+  });
+  it("TSK-5 only the assignee (or admin) can act on an item", () => {
+    expect(canWorkOnItem(dev, { assigneeId: "d" })).toBe(true);
+    expect(canWorkOnItem(qa, { assigneeId: "d" })).toBe(false);
+    expect(canWorkOnItem(admin, { assigneeId: "d" })).toBe(true);
+  });
+  it("WF-3 / D5 QA can't QA items they developed", () => {
+    expect(canQaItem(qa, { assigneeId: "d" })).toBe(true);
+    expect(canQaItem(qa, { assigneeId: "q" })).toBe(false);
+    expect(canQaItem(dev, { assigneeId: "x" })).toBe(false);
+    expect(canQaItem(admin, { assigneeId: "x" })).toBe(true);
+  });
+});
