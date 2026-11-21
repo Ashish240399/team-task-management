@@ -1,4 +1,4 @@
-export const STATUSES = ["todo", "in_progress", "paused", "blocked", "ready_for_qa", "in_qa", "qa_failed", "done"] as const;
+export const STATUSES = ["todo", "in_progress", "paused", "blocked", "ready_for_qa", "in_qa", "qa_failed", "done", "ready_for_prod"] as const;
 export type Status = (typeof STATUSES)[number];
 
 export const STATUS_LABEL: Record<Status, string> = {
@@ -10,7 +10,12 @@ export const STATUS_LABEL: Record<Status, string> = {
   in_qa: "In QA",
   qa_failed: "QA Failed",
   done: "Done",
+  ready_for_prod: "Ready for prod",
 };
+
+/** Finished work: Done (no QA needed) or Ready for prod (passed QA). */
+export const FINISHED: Status[] = ["done", "ready_for_prod"];
+export const isFinished = (s: Status | string) => s === "done" || s === "ready_for_prod";
 
 export type Action =
   | { type: "start" }
@@ -21,6 +26,7 @@ export type Action =
   | { type: "startQa" }
   | { type: "qaPass" }
   | { type: "qaFail" }
+  | { type: "regression" }
   | { type: "startRework" };
 
 export type TransitionResult = { ok: true; status: Status } | { ok: false; error: string };
@@ -34,6 +40,7 @@ const ACTION_LABEL: Record<Action["type"], string> = {
   startQa: "start QA on",
   qaPass: "pass",
   qaFail: "fail",
+  regression: "reopen",
   startRework: "start rework on",
 };
 
@@ -59,9 +66,11 @@ function next(from: Status, a: Action): Status | null {
     case "startQa":
       return from === "ready_for_qa" ? "in_qa" : null;
     case "qaPass":
-      return from === "in_qa" ? "done" : null;
+      return from === "in_qa" ? "ready_for_prod" : null;
     case "qaFail":
       return from === "in_qa" ? "qa_failed" : null;
+    case "regression":
+      return from === "ready_for_prod" ? "qa_failed" : null;
     case "startRework":
       return from === "qa_failed" ? "in_progress" : null;
   }
@@ -71,11 +80,11 @@ function next(from: Status, a: Action): Status | null {
 export function deriveParentStatus(children: Status[]): Status {
   if (children.length === 0) return "todo";
   const has = (s: Status) => children.includes(s);
-  if (children.every((s) => s === "done")) return "done";
+  if (children.every(isFinished)) return children.includes("ready_for_prod") ? "ready_for_prod" : "done";
   if (children.every((s) => s === "todo")) return "todo";
   if (has("in_progress") || has("in_qa")) return "in_progress";
   if (has("blocked")) return "blocked";
   if (has("qa_failed")) return "qa_failed";
-  if (children.every((s) => s === "done" || s === "ready_for_qa")) return "ready_for_qa";
+  if (children.every((s) => isFinished(s) || s === "ready_for_qa")) return "ready_for_qa";
   return "in_progress";
 }

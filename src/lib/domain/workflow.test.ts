@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { transition, deriveParentStatus, type Status } from "./workflow";
+import { transition, deriveParentStatus, isFinished, FINISHED, STATUS_LABEL, type Status } from "./workflow";
 
 const ok = (s: Status) => ({ ok: true, status: s });
 
@@ -17,7 +17,7 @@ describe("transition", () => {
   });
   it("WF-4..6 QA loop", () => {
     expect(transition("ready_for_qa", { type: "startQa" })).toEqual(ok("in_qa"));
-    expect(transition("in_qa", { type: "qaPass" })).toEqual(ok("done"));
+    expect(transition("in_qa", { type: "qaPass" })).toEqual(ok("ready_for_prod"));
     expect(transition("in_qa", { type: "qaFail" })).toEqual(ok("qa_failed"));
   });
   it("WF-7 Start Rework from QA Failed → In Progress", () => {
@@ -58,5 +58,27 @@ describe("deriveParentStatus (WF-10)", () => {
   });
   it("is In Progress for a partly done mix", () => {
     expect(deriveParentStatus(["done", "todo"])).toBe("in_progress");
+  });
+});
+
+describe("Ready for prod (QA issue lists)", () => {
+  it("is labelled and counts as finished, like Done", () => {
+    expect(STATUS_LABEL.ready_for_prod).toBe("Ready for prod");
+    expect(isFinished("ready_for_prod")).toBe(true);
+    expect(isFinished("done")).toBe(true);
+    expect(isFinished("in_qa")).toBe(false);
+    expect(FINISHED).toEqual(["done", "ready_for_prod"]);
+  });
+  it("a clean QA finish makes the task Ready for prod", () => {
+    expect(transition("in_qa", { type: "qaPass" })).toEqual({ ok: true, status: "ready_for_prod" });
+  });
+  it("a regression on a Ready-for-prod task sends it back", () => {
+    expect(transition("ready_for_prod", { type: "regression" })).toEqual({ ok: true, status: "qa_failed" });
+    expect(transition("in_qa", { type: "regression" })).toMatchObject({ ok: false });
+  });
+  it("parents finish as Ready for prod when any subtask went through QA", () => {
+    expect(deriveParentStatus(["done", "ready_for_prod"])).toBe("ready_for_prod");
+    expect(deriveParentStatus(["done", "done"])).toBe("done");
+    expect(deriveParentStatus(["ready_for_prod", "todo"])).toBe("in_progress");
   });
 });
