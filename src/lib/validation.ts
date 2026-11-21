@@ -131,7 +131,6 @@ const change = z.discriminatedUnion("kind", [
     assigneeId: objectId("Pick who will do each new item"),
     estimateHours: hours(),
     priority: z.enum(PRIORITIES),
-    parentId: objectId("Invalid parent").nullable().optional(),
   }),
   z.object({ kind: z.literal("remove"), itemId: objectId("Invalid item") }),
   z.object({ kind: z.literal("reestimate"), itemId: objectId("Invalid item"), estimateHours: hours() }),

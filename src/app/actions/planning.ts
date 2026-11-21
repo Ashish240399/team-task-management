@@ -56,6 +56,10 @@ export async function applyChangeRequestAction(projectId: string, input: z.input
       if (c.kind !== "add") {
         const it = await WorkItem.findOne({ _id: c.itemId, projectId });
         if (!it) throw new UserError("One of the items in this change no longer exists.");
+        if (it.parentId) throw new UserError(`“${it.title}” is a subtask — change it directly from its task, no change request needed.`);
+        if (c.kind === "reestimate" && (await WorkItem.exists({ parentId: it._id, isProposed: false }))) {
+          throw new UserError(`“${it.title}” gets its hours from its subtasks — edit the subtasks instead.`);
+        }
         if (c.kind === "remove") {
           const ids = [it._id, ...(await WorkItem.find({ parentId: it._id }, { _id: 1 }).lean()).map((k) => k._id)];
           if (await TimeLog.exists({ workItemId: { $in: ids } })) throw new UserError(`“${it.title}” has logged time — re-estimate it instead of removing it.`);
@@ -71,7 +75,7 @@ export async function applyChangeRequestAction(projectId: string, input: z.input
     const affected = new Set<string>();
     for (const c of v.changes) {
       if (c.kind === "add") {
-        const item = await WorkItem.create({ projectId, parentId: c.parentId ?? null, type: c.parentId ? "subtask" : "task", title: c.title, description: c.description ?? "", assigneeId: c.assigneeId, estimateHours: c.estimateHours, priority: c.priority, addedViaCrId: cr._id, tags: ["Added mid-project"], origin: v.origin, requestedBy: v.requestedBy, requestedAt });
+        const item = await WorkItem.create({ projectId, parentId: null, type: "task", title: c.title, description: c.description ?? "", assigneeId: c.assigneeId, estimateHours: c.estimateHours, priority: c.priority, addedViaCrId: cr._id, tags: ["Added mid-project"], origin: v.origin, requestedBy: v.requestedBy, requestedAt });
         await activity(item.id, admin.id, `added via change request “${v.title}” (est ${c.estimateHours} h)`);
         await recomputeParent(item.parentId);
         affected.add(c.assigneeId);

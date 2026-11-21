@@ -40,3 +40,8 @@ export function lateSummary(items: { origin: Origin; requestedBy: string; estima
   const lateHours = r2(byRequester.reduce((s, g) => s + g.hours, 0));
   return { totalHours: r2(totalHours), lateHours, latePct: totalHours ? Math.round((lateHours / totalHours) * 100) : 0, byRequester };
 }
+
+/** "Late" belongs to tasks. A subtask is part of its task, so it takes the task's type, requester and date. */
+export function originFor(item: Parameters<typeof resolveOrigin>[0], parent: Parameters<typeof resolveOrigin>[0] | null | undefined, adminName: string) {
+  return resolveOrigin(parent ?? item, adminName);
+}

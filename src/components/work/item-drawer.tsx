@@ -113,8 +113,8 @@ function DrawerBody({ d, me, reload }: { d: Detail; me: string; reload: () => vo
             <Button variant="ghost" size="sm" className="ml-auto" onClick={() => setEdit(true)}><Pencil />Edit</Button>
           )}
         </div>
-        <p className="text-xs text-muted-foreground">
-          Requested by <b className="font-medium text-foreground">{item.requestedBy}</b> · {fmtDateTime(item.requestedAt)} · {ORIGIN_LABEL[item.origin]}
+        <p className="text-xs text-muted-foreground first-letter:uppercase">
+          {item.type === "subtask" && "Task "}requested by <b className="font-medium text-foreground">{item.requestedBy}</b> · {fmtDateTime(item.requestedAt)} · {ORIGIN_LABEL[item.origin]}
         </p>
       </SheetHeader>
 
@@ -183,8 +183,7 @@ function DrawerBody({ d, me, reload }: { d: Detail; me: string; reload: () => vo
                 </button>
               ))}
               {!d.subtasks.length && <p className="py-4 text-center text-sm text-muted-foreground">No subtasks.</p>}
-              {d.can.admin && d.projectStatus !== "active" && <Button variant="outline" className="w-full" onClick={() => setAddSub(true)}><Plus />Add subtask</Button>}
-              {d.can.admin && d.projectStatus === "active" && <p className="text-center text-xs text-muted-foreground">Active project: add subtasks with a Change Request on the project page.</p>}
+              {d.can.admin && <Button variant="outline" className="w-full" onClick={() => setAddSub(true)}><Plus />Add subtask</Button>}
               {d.can.propose && <ProposeSubtask parentId={item.id} onDone={reload} />}
             </TabsContent>
           )}
@@ -213,8 +212,8 @@ function DrawerBody({ d, me, reload }: { d: Detail; me: string; reload: () => vo
         </details>
       </div>
 
-      {edit && <ItemFormDialog open onOpenChange={(o) => { setEdit(o); if (!o) reload(); }} projectId={item.projectId} members={d.members} initial={item} lockEstimate={d.projectStatus === "active" && !item.isProposed} requesters={d.requesters} adminName={d.adminName} projectStatus={d.projectStatus} />}
-      {addSub && <ItemFormDialog open onOpenChange={(o) => { setAddSub(o); if (!o) reload(); }} projectId={item.projectId} parentId={item.id} parentTitle={item.title} members={d.members} initial={{ assigneeId: item.assigneeId, qaRequired: item.qaRequired, priority: item.priority, origin: item.origin, requestedBy: item.requestedBy, requestedAt: item.requestedAt }} requesters={d.requesters} adminName={d.adminName} projectStatus={d.projectStatus} />}
+      {edit && <ItemFormDialog open onOpenChange={(o) => { setEdit(o); if (!o) reload(); }} projectId={item.projectId} members={d.members} initial={item} lockEstimate={d.projectStatus === "active" && !item.isProposed && item.type === "task"} requesters={d.requesters} adminName={d.adminName} projectStatus={d.projectStatus} isSubtask={item.type === "subtask"} />}
+      {addSub && <ItemFormDialog open onOpenChange={(o) => { setAddSub(o); if (!o) reload(); }} projectId={item.projectId} parentId={item.id} parentTitle={item.title} members={d.members} initial={{ assigneeId: item.assigneeId, qaRequired: item.qaRequired, priority: item.priority }} requesters={d.requesters} adminName={d.adminName} projectStatus={d.projectStatus} isSubtask />}
     </>
   );
 }

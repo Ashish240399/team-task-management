@@ -194,7 +194,7 @@ function ItemLine({ i, me, memberName, est, logged, finish, over: overFlag, inde
           {i.qaCycles > 0 && ` · ${i.qaCycles} QA fail${i.qaCycles > 1 ? "s" : ""}`}
         </span>
       </button>
-      <OriginTag origin={i.origin} requestedBy={i.requestedBy} />
+      {!indent && <OriginTag origin={i.origin} requestedBy={i.requestedBy} />}
       <StatusBadge status={i.status} />
       <ItemActions item={i} can={{ work: i.assigneeId === me.id, qa: false, recordQa: false }} className="w-full justify-end sm:w-auto" />
     </div>

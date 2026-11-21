@@ -29,6 +29,7 @@ export function ItemFormDialog({
   requesters = [],
   adminName,
   projectStatus = "planning",
+  isSubtask = false,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
@@ -41,10 +42,13 @@ export function ItemFormDialog({
   requesters?: string[];
   adminName?: string;
   projectStatus?: string;
+  isSubtask?: boolean;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const editing = !!initial?.id;
+  // "Late" belongs to tasks; subtasks follow their task, so they don't ask who requested them.
+  const askRequest = !!adminName && !parentId && !isSubtask;
   const [f, setF] = useState({
     title: initial?.title ?? "",
     description: initial?.description ?? "",
@@ -63,7 +67,7 @@ export function ItemFormDialog({
 
   const submit = () =>
     start(async () => {
-      const input = { ...f, priority: f.priority as (typeof PRIORITIES)[number], estimateHours: Number(f.estimateHours), ...(adminName ? req : {}) };
+      const input = { ...f, priority: f.priority as (typeof PRIORITIES)[number], estimateHours: Number(f.estimateHours), ...(askRequest ? req : {}) };
       const r = editing ? await updateItemAction(initial!.id!, input) : await createItemAction(projectId, parentId, input);
       if (!r.ok) return void toast.error(r.error);
       toast.success(editing ? "Saved" : `${parentId ? "Subtask" : "Task"} added`);
@@ -102,7 +106,7 @@ export function ItemFormDialog({
           <Label htmlFor="it-desc">Description</Label>
           <Textarea id="it-desc" rows={3} value={f.description} onChange={(e) => set({ description: e.target.value })} placeholder="What needs to be done? Acceptance criteria?" />
         </div>
-        {adminName && <RequestFields value={req} onChange={setReq} suggestions={requesters} adminName={adminName} />}
+        {askRequest && <RequestFields value={req} onChange={setReq} suggestions={requesters} adminName={adminName!} />}
         <Label className="flex items-center justify-between rounded-lg border p-3 font-normal">
           <span>
             QA required
@@ -110,7 +114,7 @@ export function ItemFormDialog({
           </span>
           <Switch checked={f.qaRequired} onCheckedChange={(v) => set({ qaRequired: v })} />
         </Label>
-        <Button type="submit" size="lg" className="h-11 w-full" disabled={!f.title.trim() || !f.assigneeId || !f.estimateHours || (!!adminName && !req.requestedBy.trim())} loading={pending}>
+        <Button type="submit" size="lg" className="h-11 w-full" disabled={!f.title.trim() || !f.assigneeId || !f.estimateHours || (askRequest && !req.requestedBy.trim())} loading={pending}>
           {pending ? "Saving…" : editing ? "Save changes" : title}
         </Button>
       </form>

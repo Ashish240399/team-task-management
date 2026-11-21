@@ -31,3 +31,13 @@ describe("item and change-request schemas", () => {
     expect(changeRequestSchema.safeParse({ ...base, origin: "late_stakeholder", requestedBy: "Rahul", requestedAt: past }).success).toBe(true);
   });
 });
+
+describe("change requests add tasks only", () => {
+  it("drops any parent so added work is always a top-level task", () => {
+    const r = changeRequestSchema.parse({
+      title: "Payments", reason: "Client call", origin: "late_stakeholder", requestedBy: "Rahul", requestedAt: past,
+      changes: [{ kind: "add", tempId: "a", title: "Stripe", assigneeId: id, estimateHours: 6, priority: "high", parentId: id }],
+    });
+    expect(r.changes[0]).not.toHaveProperty("parentId");
+  });
+});

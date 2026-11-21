@@ -2,7 +2,7 @@ import { project, type PItem, type PPerson, type PProject, type Health } from ".
 import type { DateRange } from "./capacity";
 
 export type Change =
-  | { kind: "add"; tempId: string; title: string; assigneeId: string; estimateHours: number; priority: PItem["priority"]; parentId?: string | null; description?: string }
+  | { kind: "add"; tempId: string; title: string; assigneeId: string; estimateHours: number; priority: PItem["priority"]; description?: string }
   | { kind: "remove"; itemId: string }
   | { kind: "reestimate"; itemId: string; estimateHours: number };
 

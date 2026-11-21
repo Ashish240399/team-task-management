@@ -29,8 +29,10 @@ export async function createItemAction(projectId: string, parentId: string | nul
     const admin = await adminActor();
     const v = itemSchema.parse(input);
     await assertMember(projectId, v.assigneeId);
-    if ((await Project.findById(projectId, { status: 1 }).lean())?.status === "active") {
-      throw new UserError("This project is Active — add work through a Change Request so the baseline stays accurate.");
+    // Late work is tracked per task: new tasks on an Active project go through a Change Request.
+    // Subtasks are just how a task is broken down, so they can be added directly.
+    if (!parentId && (await Project.findById(projectId, { status: 1 }).lean())?.status === "active") {
+      throw new UserError("This project is Active — add new tasks through a Change Request so late work is tracked.");
     }
     if (parentId) {
       const parent = await loadItem(parentId);
@@ -40,16 +42,13 @@ export async function createItemAction(projectId: string, parentId: string | nul
         throw new UserError("Time is already logged on this task, so it can't be split into subtasks.");
       }
     }
-    // Who asked and when: explicit values win, then the parent task's, then the project-status default.
+    // Who asked and when (tasks only — subtasks take their task's).
+    const { origin, requestedBy, requestedAt, ...fields } = v;
     const status = (await Project.findById(projectId, { status: 1 }).lean())?.status ?? "planning";
-    const parent = parentId ? await WorkItem.findById(parentId).lean() : null;
-    const inherited = parent ? resolveOrigin(parent, admin.name) : null;
-    const request = {
-      origin: v.origin ?? inherited?.origin ?? defaultOrigin(status),
-      requestedBy: v.requestedBy ?? inherited?.requestedBy ?? admin.name,
-      requestedAt: v.requestedAt ? new Date(v.requestedAt) : inherited ? new Date(inherited.requestedAt) : new Date(),
-    };
-    const item = await WorkItem.create({ ...v, ...request, projectId, parentId, type: parentId ? "subtask" : "task" });
+    const request = parentId
+      ? {}
+      : { origin: origin ?? defaultOrigin(status), requestedBy: requestedBy ?? admin.name, requestedAt: requestedAt ? new Date(requestedAt) : new Date() };
+    const item = await WorkItem.create({ ...fields, ...request, projectId, parentId, type: parentId ? "subtask" : "task" });
     await activity(item.id, admin.id, `created this ${item.type} (est ${v.estimateHours} h)`);
     await audit(admin.id, "workItem", item.id, "create", null, v);
     await notify([v.assigneeId], { type: "assigned", text: `You were assigned "${item.title}" (${v.estimateHours} h)`, href: href(projectId, item._id) }, admin.id);
@@ -68,13 +67,15 @@ export async function updateItemAction(itemId: string, input: ItemInput) {
     await assertMember(item.projectId, v.assigneeId);
     const before = { title: item.title, assigneeId: item.assigneeId?.toString(), estimateHours: item.estimateHours, priority: item.priority, qaRequired: item.qaRequired };
     const project = await Project.findById(item.projectId, { status: 1 }).lean();
-    if (project?.status === "active" && before.estimateHours !== v.estimateHours && !item.isProposed) {
-      throw new UserError("This project is Active — change estimates through a Change Request.");
+    if (project?.status === "active" && before.estimateHours !== v.estimateHours && !item.isProposed && !item.parentId) {
+      throw new UserError("This project is Active — change a task's estimate through a Change Request (subtasks can be edited directly).");
     }
     const reassigned = before.assigneeId !== v.assigneeId;
     const prevReq = resolveOrigin(item, admin.name);
-    Object.assign(item, { ...v, requestedAt: v.requestedAt ? new Date(v.requestedAt) : item.requestedAt });
-    if (v.origin && (v.origin !== prevReq.origin || v.requestedBy !== prevReq.requestedBy)) {
+    const { origin, requestedBy, requestedAt, ...fields } = v;
+    Object.assign(item, fields);
+    if (!item.parentId && origin) Object.assign(item, { origin, requestedBy, requestedAt: requestedAt ? new Date(requestedAt) : item.requestedAt });
+    if (!item.parentId && v.origin && (v.origin !== prevReq.origin || v.requestedBy !== prevReq.requestedBy)) {
       await activity(item.id, admin.id, `marked as ${v.origin === "original" ? "original scope" : v.origin === "late_missed" ? "late — missed" : "late — requested"} by ${v.requestedBy ?? prevReq.requestedBy}`);
     }
     await item.save();
@@ -97,7 +98,7 @@ export async function proposeSubtaskAction(parentId: string, input: z.input<type
     const parent = await loadItem(parentId);
     if (parent.parentId) throw new UserError("Subtasks can't have their own subtasks.");
     if (!parent.assigneeId?.equals(user.id)) throw new UserError("You can only propose subtasks under your own task.");
-    const item = await WorkItem.create({ ...v, projectId: parent.projectId, parentId, type: "subtask", assigneeId: user.id, isProposed: true, proposedBy: user.id, priority: parent.priority, origin: "late_missed", requestedBy: user.name, requestedAt: new Date() });
+    const item = await WorkItem.create({ ...v, projectId: parent.projectId, parentId, type: "subtask", assigneeId: user.id, isProposed: true, proposedBy: user.id, priority: parent.priority });
     await activity(parent.id, user.id, `proposed a subtask "${v.title}"`);
     const admins = await User.find({ roles: "admin", isActive: true }, { _id: 1 }).lean();
     await notify(admins.map((a) => a._id.toString()), { type: "proposed_subtask", text: `${user.name} proposed a subtask: "${v.title}"`, href: href(parent.projectId, item._id) });
@@ -149,8 +150,8 @@ export async function deleteItemAction(itemId: string) {
     await connectDb();
     const admin = await adminActor();
     const item = await loadItem(itemId);
-    if ((await Project.findById(item.projectId, { status: 1 }).lean())?.status === "active") {
-      throw new UserError("This project is Active — remove work through a Change Request.");
+    if (!item.parentId && (await Project.findById(item.projectId, { status: 1 }).lean())?.status === "active") {
+      throw new UserError("This project is Active — remove tasks through a Change Request.");
     }
     const ids = [item._id, ...(await WorkItem.find({ parentId: item._id }, { _id: 1 }).lean()).map((k) => k._id)];
     if (await TimeLog.exists({ workItemId: { $in: ids } })) throw new UserError("Time has been logged on this item, so it can't be deleted.");

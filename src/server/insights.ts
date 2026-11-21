@@ -7,7 +7,7 @@ import { serialize } from "./serialize";
 import { calendars, getProjection } from "./planning";
 import { getSettings, assertCanView } from "./work";
 import { itemMinutes, adminName } from "./queries";
-import { lateSummary, resolveOrigin } from "@/lib/domain/origin";
+import { lateSummary, originFor } from "@/lib/domain/origin";
 import { computeMetrics, type MetricItem, type Metrics } from "@/lib/domain/metrics";
 import { buildTimesheet } from "@/lib/domain/timesheet";
 import { workload } from "@/lib/domain/workload";
@@ -185,7 +185,7 @@ export async function projectReport(user: CurrentUser, projectId: string) {
       variancePct: est ? Math.round(((actual - est) / est) * 100) : 0,
       qaFails: subs.filter((s) => s.workItemId.equals(i._id) && s.qa?.result === "fail").length,
       addedMidProject: !!i.addedViaCrId,
-      ...resolveOrigin(i as Parameters<typeof resolveOrigin>[0], admin),
+      ...originFor(i as Parameters<typeof originFor>[0], i.parentId ? (items.find((x) => x._id.equals(i.parentId!)) as Parameters<typeof originFor>[1]) : null, admin),
     };
   });
   const late = lateSummary(rows.map((r) => ({ origin: r.origin, requestedBy: r.requestedBy, estimateHours: r.estimateMin / 60, loggedMin: r.actualMin })));

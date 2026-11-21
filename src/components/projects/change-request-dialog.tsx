@@ -20,7 +20,7 @@ import type { ItemRow, UserLite } from "@/server/queries";
 import { cn } from "@/lib/utils";
 
 type Preview = Extract<Awaited<ReturnType<typeof previewChangeRequestAction>>, { ok: true }>["data"];
-type NewRow = { tempId: string; title: string; assigneeId: string; estimateHours: string; priority: (typeof PRIORITIES)[number]; parentId: string };
+type NewRow = { tempId: string; title: string; assigneeId: string; estimateHours: string; priority: (typeof PRIORITIES)[number] };
 
 /** Screen 11: Change Request editor + preview (CHG-1, CHG-2). */
 export function ChangeRequestDialog({ open, onOpenChange, projectId, items, members, deadline, requesters, adminName }: { open: boolean; onOpenChange: (o: boolean) => void; projectId: string; items: ItemRow[]; members: UserLite[]; deadline: string; requesters: string[]; adminName: string }) {
@@ -39,8 +39,8 @@ export function ChangeRequestDialog({ open, onOpenChange, projectId, items, memb
   const slips = !!preview?.after.finish && preview.after.finish > due;
   const extendReason = `Late requirements: ${title || "change request"} — requested by ${req.requestedBy || "stakeholder"}, ${fmtDate(req.requestedAt, { day: "numeric", month: "short" })}`;
 
-  const leaves = items.filter((i) => !i.hasSubtasks && !i.isProposed && i.status !== "done");
-  const tasks = items.filter((i) => !i.parentId && !i.isProposed);
+  // Change requests are about tasks; subtasks are edited directly on their task.
+  const tasks = items.filter((i) => !i.parentId && !i.isProposed && i.status !== "done");
 
   const changes: Change[] = useMemo(() => {
     const out: Change[] = [];
@@ -49,7 +49,7 @@ export function ChangeRequestDialog({ open, onOpenChange, projectId, items, memb
       const orig = items.find((i) => i.id === id);
       if (!removed.has(id) && h !== "" && Number(h) !== orig?.estimateHours) out.push({ kind: "reestimate", itemId: id, estimateHours: Number(h) });
     }
-    for (const a of adds) out.push({ kind: "add", tempId: a.tempId, title: a.title, assigneeId: a.assigneeId, estimateHours: Number(a.estimateHours), priority: a.priority, parentId: a.parentId || null });
+    for (const a of adds) out.push({ kind: "add", tempId: a.tempId, title: a.title, assigneeId: a.assigneeId, estimateHours: Number(a.estimateHours), priority: a.priority });
     return out;
   }, [re, removed, adds, items]);
 
@@ -89,33 +89,34 @@ export function ChangeRequestDialog({ open, onOpenChange, projectId, items, memb
         <RequestFields value={req} onChange={(v) => { setReq(v); }} suggestions={requesters} adminName={adminName} />
 
         <section className="space-y-2">
-          <h3 className="text-sm font-semibold">Re-estimate or remove existing items</h3>
+          <h3 className="text-sm font-semibold">Re-estimate or remove tasks</h3>
           <div className="max-h-64 divide-y overflow-y-auto rounded-lg border">
-            {leaves.map((i) => {
+            {tasks.map((i) => {
               const gone = removed.has(i.id);
               return (
                 <div key={i.id} className={cn("flex items-center gap-2 px-3 py-2", gone && "bg-destructive/5")}>
                   <div className="min-w-0 flex-1">
                     <p className={cn("truncate text-sm", gone && "line-through opacity-60")}>{i.title}</p>
-                    <p className="text-xs text-muted-foreground">{name(i.assigneeId ?? "")} · now {hoursLabel(i.estimateHours)}</p>
+                    <p className="text-xs text-muted-foreground">{i.hasSubtasks ? "hours come from its subtasks" : `${name(i.assigneeId ?? "")} · now ${hoursLabel(i.estimateHours)}`}</p>
                   </div>
-                  <Input type="number" step={0.25} min={0.25} aria-label={`New estimate for ${i.title}`} className="h-9 w-20" disabled={gone} placeholder={String(i.estimateHours)} value={re[i.id] ?? ""} onChange={(e) => { setRe({ ...re, [i.id]: e.target.value }); dirty(); }} />
+                  <Input type="number" step={0.25} min={0.25} aria-label={`New estimate for ${i.title}`} className="h-9 w-20" disabled={gone || i.hasSubtasks} placeholder={i.hasSubtasks ? "—" : String(i.estimateHours)} value={re[i.id] ?? ""} onChange={(e) => { setRe({ ...re, [i.id]: e.target.value }); dirty(); }} />
                   <Button type="button" variant="ghost" size="icon-sm" aria-label={gone ? `Keep ${i.title}` : `Remove ${i.title}`} onClick={() => { const n = new Set(removed); if (gone) n.delete(i.id); else n.add(i.id); setRemoved(n); dirty(); }}>
                     {gone ? <Undo2 /> : <Trash2 />}
                   </Button>
                 </div>
               );
             })}
-            {!leaves.length && <p className="p-4 text-center text-sm text-muted-foreground">No open items.</p>}
+            {!tasks.length && <p className="p-4 text-center text-sm text-muted-foreground">No open tasks.</p>}
           </div>
         </section>
 
         <section className="space-y-2">
-          <h3 className="text-sm font-semibold">Add new items</h3>
+          <h3 className="text-sm font-semibold">Add new tasks</h3>
+          <p className="text-xs text-muted-foreground">Break them into subtasks afterwards from the task itself — subtasks don&apos;t need a change request.</p>
           {adds.map((a, idx) => {
             const set = (p: Partial<NewRow>) => { setAdds(adds.map((x, j) => (j === idx ? { ...x, ...p } : x))); dirty(); };
             return (
-              <div key={a.tempId} className="grid grid-cols-2 gap-2 rounded-lg border p-2 sm:grid-cols-[1fr_140px_80px_110px_auto]">
+              <div key={a.tempId} className="grid grid-cols-2 gap-2 rounded-lg border p-2 sm:grid-cols-[1fr_140px_80px_110px_36px]">
                 <Input className="col-span-2 h-9 sm:col-span-1" placeholder="Title" aria-label="New item title" value={a.title} onChange={(e) => set({ title: e.target.value })} />
                 <Select value={a.assigneeId} onValueChange={(v) => set({ assigneeId: v })}>
                   <SelectTrigger className="h-9 w-full"><SelectValue placeholder="Assignee" /></SelectTrigger>
@@ -126,18 +127,12 @@ export function ChangeRequestDialog({ open, onOpenChange, projectId, items, memb
                   <SelectTrigger className="h-9 w-full capitalize"><SelectValue /></SelectTrigger>
                   <SelectContent>{PRIORITIES.map((p) => <SelectItem key={p} value={p} className="capitalize">{p}</SelectItem>)}</SelectContent>
                 </Select>
-                <div className="col-span-2 flex gap-2 sm:col-span-1">
-                  <Select value={a.parentId || "none"} onValueChange={(v) => set({ parentId: v === "none" ? "" : v })}>
-                    <SelectTrigger className="h-9 flex-1 sm:w-32"><SelectValue placeholder="Under task" /></SelectTrigger>
-                    <SelectContent><SelectItem value="none">New task</SelectItem>{tasks.map((t) => <SelectItem key={t.id} value={t.id}>Under: {t.title}</SelectItem>)}</SelectContent>
-                  </Select>
-                  <Button type="button" variant="ghost" size="icon-sm" className="size-9" aria-label="Remove row" onClick={() => { setAdds(adds.filter((_, j) => j !== idx)); dirty(); }}><Trash2 /></Button>
-                </div>
+                <Button type="button" variant="ghost" size="icon-sm" className="size-9 justify-self-end" aria-label="Remove row" onClick={() => { setAdds(adds.filter((_, j) => j !== idx)); dirty(); }}><Trash2 /></Button>
               </div>
             );
           })}
-          <Button type="button" variant="outline" className="w-full" onClick={() => { setAdds([...adds, { tempId: crypto.randomUUID().slice(0, 8), title: "", assigneeId: "", estimateHours: "", priority: "medium", parentId: "" }]); dirty(); }}>
-            <Plus />Add item
+          <Button type="button" variant="outline" className="w-full" onClick={() => { setAdds([...adds, { tempId: crypto.randomUUID().slice(0, 8), title: "", assigneeId: "", estimateHours: "", priority: "medium" }]); dirty(); }}>
+            <Plus />Add task
           </Button>
         </section>
 

@@ -6,7 +6,7 @@ import { UserError, type CurrentUser } from "./auth";
 import { serialize } from "./serialize";
 import { assertCanView, getRunningLog, getSettings } from "./work";
 import { getProjection } from "./planning";
-import { resolveOrigin, type Origin } from "@/lib/domain/origin";
+import { originFor, type Origin } from "@/lib/domain/origin";
 import { cache } from "react";
 import { workDateOf, startOfWorkDate } from "@/lib/domain/time";
 import { dailyReport, taskTimeReport } from "@/lib/domain/reports";
@@ -77,9 +77,11 @@ async function toRows(items: Record<string, unknown>[]): Promise<ItemRow[]> {
   const parents = await WorkItem.find({ parentId: { $in: ids }, isProposed: false }, { parentId: 1 }).lean();
   const parentSet = new Set(parents.map((p) => p.parentId!.toString()));
   const admin = await adminName();
+  const parentDocs = await WorkItem.find({ _id: { $in: items.map((i) => i.parentId).filter(Boolean) } }, { origin: 1, requestedBy: 1, requestedAt: 1, addedViaCrId: 1, createdAt: 1 }).lean();
+  const parentOf = new Map(parentDocs.map((p) => [p._id.toString(), p]));
   return items.map((i) => {
     const m = mins.get(String(i._id));
-    const req = resolveOrigin(i as Parameters<typeof resolveOrigin>[0], admin);
+    const req = originFor(i as Parameters<typeof originFor>[0], i.parentId ? (parentOf.get(String(i.parentId)) as Parameters<typeof originFor>[1]) : null, admin);
     return { ...serialize<ItemRow>(i), ...req, loggedMin: m ? m.dev + m.rework : 0, hasSubtasks: parentSet.has(String(i._id)) };
   });
 }
