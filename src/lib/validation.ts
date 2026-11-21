@@ -5,6 +5,14 @@ const isoDate = (msg: string) => z.string().regex(/^\d{4}-\d{2}-\d{2}$/, msg);
 export const PRIORITIES = ["low", "medium", "high", "critical"] as const;
 export const PROJECT_STATUSES = ["planning", "active", "on_hold", "completed", "cancelled"] as const;
 
+export const ORIGIN_VALUES = ["original", "late_stakeholder", "late_missed"] as const;
+/** Who asked for the work, when they asked, and whether it's original scope or late. */
+export const requestFields = z.object({
+  origin: z.enum(ORIGIN_VALUES),
+  requestedBy: z.string().trim().min(1, "Who asked for this?").max(80),
+  requestedAt: z.string().refine((s) => !Number.isNaN(Date.parse(s)), "Pick when it was requested").refine((s) => Date.parse(s) <= Date.now() + 60_000, "Requested on can't be in the future"),
+});
+
 export const userSchema = z.object({
   name: z.string().trim().min(1, "Enter a name"),
   username: z
@@ -31,6 +39,8 @@ export const projectSchema = z
     startDate: isoDate("Pick a start date"),
     deadline: isoDate("Pick a deadline"),
     memberIds: z.array(objectId("Invalid member")).default([]),
+    requestedBy: requestFields.shape.requestedBy.optional(),
+    requestedAt: requestFields.shape.requestedAt.optional(),
   })
   .refine((p) => p.deadline >= p.startDate, { message: "The deadline must be on or after the start date", path: ["deadline"] });
 
@@ -59,7 +69,7 @@ export const itemSchema = z.object({
     .max(500)
     .refine((h) => Number.isInteger(h * 4), "Use 0.25 hour steps (15 minutes)"),
   qaRequired: z.boolean().default(true),
-});
+}).merge(requestFields.partial());
 
 export const proposeSchema = z.object({
   title: z.string().trim().min(1, "Enter a title"),
@@ -127,8 +137,10 @@ const change = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("reestimate"), itemId: objectId("Invalid item"), estimateHours: hours() }),
 ]);
 
-export const changeRequestSchema = z.object({
-  title: z.string().trim().min(1, "Give the change request a title"),
-  reason: z.string().trim().min(1, "Say why the scope is changing"),
-  changes: z.array(change).min(1, "Add at least one change"),
-});
+export const changeRequestSchema = z
+  .object({
+    title: z.string().trim().min(1, "Give the change request a title"),
+    reason: z.string().trim().min(1, "Say why the scope is changing"),
+    changes: z.array(change).min(1, "Add at least one change"),
+  })
+  .merge(requestFields);

@@ -36,7 +36,7 @@ describe("settingsSchema (§5.16)", () => {
 
 describe("changeRequestSchema (CHG-1)", () => {
   it("needs a title, reason and at least one valid change", () => {
-    const base = { title: "Add payments", reason: "Client request" };
+    const base = { title: "Add payments", reason: "Client request", origin: "late_stakeholder", requestedBy: "Rahul", requestedAt: new Date(Date.now() - 60_000).toISOString() };
     expect(changeRequestSchema.safeParse({ ...base, changes: [] }).success).toBe(false);
     expect(changeRequestSchema.safeParse({ ...base, changes: [{ kind: "remove", itemId: id }] }).success).toBe(true);
     expect(changeRequestSchema.safeParse({ ...base, changes: [{ kind: "reestimate", itemId: id, estimateHours: 1.1 }] }).success).toBe(false);
