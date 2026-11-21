@@ -4,7 +4,10 @@ import { isFinished } from "@/lib/domain/workflow";
 import { useBusy } from "@/hooks/use-busy";
 import { ORIGIN_LABEL } from "@/lib/domain/origin";
 import { OriginTag } from "@/components/origin-tag";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { IssueSheet } from "./issue-sheet";
+import { createIssueAction, issueAction, issueCommentAction } from "@/app/actions/issues";
+import { issueCounts } from "@/lib/domain/issues";
 import { toast } from "sonner";
 import { CornerDownRight, ExternalLink, GitCommitHorizontal, Pencil, Plus, ShieldAlert, Clock, MessageSquare, CalendarClock, Link2, CheckCheck } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -62,6 +65,7 @@ export function ItemDrawer({ me }: { me: string }) {
   const close = () => {
     const sp = new URLSearchParams(params.toString());
     sp.delete("item");
+    sp.delete("tab");
     window.history.pushState(null, "", sp.size ? `${pathname}?${sp}` : pathname);
   };
 
@@ -80,7 +84,33 @@ export function ItemDrawer({ me }: { me: string }) {
   );
 }
 
+function DrawerIssues({ d, onDone }: { d: Detail; onDone: () => void }) {
+  const router = useRouter();
+  const { run, busy, isBusy } = useBusy();
+  const key = ["create", ...d.issues.flatMap((i) => ["fix", "verify", "reopen", "notABug", "comment"].map((a) => `${a}:${i.id}`))].find(isBusy) ?? (busy ? "busy" : null);
+  const go = (k: string, fn: () => Promise<{ ok: boolean; error?: string }>, msg: string) =>
+    run(k, async () => {
+      const r = await fn();
+      if (!r.ok) return void toast.error(r.error);
+      toast.success(msg);
+      onDone();
+      router.refresh();
+    });
+  return (
+    <IssueSheet
+      issues={d.issues}
+      can={{ fixIssues: d.can.fixIssues, qaIssues: d.can.qaIssues, logIssue: d.can.logIssue }}
+      busy={key}
+      onCreate={(v) => go("create", () => createIssueAction(d.item.id, v), d.item.status === "ready_for_prod" ? "Issue logged — task sent back to the developer" : "Issue logged")}
+      onAction={(id, a, c) => go(`${a}:${id}`, () => issueAction(id, a, c), { fix: "Marked fixed — QA will retest", verify: "Verified ✅", reopen: "Reopened", notABug: "Closed as not a bug" }[a])}
+      onComment={(id, c) => go(`comment:${id}`, () => issueCommentAction(id, c), "Comment added")}
+    />
+  );
+}
+
 function DrawerBody({ d, me, reload }: { d: Detail; me: string; reload: () => void }) {
+  const tab = useSearchParams().get("tab");
+  const issueTotals = issueCounts(d.issues.map((i) => i.status));
   const w = useWork();
   const { item } = d;
   const [edit, setEdit] = useState(false);
@@ -163,9 +193,10 @@ function DrawerBody({ d, me, reload }: { d: Detail; me: string; reload: () => vo
 
         {item.description && <p className="whitespace-pre-wrap rounded-lg bg-muted/50 p-3 text-sm">{item.description}</p>}
 
-        <Tabs defaultValue={item.submissionCount ? "history" : item.type === "task" && (d.subtasks.length || d.can.admin) ? "subtasks" : "deps"}>
+        <Tabs defaultValue={tab ?? (issueTotals.total || ["in_qa", "qa_failed"].includes(item.status) ? "issues" : item.submissionCount ? "history" : item.type === "task" && (d.subtasks.length || d.can.admin) ? "subtasks" : "deps")}>
           <TabsList className="w-full overflow-x-auto">
             {item.type === "task" && <TabsTrigger value="subtasks">Subtasks {d.subtasks.length > 0 && `(${d.subtasks.length})`}</TabsTrigger>}
+            {!item.hasSubtasks && <TabsTrigger value="issues" className={cn(issueTotals.unresolved > 0 && "text-destructive")}>Issues {issueTotals.total > 0 && `(${issueTotals.unresolved ? `${issueTotals.unresolved} open` : issueTotals.total})`}</TabsTrigger>}
             <TabsTrigger value="history">QA history {item.submissionCount > 0 && `(${item.submissionCount})`}</TabsTrigger>
             <TabsTrigger value="deps">Needs {openDeps > 0 && `(${openDeps})`}</TabsTrigger>
             <TabsTrigger value="time">Time</TabsTrigger>
@@ -189,6 +220,9 @@ function DrawerBody({ d, me, reload }: { d: Detail; me: string; reload: () => vo
             </TabsContent>
           )}
 
+          {!item.hasSubtasks && (
+            <TabsContent value="issues" className="pt-3"><DrawerIssues d={d} onDone={reload} /></TabsContent>
+          )}
           <TabsContent value="history" className="pt-3"><SubmissionHistory d={d} name={name} onDone={reload} /></TabsContent>
 
           <TabsContent value="deps" className="space-y-3 pt-3">

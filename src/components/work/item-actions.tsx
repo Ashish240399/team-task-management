@@ -1,5 +1,5 @@
 "use client";
-import { CheckCircle2, CirclePause, Hand, Play, RotateCcw, ThumbsDown, ThumbsUp, TestTube2, ChevronDown } from "lucide-react";
+import { Bug, CheckCheck, CheckCircle2, CirclePause, Hand, Play, RotateCcw, TestTube2, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { availableActions, type ItemActionKind } from "./item-actions-logic";
@@ -25,7 +25,7 @@ export function ItemActions({ item, can, size = "sm", className }: Props) {
 
   const btn = (a: ItemActionKind, primary: boolean) => {
     const variant = primary ? "default" : "outline";
-    const key = { start: `start:${item.id}`, resume: `start:${item.id}`, resumeQa: `start:${item.id}`, startRework: `start:${item.id}`, startQa: `qa:${item.id}`, pause: "pause", complete: `complete:${item.id}`, raiseDependency: `dep:${item.id}`, pass: `pass:${item.id}`, fail: `fail:${item.id}` }[a];
+    const key = { start: `start:${item.id}`, resume: `start:${item.id}`, resumeQa: `start:${item.id}`, startRework: `start:${item.id}`, startQa: `qa:${item.id}`, pause: "pause", complete: `complete:${item.id}`, raiseDependency: `dep:${item.id}`, logIssue: `log:${item.id}`, finishTesting: `finish:${item.id}` }[a];
     const loading = w.isBusy(key);
     const common = { disabled: w.pending && !loading, loading, className: cn(h, big && "flex-1 sm:flex-none") };
     switch (a) {
@@ -45,10 +45,10 @@ export function ItemActions({ item, can, size = "sm", className }: Props) {
         return <Button key={a} variant={variant} {...common} onClick={() => w.complete(item.id)}><CheckCircle2 />Mark complete</Button>;
       case "raiseDependency":
         return <Button key={a} variant="ghost" {...common} onClick={() => w.raiseDependency(item.id)}><Hand />Need something</Button>;
-      case "pass":
-        return <Button key={a} {...common} className={cn(common.className, "bg-success text-success-foreground hover:bg-success/90")} onClick={() => w.pass(item.id)}><ThumbsUp />Pass</Button>;
-      case "fail":
-        return <Button key={a} variant="destructive" {...common} onClick={() => w.fail(item.id, item.title)}><ThumbsDown />Fail</Button>;
+      case "logIssue":
+        return <Button key={a} variant={variant} {...common} onClick={() => w.logIssue(item.id)}><Bug />Log issue</Button>;
+      case "finishTesting":
+        return <Button key={a} variant="outline" {...common} className={cn(common.className, "border-success/50 text-success hover:bg-success/10")} onClick={() => w.finishTesting(item.id)}><CheckCheck />Finish testing</Button>;
     }
   };
 

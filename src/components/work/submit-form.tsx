@@ -20,15 +20,17 @@ type Props = {
   submissionNumber: number;
   qaRequiredDefault: boolean;
   lastFailReason?: string | null;
+  /** Prefill for the fix description, built from the issues the developer marked fixed. */
+  fixPrefill?: string;
   pending?: boolean;
   onSubmit: (p: SubmitPayload) => void;
 };
 
 const PROVIDER = { github: "GitHub", gitlab: "GitLab" } as const;
 
-export function SubmitForm({ submissionNumber, qaRequiredDefault, lastFailReason, pending, onSubmit }: Props) {
+export function SubmitForm({ submissionNumber, qaRequiredDefault, lastFailReason, fixPrefill, pending, onSubmit }: Props) {
   const [rows, setRows] = useState([{ url: "", description: "" }]);
-  const [fix, setFix] = useState("");
+  const [fix, setFix] = useState(fixPrefill ?? "");
   const [note, setNote] = useState("");
   const [qa, setQa] = useState(qaRequiredDefault ? "yes" : "no");
   const needsFix = submissionNumber >= 2;
@@ -62,7 +64,7 @@ export function SubmitForm({ submissionNumber, qaRequiredDefault, lastFailReason
             </p>
           )}
           <Label htmlFor="fix">What was failing and how did you fix it?</Label>
-          <Textarea id="fix" value={fix} onChange={(e) => setFix(e.target.value)} placeholder="e.g. Null user caused a 500 — now returns 401" rows={2} />
+          <Textarea id="fix" value={fix} onChange={(e) => setFix(e.target.value)} placeholder="e.g. Null user caused a 500 — now returns 401" rows={Math.min(6, Math.max(2, fix.split("\n").length))} />
         </div>
       )}
 

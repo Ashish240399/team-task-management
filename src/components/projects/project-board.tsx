@@ -15,6 +15,7 @@ import { hoursLabel } from "@/lib/format";
 import type { ItemRow } from "@/server/queries";
 import { cn } from "@/lib/utils";
 import { OriginTag } from "@/components/origin-tag";
+import { IssueBadge } from "@/components/work/issue-sheet";
 
 const COLUMNS: { id: string; title: string; statuses: Status[]; target: Status }[] = [
   { id: "todo", title: "To Do", statuses: ["todo"], target: "todo" },
@@ -99,6 +100,7 @@ function BoardCard({ i, memberName, canDrag }: { i: ItemRow; memberName: (id: st
         </div>
         <div className="flex flex-wrap items-center gap-1">
           <OriginTag origin={i.origin} requestedBy={i.requestedBy} />
+          <IssueBadge issues={i.issues} />
           {i.status !== "todo" && !isFinished(i.status) && <span className="text-xs text-muted-foreground">{STATUS_LABEL[i.status]}</span>}
         </div>
       </button>

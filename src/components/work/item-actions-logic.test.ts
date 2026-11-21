@@ -23,10 +23,13 @@ describe("availableActions", () => {
   it("QA can start testing a ready item", () => {
     expect(availableActions({ ...base, status: "ready_for_qa" }, { work: false, qa: true, recordQa: false }, false)).toEqual(["startQa"]);
   });
-  it("tester sees Pass / Fail and can pause or resume the QA timer", () => {
+  it("tester logs issues and finishes testing, and can pause or resume the QA timer", () => {
     const can = { work: false, qa: false, recordQa: true };
-    expect(availableActions({ ...base, status: "in_qa" }, can, true)).toEqual(["pass", "fail", "pause"]);
-    expect(availableActions({ ...base, status: "in_qa" }, can, false)).toEqual(["pass", "fail", "resumeQa"]);
+    expect(availableActions({ ...base, status: "in_qa" }, can, true)).toEqual(["logIssue", "finishTesting", "pause"]);
+    expect(availableActions({ ...base, status: "in_qa" }, can, false)).toEqual(["logIssue", "finishTesting", "resumeQa"]);
+  });
+  it("Ready for prod has no work actions (regressions are logged from the Issues tab)", () => {
+    expect(availableActions({ ...base, status: "ready_for_prod" }, dev, false)).toEqual([]);
   });
   it("non-assignees get no work actions", () => {
     expect(availableActions({ ...base, status: "todo" }, { work: false, qa: false, recordQa: false }, false)).toEqual([]);

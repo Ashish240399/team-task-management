@@ -1,6 +1,7 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useState, useTransition, type ReactNode } from "react";
 import { useBusy } from "@/hooks/use-busy";
+import { fixSummary } from "@/lib/domain/issues";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -16,7 +17,7 @@ import {
   completeAction,
   getItemDetailAction,
   pauseTimerAction,
-  qaResultAction,
+  finishTestingAction,
   raiseDependencyAction,
   startQaAction,
   startTimerAction,
@@ -29,7 +30,6 @@ type Detail = Extract<Awaited<ReturnType<typeof getItemDetailAction>>, { ok: tru
 type Dlg =
   | null
   | { type: "complete"; detail: Detail }
-  | { type: "fail"; itemId: string; title: string }
   | { type: "dep"; detail: Detail; me: string }
   | { type: "switch"; currentTitle: string; retry: () => void };
 
@@ -42,8 +42,8 @@ type Ctx = {
   startQa: (itemId: string) => void;
   pause: (reason?: string) => void;
   complete: (itemId: string) => void;
-  pass: (itemId: string) => void;
-  fail: (itemId: string, title: string) => void;
+  finishTesting: (itemId: string) => void;
+  logIssue: (itemId: string) => void;
   raiseDependency: (itemId: string) => void;
   openItem: (itemId: string) => void;
   running: RunningTimer;
@@ -118,8 +118,14 @@ export function WorkProvider({ children, userId, running }: { children: ReactNod
     startQa: (id) => withSwitch(`qa:${id}`, (c) => startQaAction(id, c), "QA started — timer running"),
     pause: (reason) => call("pause", () => pauseTimerAction(reason), () => after("pause", reason ? `Paused · ${reason}` : "Paused")),
     complete: (id) => loadDetail(`complete:${id}`, id, (detail) => setDlg({ type: "complete", detail })),
-    pass: (id) => call(`pass:${id}`, () => qaResultAction(id, "pass"), () => after(`pass:${id}`, "Passed ✅ — marked Done")),
-    fail: (itemId, title) => setDlg({ type: "fail", itemId, title }),
+    finishTesting: (id) => call(`finish:${id}`, () => finishTestingAction(id), (r) => after(`finish:${id}`, r.clean ? "Ready for prod ✅" : "Sent back to the developer with the open issues")),
+    // Issues live on the task's Issues tab.
+    logIssue: (id) => {
+      const sp = new URLSearchParams(params.toString());
+      sp.set("item", id);
+      sp.set("tab", "issues");
+      window.history.pushState(null, "", `${pathname}?${sp}`);
+    },
     raiseDependency: (id) => loadDetail(`dep:${id}`, id, (detail) => setDlg({ type: "dep", detail, me: userId })),
     // Shallow URL update: the drawer opens instantly without re-rendering the page on the server.
     openItem: (id) => {
@@ -141,6 +147,7 @@ export function WorkProvider({ children, userId, running }: { children: ReactNod
             submissionNumber={dlg.detail.item.submissionCount + 1}
             qaRequiredDefault={dlg.detail.item.qaRequired}
             lastFailReason={dlg.detail.submissions[0]?.qa.result === "fail" ? dlg.detail.submissions[0].qa.reason : null}
+            fixPrefill={fixSummary(dlg.detail.issues.map((i) => ({ number: i.number, title: i.title, status: i.status, lastFixComment: [...i.events].reverse().find((e) => e.status === "fixed")?.comment ?? undefined })))}
             pending={pending}
             onSubmit={(p: SubmitPayload) =>
               call("submit", () => completeAction(dlg.detail.item.id, p), () => {
@@ -152,7 +159,6 @@ export function WorkProvider({ children, userId, running }: { children: ReactNod
         </ResponsiveDialog>
       )}
 
-      {dlg?.type === "fail" && <FailDialog title={dlg.title} pending={pending} onClose={close} onSubmit={(reason) => call("fail", () => qaResultAction(dlg.itemId, "fail", reason), () => { close(); after("fail", "Failed — sent back to the developer"); })} />}
 
       {dlg?.type === "dep" && (
         <DependencyDialog
@@ -208,24 +214,6 @@ export function ResponsiveDialog({ open, onOpenChange, title, description, child
         {children}
       </DialogContent>
     </Dialog>
-  );
-}
-
-function FailDialog({ title, pending, onClose, onSubmit }: { title: string; pending: boolean; onClose: () => void; onSubmit: (reason: string) => void }) {
-  const [reason, setReason] = useState("");
-  return (
-    <ResponsiveDialog open onOpenChange={onClose} title="Fail QA" description={title}>
-      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (reason.trim()) onSubmit(reason.trim()); }}>
-        <div className="space-y-2">
-          <Label htmlFor="reason">What failed?</Label>
-          <Textarea id="reason" autoFocus rows={4} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Steps, what you expected, what happened" />
-          <p className="text-xs text-muted-foreground">It goes back to the same developer automatically.</p>
-        </div>
-        <Button type="submit" variant="destructive" size="lg" className="h-11 w-full" disabled={!reason.trim()} loading={pending}>
-          Fail & send back
-        </Button>
-      </form>
-    </ResponsiveDialog>
   );
 }
 

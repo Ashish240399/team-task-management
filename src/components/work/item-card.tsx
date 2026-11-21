@@ -10,6 +10,7 @@ import { hoursLabel } from "@/lib/format";
 import type { ItemRow } from "@/server/queries";
 import { cn } from "@/lib/utils";
 import { OriginTag } from "@/components/origin-tag";
+import { IssueBadge } from "./issue-sheet";
 
 export function ItemCard({ item, can, extra }: { item: ItemRow; can: { work: boolean; qa: boolean; recordQa: boolean }; extra?: React.ReactNode }) {
   const w = useWork();
@@ -30,6 +31,7 @@ export function ItemCard({ item, can, extra }: { item: ItemRow; can: { work: boo
           <StatusBadge status={item.status} />
           {(item.priority === "high" || item.priority === "critical") && <PriorityBadge priority={item.priority} />}
           <OriginTag origin={item.origin} requestedBy={item.requestedBy} />
+          <IssueBadge issues={item.issues} />
           {item.qaCycles > 0 && <span className="text-xs text-muted-foreground">QA round {item.qaCycles + 1}</span>}
         </div>
       </button>

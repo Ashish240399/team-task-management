@@ -11,6 +11,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { StatusBadge, ProjectStatusBadge, PriorityBadge } from "@/components/badges";
 import { HealthBadge } from "@/components/health-badge";
 import { OriginTag } from "@/components/origin-tag";
+import { IssueBadge } from "@/components/work/issue-sheet";
+import { ProjectIssues } from "./project-issues";
 import { useWork } from "@/components/work/work-provider";
 import { ItemActions } from "@/components/work/item-actions";
 import { Empty } from "@/components/pages/section";
@@ -49,6 +51,7 @@ export function ProjectView({ d, plan, report, users, me }: { d: D; plan: Plan; 
   const live = ["planning", "active", "on_hold"].includes(p.status);
   const deadline = p.deadline.slice(0, 10);
   const itemTitle = (id: string) => d.items.find((i) => i.id === id)?.title ?? "";
+  const openIssues = report.issues.filter((x) => x.status === "open" || x.status === "reopened").length;
 
   return (
     <>
@@ -112,6 +115,7 @@ export function ProjectView({ d, plan, report, users, me }: { d: D; plan: Plan; 
             <TabsTrigger value="list">List</TabsTrigger>
             <TabsTrigger value="board">Board</TabsTrigger>
             <TabsTrigger value="timeline">Timeline</TabsTrigger>
+            <TabsTrigger value="issues">Issues{openIssues > 0 && <span className="ml-1 rounded-full bg-destructive px-1.5 text-[10px] leading-4 text-white">{openIssues}</span>}</TabsTrigger>
             <TabsTrigger value="changes">Changes</TabsTrigger>
             <TabsTrigger value="report">Report</TabsTrigger>
           </TabsList>
@@ -130,6 +134,8 @@ export function ProjectView({ d, plan, report, users, me }: { d: D; plan: Plan; 
         <TabsContent value="timeline" className="pt-4">
           <ProjectTimeline tree={tree} plan={plan.items} today={plan.today} startDate={p.startDate.slice(0, 10)} deadline={deadline} memberName={memberName} />
         </TabsContent>
+
+        <TabsContent value="issues" className="pt-4"><ProjectIssues issues={report.issues} code={p.code} /></TabsContent>
 
         <TabsContent value="changes" className="pt-4"><ProjectChanges plan={plan} dateHistory={p.dateHistory ?? []} itemTitle={itemTitle} /></TabsContent>
 
@@ -196,6 +202,7 @@ function ItemLine({ i, me, memberName, est, logged, finish, over: overFlag, inde
         </span>
       </button>
       {!indent && <OriginTag origin={i.origin} requestedBy={i.requestedBy} />}
+      <IssueBadge issues={i.issues} />
       <StatusBadge status={i.status} />
       <ItemActions item={i} can={{ work: i.assigneeId === me.id, qa: false, recordQa: false }} className="w-full justify-end sm:w-auto" />
     </div>

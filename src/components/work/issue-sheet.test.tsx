@@ -1,0 +1,58 @@
+import { describe, it, expect, vi } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { IssueSheet } from "./issue-sheet";
+import type { IssueView } from "@/server/queries";
+
+const mk = (n: number, status: IssueView["status"], title = `Bug ${n}`): IssueView => ({
+  id: `i${n}`, number: n, title, description: "Steps to reproduce", severity: "high", status,
+  createdBy: "q", createdByName: "Priya QA", createdAt: "2026-11-21T08:00:00.000Z", workItemId: "w",
+  events: [{ kind: "status", status: "open", by: "q", byName: "Priya QA", at: "2026-11-21T08:00:00.000Z", comment: null }],
+});
+const issues = [mk(1, "open", "500 on wrong password"), mk(2, "fixed", "Toast missing"), mk(3, "verified"), mk(4, "reopened")];
+const dev = { fixIssues: true, qaIssues: false, logIssue: false };
+const qa = { fixIssues: false, qaIssues: true, logIssue: true };
+const noop = { onAction: vi.fn(), onComment: vi.fn(), onCreate: vi.fn() };
+
+describe("IssueSheet", () => {
+  it("shows how much is left to fix", () => {
+    render(<IssueSheet issues={issues} can={dev} {...noop} />);
+    expect(screen.getByText("2 open · 1 to retest · 1 verified")).toBeInTheDocument();
+  });
+
+  it("developer marks an issue fixed only with a comment", async () => {
+    const onAction = vi.fn();
+    render(<IssueSheet issues={issues} can={dev} {...noop} onAction={onAction} />);
+    const row = screen.getByRole("listitem", { name: /#1 500 on wrong password/ });
+    await userEvent.click(within(row).getByRole("button", { name: "Mark fixed" }));
+    const save = within(row).getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+    await userEvent.type(within(row).getByLabelText("What did you change?"), "Return 401");
+    await userEvent.click(save);
+    expect(onAction).toHaveBeenCalledWith("i1", "fix", "Return 401");
+  });
+
+  it("never offers Verify to the developer", () => {
+    render(<IssueSheet issues={issues} can={dev} {...noop} />);
+    expect(screen.queryByRole("button", { name: "Verify" })).toBeNull();
+  });
+
+  it("QA verifies a fixed issue in one tap, and reopening asks why", async () => {
+    const onAction = vi.fn();
+    render(<IssueSheet issues={issues} can={qa} {...noop} onAction={onAction} />);
+    const row = screen.getByRole("listitem", { name: /#2 Toast missing/ });
+    await userEvent.click(within(row).getByRole("button", { name: "Verify" }));
+    expect(onAction).toHaveBeenCalledWith("i2", "verify", undefined);
+    await userEvent.click(within(row).getByRole("button", { name: "Reopen" }));
+    expect(within(row).getByLabelText("What's still wrong?")).toBeInTheDocument();
+  });
+
+  it("QA logs a new issue", async () => {
+    const onCreate = vi.fn();
+    render(<IssueSheet issues={[]} can={qa} {...noop} onCreate={onCreate} />);
+    await userEvent.click(screen.getByRole("button", { name: /log issue/i }));
+    await userEvent.type(screen.getByLabelText("Title"), "Logout button missing");
+    await userEvent.click(screen.getByRole("button", { name: "Add issue" }));
+    expect(onCreate).toHaveBeenCalledWith({ title: "Logout button missing", description: "", severity: "medium" });
+  });
+});
