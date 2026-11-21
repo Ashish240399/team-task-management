@@ -1,0 +1,83 @@
+import "server-only";
+import { Types } from "mongoose";
+import { Issue, User } from "./models";
+import { UserError, type CurrentUser } from "./auth";
+import { activity, audit, notify } from "./audit";
+import { assertCanView, loadItem, setItemStatus } from "./work";
+import { canQaItem } from "@/lib/domain/permissions";
+import { issueTransition, ISSUE_LABEL, type IssueAction, type IssueStatus, type Severity } from "@/lib/domain/issues";
+import { transition, type Status } from "@/lib/domain/workflow";
+
+const href = (item: { projectId: unknown; _id: unknown }) => `/projects/${item.projectId}?item=${item._id}`;
+
+async function loadIssue(id: string) {
+  if (!Types.ObjectId.isValid(id)) throw new UserError("Issue not found.");
+  const issue = await Issue.findById(id);
+  if (!issue) throw new UserError("That issue no longer exists.");
+  const item = await loadItem(issue.workItemId.toString());
+  return { issue, item };
+}
+
+/** QA (not on their own work) or the admin logs an issue while testing, or on a Ready-for-prod task (regression). */
+export async function createIssue(user: CurrentUser, itemId: string, input: { title: string; description: string; severity: Severity }) {
+  const item = await loadItem(itemId);
+  await assertCanView(user, item.projectId);
+  if (!canQaItem(user, { assigneeId: item.assigneeId?.toString() })) {
+    throw new UserError(user.isQa ? "You can't log issues on work you developed." : "Only QA can log issues.");
+  }
+  const status = item.status as Status;
+  if (status !== "in_qa" && status !== "ready_for_prod") throw new UserError("Log issues while testing (Start QA first), or on a Ready-for-prod task.");
+  if (status === "in_qa" && !user.isAdmin && !item.qaUserId?.equals(user.id)) throw new UserError("Someone else is testing this task.");
+
+  const last = await Issue.findOne({ workItemId: item._id }, { number: 1 }).sort({ number: -1 }).lean();
+  const number = (last?.number ?? 0) + 1;
+  const now = new Date();
+  await Issue.create({ workItemId: item._id, projectId: item.projectId, number, ...input, createdBy: user.id, events: [{ kind: "status", status: "open", by: user.id, at: now }] });
+  await activity(item.id, user.id, `logged issue #${number}: “${input.title}”`);
+
+  if (status === "ready_for_prod") {
+    const r = transition(status, { type: "regression" });
+    if (r.ok) await setItemStatus(item, r.status);
+    await activity(item.id, user.id, "reopened the task — regression found after Ready for prod");
+    await notify([item.assigneeId?.toString()], { type: "qa_failed", text: `Regression on “${item.title}”: #${number} ${input.title}`, href: href(item) }, user.id);
+  } else {
+    await notify([item.assigneeId?.toString()], { type: "issue", text: `New ${input.severity} issue on “${item.title}”: #${number} ${input.title}`, href: href(item) }, user.id);
+  }
+  return number;
+}
+
+export async function actOnIssue(user: CurrentUser, issueId: string, action: IssueAction, comment?: string) {
+  const { issue, item } = await loadIssue(issueId);
+  await assertCanView(user, item.projectId);
+  const isDev = user.isAdmin || item.assigneeId?.equals(user.id) === true;
+  const isQa = canQaItem(user, { assigneeId: item.assigneeId?.toString() });
+  const r = issueTransition(issue.status as IssueStatus, action, { isDev, isQa }, comment);
+  if (!r.ok) throw new UserError(r.error);
+  const before = issue.status;
+  issue.status = r.status;
+  issue.events.push({ kind: "status", status: r.status, by: new Types.ObjectId(user.id), at: new Date(), comment: comment?.trim() || undefined });
+  await issue.save();
+  await activity(item.id, user.id, `issue #${issue.number} → ${ISSUE_LABEL[r.status]}${comment?.trim() ? `: “${comment.trim()}”` : ""}`);
+  if (action === "fix") await notify([issue.createdBy.toString()], { type: "issue_fixed", text: `#${issue.number} “${issue.title}” on “${item.title}” is fixed — please retest.`, href: href(item) }, user.id);
+  if (action === "reopen") await notify([item.assigneeId?.toString()], { type: "issue_reopened", text: `#${issue.number} “${issue.title}” was reopened: ${comment?.trim()}`, href: href(item) }, user.id);
+  if (action === "notABug") await audit(user.id, "issue", issue.id, "not_a_bug", { status: before }, { comment });
+}
+
+export async function commentOnIssue(user: CurrentUser, issueId: string, comment: string) {
+  const { issue, item } = await loadIssue(issueId);
+  await assertCanView(user, item.projectId);
+  issue.events.push({ kind: "comment", by: new Types.ObjectId(user.id), at: new Date(), comment: comment.trim() });
+  await issue.save();
+  const others = [issue.createdBy.toString(), item.assigneeId?.toString()];
+  await notify(others, { type: "issue_comment", text: `${user.name} on #${issue.number} “${issue.title}”: ${comment.trim().slice(0, 80)}`, href: href(item) }, user.id);
+}
+
+export async function issuesFor(workItemIds: Types.ObjectId[]) {
+  return Issue.find({ workItemId: { $in: workItemIds } }).sort({ number: 1 }).lean();
+}
+
+export async function userNames(ids: (Types.ObjectId | string)[]) {
+  const us = await User.find({ _id: { $in: ids } }, { name: 1 }).lean();
+  return new Map(us.map((u) => [u._id.toString(), u.name]));
+}
+

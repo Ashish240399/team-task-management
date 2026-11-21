@@ -7,7 +7,7 @@ import { UserError, type CurrentUser } from "./auth";
 import { serialize } from "./serialize";
 import { calendars, getProjection } from "./planning";
 import { getSettings, assertCanView } from "./work";
-import { itemMinutes, adminName } from "./queries";
+import { itemMinutes, adminName, issueViews } from "./queries";
 import { lateSummary, originFor } from "@/lib/domain/origin";
 import { computeMetrics, type MetricItem, type Metrics } from "@/lib/domain/metrics";
 import { buildTimesheet } from "@/lib/domain/timesheet";
@@ -202,7 +202,8 @@ export async function projectReport(user: CurrentUser, projectId: string) {
     qaReason: s.qa?.reason ?? null,
     qaBy: name(s.qa?.userId),
   }));
-  return { project: { id: p._id.toString(), name: p.name, code: p.code }, rows, loop, late };
+  const issues = await issueViews({ projectId: p._id });
+  return { project: { id: p._id.toString(), name: p.name, code: p.code }, rows, loop, late, issues };
 }
 
 // ── approvals (screen 17) ──────────────────────────────

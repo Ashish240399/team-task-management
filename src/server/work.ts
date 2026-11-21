@@ -1,6 +1,6 @@
 import "server-only";
 import { Types } from "mongoose";
-import { Dependency, Project, Settings, Submission, TimeLog, User, WorkItem, type WorkItemDoc } from "./models";
+import { Dependency, Issue, Project, Settings, Submission, TimeLog, User, WorkItem, type WorkItemDoc } from "./models";
 import { UserError, type CurrentUser } from "./auth";
 import { activity, audit, notify } from "./audit";
 import { transition, deriveParentStatus, isFinished, STATUS_LABEL, type Action, type Status } from "@/lib/domain/workflow";
@@ -8,6 +8,7 @@ import { canQaItem, canViewProject, canWorkOnItem } from "@/lib/domain/permissio
 import { closeSegment } from "@/lib/domain/timer";
 import { workDateOf } from "@/lib/domain/time";
 import { crossedThresholds } from "@/lib/domain/workload";
+import { failSummary, finishTestingGate, resubmitGate, type IssueStatus } from "@/lib/domain/issues";
 import { validateSubmission, type CommitInput } from "@/lib/domain/submission";
 import { dependencyTransition, type DepAction } from "@/lib/domain/dependencies";
 import { shortSha } from "@/lib/domain/commits";
@@ -61,6 +62,10 @@ export async function recomputeParent(parentId: Types.ObjectId | null | undefine
   if (!kids.length) return;
   const status = deriveParentStatus(kids.map((k) => k.status as Status));
   await WorkItem.updateOne({ _id: parentId }, { status, completedAt: isFinished(status) ? new Date() : null });
+}
+
+export async function setItemStatus(item: InstanceType<typeof WorkItem>, status: Status) {
+  return setStatus(item, status);
 }
 
 async function setStatus(item: InstanceType<typeof WorkItem>, status: Status) {
@@ -187,6 +192,8 @@ export async function completeWork(
 ) {
   const item = await loadItem(itemId);
   if (!canWorkOnItem(user, { assigneeId: item.assigneeId?.toString() })) throw new UserError("Only the assignee can mark this complete.");
+  const gate = resubmitGate((await Issue.find({ workItemId: item._id }, { status: 1 }).lean()).map((i) => i.status as IssueStatus));
+  if (!gate.ok) throw new UserError(gate.error);
   const next = apply(item, { type: "complete", qaReady: input.qaReady });
   const prev = await Submission.find({ workItemId: item._id }, { commits: 1 }).lean();
   const number = item.submissionCount + 1;
@@ -238,11 +245,16 @@ export async function startQa(user: CurrentUser, itemId: string, confirmSwitch =
   return { needsConfirm: false as const };
 }
 
-export async function recordQaResult(user: CurrentUser, itemId: string, result: "pass" | "fail", reason?: string) {
+/** QA finishes a test round: Ready for prod when nothing is left to fix, otherwise back to the developer. */
+export async function finishTesting(user: CurrentUser, itemId: string) {
   const item = await loadItem(itemId);
-  if (!user.isAdmin && !item.qaUserId?.equals(user.id)) throw new UserError("Only the person testing this item can record the result.");
-  if (result === "fail" && !reason?.trim()) throw new UserError("Tell the developer why it failed.");
-  const next = apply(item, { type: result === "pass" ? "qaPass" : "qaFail" });
+  if (!user.isAdmin && !item.qaUserId?.equals(user.id)) throw new UserError("Only the person testing this task can finish testing.");
+  const issues = await Issue.find({ workItemId: item._id }, { number: 1, title: 1, status: 1 }).sort({ number: 1 }).lean();
+  const gate = finishTestingGate(issues.map((i) => i.status as IssueStatus));
+  if (!gate.ok) throw new UserError(gate.error);
+  const result = gate.clean ? "pass" : "fail";
+  const reason = gate.clean ? null : failSummary(issues.map((i) => ({ number: i.number, title: i.title, status: i.status as IssueStatus })));
+  const next = apply(item, { type: gate.clean ? "qaPass" : "qaFail" });
 
   const running = await getRunningLog(user.id);
   if (running?.workItemId.equals(item._id) && running.kind === "qa") await closeLog(running);
@@ -251,15 +263,17 @@ export async function recordQaResult(user: CurrentUser, itemId: string, result: 
 
   await Submission.updateOne(
     { workItemId: item._id, number: item.submissionCount },
-    { qa: { userId: user.id, result, reason: result === "fail" ? reason!.trim() : null, qaHours: Math.round(qaHours * 100) / 100, at: new Date() } },
+    { qa: { userId: user.id, result, reason, qaHours: Math.round(qaHours * 100) / 100, at: new Date() } },
   );
   await setStatus(item, next);
-  await activity(item.id, user.id, result === "pass" ? `passed QA on #${item.submissionCount}` : `failed QA on #${item.submissionCount}: "${reason!.trim()}"`);
-  await notify([item.assigneeId?.toString()], {
-    type: result === "pass" ? "qa_passed" : "qa_failed",
-    text: result === "pass" ? `"${item.title}" passed QA 🎉` : `"${item.title}" failed QA: ${reason!.trim()}`,
-    href: itemHref(item),
-  }, user.id);
+  await activity(item.id, user.id, gate.clean ? `finished testing #${item.submissionCount} — Ready for prod` : `finished testing #${item.submissionCount} — ${reason}`);
+  if (gate.clean) {
+    const admins = (await User.find({ roles: "admin", isActive: true }, { _id: 1 }).lean()).map((a) => a._id.toString());
+    await notify([item.assigneeId?.toString(), ...admins], { type: "qa_passed", text: `“${item.title}” is Ready for prod 🎉`, href: itemHref(item) }, user.id);
+  } else {
+    await notify([item.assigneeId?.toString()], { type: "qa_failed", text: `“${item.title}” needs fixes — ${reason}`, href: itemHref(item) }, user.id);
+  }
+  return { clean: gate.clean };
 }
 
 // ── dependencies ───────────────────────────────────────

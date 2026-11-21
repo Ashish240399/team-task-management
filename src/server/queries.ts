@@ -2,7 +2,8 @@ import "server-only";
 import { FINISHED, isFinished } from "@/lib/domain/workflow";
 import { Types } from "mongoose";
 import { connectDb } from "./db";
-import { Activity, ChangeRequest, Comment, Dependency, Notification, Project, Submission, TimeLog, User, WorkItem } from "./models";
+import { Activity, ChangeRequest, Comment, Dependency, Issue, Notification, Project, Submission, TimeLog, User, WorkItem } from "./models";
+import { issueCounts, type IssueStatus } from "@/lib/domain/issues";
 import { UserError, type CurrentUser } from "./auth";
 import { serialize } from "./serialize";
 import { assertCanView, getRunningLog, getSettings } from "./work";
@@ -42,7 +43,41 @@ export type ItemRow = {
   origin: Origin;
   requestedBy: string;
   requestedAt: string;
+  issues: { total: number; unresolved: number; awaitingRetest: number };
 };
+
+export type IssueView = {
+  id: string;
+  number: number;
+  title: string;
+  description: string;
+  severity: "low" | "medium" | "high" | "critical";
+  status: IssueStatus;
+  createdBy: string;
+  createdByName: string;
+  createdAt: string;
+  workItemId: string;
+  itemTitle?: string;
+  events: { kind: "status" | "comment"; status?: IssueStatus; by: string; byName: string; at: string; comment?: string | null }[];
+};
+
+/** Issues with names resolved, oldest first. */
+export async function issueViews(filter: Record<string, unknown>): Promise<IssueView[]> {
+  const issues = await Issue.find(filter).sort({ workItemId: 1, number: 1 }).lean();
+  type Ev = { kind?: string | null; status?: string | null; by?: Types.ObjectId | null; at?: Date | null; comment?: string | null };
+  const ids = issues.flatMap((i) => [i.createdBy, ...(i.events as Ev[]).map((e) => e.by)]).filter(Boolean);
+  const [users, items] = await Promise.all([
+    User.find({ _id: { $in: ids } }, { name: 1 }).lean(),
+    WorkItem.find({ _id: { $in: issues.map((i) => i.workItemId) } }, { title: 1 }).lean(),
+  ]);
+  const name = (id: unknown) => users.find((u) => u._id.equals(id as Types.ObjectId))?.name ?? "";
+  return issues.map((i) => ({
+    ...serialize<IssueView>({ ...i, events: undefined }),
+    createdByName: name(i.createdBy),
+    itemTitle: items.find((x) => x._id.equals(i.workItemId))?.title ?? "",
+    events: (i.events as Ev[]).map((e) => ({ kind: e.kind as "status" | "comment", status: (e.status ?? undefined) as IssueStatus | undefined, by: String(e.by), byName: name(e.by), at: (e.at as Date).toISOString(), comment: e.comment ?? null })),
+  }));
+}
 
 /** The admin's name — the default requester for anything without one. */
 export const adminName = cache(async () => (await User.findOne({ roles: "admin" }, { name: 1 }).sort({ createdAt: 1 }).lean())?.name ?? "Team lead");
@@ -77,13 +112,18 @@ async function toRows(items: Record<string, unknown>[]): Promise<ItemRow[]> {
   const mins = await itemMinutes(ids);
   const parents = await WorkItem.find({ parentId: { $in: ids }, isProposed: false }, { parentId: 1 }).lean();
   const parentSet = new Set(parents.map((p) => p.parentId!.toString()));
+  const issueRows = ids.length ? await Issue.find({ workItemId: { $in: ids } }, { workItemId: 1, status: 1 }).lean() : [];
+  const issuesOf = (id: string) => {
+    const c = issueCounts(issueRows.filter((r) => r.workItemId.toString() === id).map((r) => r.status as IssueStatus));
+    return { total: c.total, unresolved: c.unresolved, awaitingRetest: c.awaitingRetest };
+  };
   const admin = await adminName();
   const parentDocs = await WorkItem.find({ _id: { $in: items.map((i) => i.parentId).filter(Boolean) } }, { origin: 1, requestedBy: 1, requestedAt: 1, addedViaCrId: 1, createdAt: 1 }).lean();
   const parentOf = new Map(parentDocs.map((p) => [p._id.toString(), p]));
   return items.map((i) => {
     const m = mins.get(String(i._id));
     const req = originFor(i as Parameters<typeof originFor>[0], i.parentId ? (parentOf.get(String(i.parentId)) as Parameters<typeof originFor>[1]) : null, admin);
-    return { ...serialize<ItemRow>(i), ...req, loggedMin: m ? m.dev + m.rework : 0, hasSubtasks: parentSet.has(String(i._id)) };
+    return { ...serialize<ItemRow>(i), ...req, issues: issuesOf(String(i._id)), loggedMin: m ? m.dev + m.rework : 0, hasSubtasks: parentSet.has(String(i._id)) };
   });
 }
 
@@ -336,7 +376,11 @@ export async function itemDetail(user: CurrentUser, id: string) {
     adminName: await adminName(),
     blockedBy: blockers.map((b) => ({ id: b._id.toString(), title: b.title, status: b.status as Status })),
     projectItems: siblings.map((x) => ({ id: x._id.toString(), title: x.title, isSubtask: !!x.parentId })),
+    issues: await issueViews({ workItemId: item._id }),
     can: {
+      fixIssues: canWorkOnItem(user, { assigneeId }),
+      qaIssues: canQaItem(user, { assigneeId }),
+      logIssue: canQaItem(user, { assigneeId }) && ((item.status === "in_qa" && (user.isAdmin || item.qaUserId?.toString() === user.id)) || item.status === "ready_for_prod"),
       work: canWorkOnItem(user, { assigneeId }),
       qa: canQaItem(user, { assigneeId }) && item.status === "ready_for_qa",
       recordQa: item.status === "in_qa" && (user.isAdmin || item.qaUserId?.toString() === user.id),

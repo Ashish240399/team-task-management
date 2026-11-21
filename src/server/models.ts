@@ -326,3 +326,21 @@ const pushSubscriptionSchema = new Schema(
   { timestamps: true },
 );
 export const PushSubscription = model("PushSubscription", pushSubscriptionSchema);
+
+// ── QA issues (per task, append-only history) ──────────
+const issueSchema = new Schema(
+  {
+    workItemId: { type: ObjectId, ref: "WorkItem", required: true, index: true },
+    projectId: { type: ObjectId, ref: "Project", required: true, index: true },
+    number: { type: Number, required: true },
+    title: { type: String, required: true },
+    description: { type: String, default: "" },
+    severity: { type: String, enum: ["low", "medium", "high", "critical"], default: "medium" },
+    status: { type: String, enum: ["open", "fixed", "verified", "reopened", "not_a_bug"], default: "open", index: true },
+    createdBy: { type: ObjectId, ref: "User", required: true },
+    events: [{ kind: { type: String, enum: ["status", "comment"] }, status: String, by: { type: ObjectId, ref: "User" }, at: Date, comment: String }],
+  },
+  { timestamps: true },
+);
+issueSchema.index({ workItemId: 1, number: 1 }, { unique: true });
+export const Issue = model("Issue", issueSchema);

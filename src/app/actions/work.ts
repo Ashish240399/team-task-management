@@ -35,8 +35,8 @@ export async function startQaAction(itemId: string, confirmSwitch = false) {
   return run(async () => done(await work.startQa(await ctx(), itemId, confirmSwitch)));
 }
 
-export async function qaResultAction(itemId: string, result: "pass" | "fail", reason?: string) {
-  return run(async () => done(await work.recordQaResult(await ctx(), itemId, result, reason)));
+export async function finishTestingAction(itemId: string) {
+  return run(async () => done(await work.finishTesting(await ctx(), itemId)));
 }
 
 export async function raiseDependencyAction(itemId: string, input: { providerId: string; description: string; neededBy?: string; keepWorking: boolean }) {

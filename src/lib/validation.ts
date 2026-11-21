@@ -143,3 +143,11 @@ export const changeRequestSchema = z
     changes: z.array(change).min(1, "Add at least one change"),
   })
   .merge(requestFields);
+
+export const issueSchema = z.object({
+  title: z.string().trim().min(1, "Give the issue a short title").max(140),
+  description: z.string().trim().max(5000).default(""),
+  severity: z.enum(["low", "medium", "high", "critical"]).default("medium"),
+});
+
+export const issueCommentSchema = z.object({ comment: z.string().trim().min(1, "Write a comment").max(5000) });
