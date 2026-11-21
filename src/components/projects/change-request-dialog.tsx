@@ -3,7 +3,9 @@ import { useMemo, useState } from "react";
 import { useBusy } from "@/hooks/use-busy";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { ArrowRight, Eye, Plus, Trash2, Undo2 } from "lucide-react";
+import { ArrowRight, CalendarClock, Eye, Plus, Trash2, Undo2 } from "lucide-react";
+import { RequestFields, type RequestValue } from "./request-fields";
+import { DateChangeDialog } from "./project-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -21,7 +23,7 @@ type Preview = Extract<Awaited<ReturnType<typeof previewChangeRequestAction>>, {
 type NewRow = { tempId: string; title: string; assigneeId: string; estimateHours: string; priority: (typeof PRIORITIES)[number]; parentId: string };
 
 /** Screen 11: Change Request editor + preview (CHG-1, CHG-2). */
-export function ChangeRequestDialog({ open, onOpenChange, projectId, items, members }: { open: boolean; onOpenChange: (o: boolean) => void; projectId: string; items: ItemRow[]; members: UserLite[] }) {
+export function ChangeRequestDialog({ open, onOpenChange, projectId, items, members, deadline, requesters, adminName }: { open: boolean; onOpenChange: (o: boolean) => void; projectId: string; items: ItemRow[]; members: UserLite[]; deadline: string; requesters: string[]; adminName: string }) {
   const router = useRouter();
   const { run, isBusy, busy } = useBusy();
   const [title, setTitle] = useState("");
@@ -30,6 +32,12 @@ export function ChangeRequestDialog({ open, onOpenChange, projectId, items, memb
   const [removed, setRemoved] = useState<Set<string>>(new Set());
   const [adds, setAdds] = useState<NewRow[]>([]);
   const [preview, setPreview] = useState<Preview | null>(null);
+  const [req, setReq] = useState<RequestValue>({ origin: "late_stakeholder", requestedBy: "", requestedAt: new Date().toISOString() });
+  const [applied, setApplied] = useState(false);
+  const [extend, setExtend] = useState(false);
+  const due = deadline.slice(0, 10);
+  const slips = !!preview?.after.finish && preview.after.finish > due;
+  const extendReason = `Late requirements: ${title || "change request"} — requested by ${req.requestedBy || "stakeholder"}, ${fmtDate(req.requestedAt, { day: "numeric", month: "short" })}`;
 
   const leaves = items.filter((i) => !i.hasSubtasks && !i.isProposed && i.status !== "done");
   const tasks = items.filter((i) => !i.parentId && !i.isProposed);
@@ -56,11 +64,13 @@ export function ChangeRequestDialog({ open, onOpenChange, projectId, items, memb
     });
   const apply = () =>
     run("apply", async () => {
-      const r = await applyChangeRequestAction(projectId, { title, reason, changes });
+      const r = await applyChangeRequestAction(projectId, { title, reason, changes, ...req });
       if (!r.ok) return void toast.error(r.error);
       toast.success(`Change request applied — baseline v${r.data.baseline}`);
-      onOpenChange(false);
       router.refresh();
+      // If the late work pushes past the deadline, keep the dialog open to offer extending it.
+      if (slips) setApplied(true);
+      else onOpenChange(false);
     });
 
   return (
@@ -75,6 +85,8 @@ export function ChangeRequestDialog({ open, onOpenChange, projectId, items, memb
           <div className="space-y-2"><Label htmlFor="cr-title">Title</Label><Input id="cr-title" className="h-10" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Add payments module" /></div>
           <div className="space-y-2"><Label htmlFor="cr-reason">Reason</Label><Input id="cr-reason" className="h-10" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Client request, 24 Nov call" /></div>
         </div>
+
+        <RequestFields value={req} onChange={(v) => { setReq(v); }} suggestions={requesters} adminName={adminName} />
 
         <section className="space-y-2">
           <h3 className="text-sm font-semibold">Re-estimate or remove existing items</h3>
@@ -136,6 +148,13 @@ export function ChangeRequestDialog({ open, onOpenChange, projectId, items, memb
               <Side label="Before" s={preview.before} />
               <Side label="After" s={preview.after} highlight />
             </div>
+            {slips && (
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">
+                <CalendarClock className="size-4 text-destructive" />
+                <span className="flex-1">This finishes after the deadline ({fmtDate(due, { day: "numeric", month: "short" })}).{applied ? " Applied — extend the deadline now?" : " You can extend the deadline after applying."}</span>
+                {applied && <Button size="sm" onClick={() => setExtend(true)}>Extend deadline</Button>}
+              </div>
+            )}
             {preview.workload.length > 0 && (
               <div className="space-y-1 text-sm">
                 <p className="font-medium">Whose queue changes</p>
@@ -149,9 +168,16 @@ export function ChangeRequestDialog({ open, onOpenChange, projectId, items, memb
 
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <Button variant="outline" className="h-10" disabled={!changes.length || busy} loading={isBusy("preview")} onClick={doPreview}><Eye />Preview impact</Button>
-          <Button className="h-10" disabled={!preview || !title.trim() || !reason.trim() || busy} loading={isBusy("apply")} onClick={apply}>Apply change request</Button>
+          {applied ? (
+            <Button className="h-10" variant="outline" onClick={() => onOpenChange(false)}>Done</Button>
+          ) : (
+            <Button className="h-10" disabled={!preview || !title.trim() || !reason.trim() || !req.requestedBy.trim() || busy} loading={isBusy("apply")} onClick={apply}>Apply change request</Button>
+          )}
         </div>
         {!preview && changes.length > 0 && <p className="text-right text-xs text-muted-foreground">Preview the impact before applying.</p>}
+        {extend && preview?.after.finish && (
+          <DateChangeDialog open onOpenChange={(o) => { if (!o) { setExtend(false); onOpenChange(false); } }} projectId={projectId} field="deadline" current={deadline} initialTo={preview.after.finish} initialReason={extendReason} />
+        )}
       </DialogContent>
     </Dialog>
   );

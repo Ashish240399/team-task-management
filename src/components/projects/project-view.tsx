@@ -9,6 +9,7 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { StatusBadge, ProjectStatusBadge, PriorityBadge } from "@/components/badges";
 import { HealthBadge } from "@/components/health-badge";
+import { OriginTag } from "@/components/origin-tag";
 import { useWork } from "@/components/work/work-provider";
 import { ItemActions } from "@/components/work/item-actions";
 import { Empty } from "@/components/pages/section";
@@ -56,6 +57,7 @@ export function ProjectView({ d, plan, report, users, me }: { d: D; plan: Plan; 
             <p className="text-xs font-semibold text-muted-foreground">{p.code}</p>
             <h1 className="text-2xl font-semibold tracking-tight">{p.name}</h1>
             {p.description && <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{p.description}</p>}
+            <p className="mt-1 text-xs text-muted-foreground">Requested by {p.requestedBy} · {fmtDate(p.requestedAt, { day: "numeric", month: "short", year: "numeric" })}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <ProjectStatusBadge status={p.status} />
@@ -83,6 +85,7 @@ export function ProjectView({ d, plan, report, users, me }: { d: D; plan: Plan; 
             <p className="text-xs text-muted-foreground">Hours</p>
             <p className="text-sm"><b>{hoursLabel(stats?.estimateHours ?? 0)}</b> planned</p>
             <p className="text-sm"><b>{formatDuration(stats?.loggedMin ?? 0)}</b> logged · <b>{hoursLabel(Object.values(plan.items).reduce((s, x) => s + x.remainingHours, 0))}</b> left</p>
+            {report.late.latePct > 0 && <p className="text-xs font-medium text-orange-700 dark:text-orange-300">{report.late.latePct}% of scope came late</p>}
           </Card>
         </div>
 
@@ -132,8 +135,8 @@ export function ProjectView({ d, plan, report, users, me }: { d: D; plan: Plan; 
         <TabsContent value="report" className="pt-4"><ProjectReport r={report} health={plan.health} finish={plan.finish} deadline={deadline} /></TabsContent>
       </Tabs>
 
-      {addTask && <ItemFormDialog open onOpenChange={setAddTask} projectId={p.id} members={d.members} />}
-      {cr && <ChangeRequestDialog open onOpenChange={setCr} projectId={p.id} items={d.items} members={d.members} />}
+      {addTask && <ItemFormDialog open onOpenChange={setAddTask} projectId={p.id} members={d.members} requesters={d.requesters} adminName={d.adminName} projectStatus={p.status} />}
+      {cr && <ChangeRequestDialog open onOpenChange={setCr} projectId={p.id} items={d.items} members={d.members} deadline={p.deadline} requesters={d.requesters} adminName={d.adminName} />}
       {edit && <ProjectFormDialog open onOpenChange={setEdit} users={users} initial={{ id: p.id, name: p.name, description: p.description, priority: p.priority, status: p.status, memberIds: p.memberIds }} />}
       {dateField && <DateChangeDialog open onOpenChange={(o) => !o && setDateField(null)} projectId={p.id} field={dateField} current={p[dateField]} />}
     </>
@@ -184,7 +187,6 @@ function ItemLine({ i, me, memberName, est, logged, finish, over: overFlag, inde
         <span className="block truncate text-sm font-medium">
           {i.title}
           {i.isProposed && <span className="ml-2 text-xs font-normal text-warning-foreground dark:text-warning">proposed</span>}
-          {(i as ItemRow & { tags?: string[] }).tags?.includes("Added mid-project") && <span className="ml-2 text-xs font-normal text-primary">added mid-project</span>}
         </span>
         <span className="block text-xs text-muted-foreground">
           {memberName(i.assigneeId)} · <span className={cn(over && "text-destructive")}>{formatDuration(logged)} / {hoursLabel(est)}</span>
@@ -192,6 +194,7 @@ function ItemLine({ i, me, memberName, est, logged, finish, over: overFlag, inde
           {i.qaCycles > 0 && ` · ${i.qaCycles} QA fail${i.qaCycles > 1 ? "s" : ""}`}
         </span>
       </button>
+      <OriginTag origin={i.origin} requestedBy={i.requestedBy} />
       <StatusBadge status={i.status} />
       <ItemActions item={i} can={{ work: i.assigneeId === me.id, qa: false, recordQa: false }} className="w-full justify-end sm:w-auto" />
     </div>

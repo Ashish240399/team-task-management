@@ -10,10 +10,13 @@ import { useWork } from "@/components/work/work-provider";
 import { formatDuration } from "@/lib/domain/time";
 import { shortSha } from "@/lib/domain/commits";
 import { STATUS_LABEL, type Status } from "@/lib/domain/workflow";
+import { ORIGIN_LABEL } from "@/lib/domain/origin";
+import { OriginTag } from "@/components/origin-tag";
 import { fmtDate, fmtDateTime } from "@/lib/format";
 import type { projectReport } from "@/server/insights";
 import type { Health } from "@/lib/domain/projection";
 import { cn } from "@/lib/utils";
+import { LateWorkSummary } from "./late-work-summary";
 
 type R = Awaited<ReturnType<typeof projectReport>>;
 
@@ -23,7 +26,7 @@ export function ProjectReport({ r, health, finish, deadline }: { r: R; health: H
   const est = r.rows.reduce((s, x) => s + x.estimateMin, 0);
   const act = r.rows.reduce((s, x) => s + x.actualMin, 0);
   const fails = r.loop.filter((l) => l.qaResult === "fail").length;
-  const csvItems = [["Item", "Assignee", "Status", "Estimate (h)", "Dev (h)", "Rework (h)", "QA (h)", "Actual (h)", "Variance %", "QA fails", "Added mid-project"], ...r.rows.map((x) => [x.title, x.assignee, STATUS_LABEL[x.status as Status], x.estimateMin / 60, +(x.devMin / 60).toFixed(2), +(x.reworkMin / 60).toFixed(2), +(x.qaMin / 60).toFixed(2), +(x.actualMin / 60).toFixed(2), x.variancePct, x.qaFails, x.addedMidProject ? "yes" : ""])];
+  const csvItems = [["Item", "Assignee", "Status", "Type", "Requested by", "Requested on", "Estimate (h)", "Dev (h)", "Rework (h)", "QA (h)", "Actual (h)", "Variance %", "QA fails"], ...r.rows.map((x) => [x.title, x.assignee, STATUS_LABEL[x.status as Status], ORIGIN_LABEL[x.origin], x.requestedBy, x.requestedAt, x.estimateMin / 60, +(x.devMin / 60).toFixed(2), +(x.reworkMin / 60).toFixed(2), +(x.qaMin / 60).toFixed(2), +(x.actualMin / 60).toFixed(2), x.variancePct, x.qaFails])];
   const csvLoop = [["Item", "Submission", "Developer", "Submitted", "Commits", "Fix description", "QA result", "QA reason", "QA by"], ...r.loop.map((l) => [l.itemTitle, l.number, l.developer, l.submittedAt, l.commits.map((c) => `${c.url} (${c.description})`).join(" | "), l.fixDescription, l.qaResult, l.qaReason, l.qaBy])];
 
   return (
@@ -32,8 +35,10 @@ export function ProjectReport({ r, health, finish, deadline }: { r: R; health: H
         <Card className="gap-1 p-4"><p className="text-xs text-muted-foreground">Deadline status</p><HealthBadge health={health} className="w-fit" /><p className="text-xs text-muted-foreground">Projected {finish ? fmtDate(finish, { day: "numeric", month: "short" }) : "—"} · due {fmtDate(deadline, { day: "numeric", month: "short" })}</p></Card>
         <Card className="gap-1 p-4"><p className="text-xs text-muted-foreground">Estimate vs actual</p><p className="text-lg font-semibold">{formatDuration(act)} / {formatDuration(est)}</p><p className={cn("text-xs", act > est ? "text-destructive" : "text-muted-foreground")}>{est ? `${act > est ? "+" : ""}${Math.round(((act - est) / est) * 100)}%` : ""}</p></Card>
         <Card className="gap-1 p-4"><p className="text-xs text-muted-foreground">QA failures</p><p className="text-lg font-semibold">{fails}</p><p className="text-xs text-muted-foreground">{r.loop.length} submissions</p></Card>
-        <Card className="gap-1 p-4"><p className="text-xs text-muted-foreground">Added mid-project</p><p className="text-lg font-semibold">{r.rows.filter((x) => x.addedMidProject).length}</p><p className="text-xs text-muted-foreground">of {r.rows.length} items</p></Card>
+        <Card className="gap-1 p-4"><p className="text-xs text-muted-foreground">Came in late</p><p className="text-lg font-semibold">{r.rows.filter((x) => x.origin !== "original").length}</p><p className="text-xs text-muted-foreground">of {r.rows.length} items · {r.late.latePct}% of hours</p></Card>
       </div>
+
+      <LateWorkSummary late={r.late} />
 
       <div className="space-y-2">
         <div className="flex items-center justify-between"><h3 className="text-sm font-semibold">Estimate vs actual per item</h3><CsvButton filename={`${r.project.code}-items.csv`} rows={csvItems} /></div>
@@ -43,7 +48,7 @@ export function ProjectReport({ r, health, finish, deadline }: { r: R; health: H
             <TableBody>
               {r.rows.map((x) => (
                 <TableRow key={x.id} className="cursor-pointer" onClick={() => w.openItem(x.id)}>
-                  <TableCell className="max-w-56"><span className="block truncate font-medium">{x.title}</span><span className="text-xs text-muted-foreground">{x.assignee}{x.addedMidProject && " · added mid-project"}</span></TableCell>
+                  <TableCell className="max-w-56"><span className="block truncate font-medium">{x.title}</span><span className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">{x.assignee}<OriginTag origin={x.origin} requestedBy={x.requestedBy} /></span></TableCell>
                   <TableCell className="hidden sm:table-cell"><StatusBadge status={x.status as Status} /></TableCell>
                   <TableCell className="text-right tabular-nums">{formatDuration(x.estimateMin)}</TableCell>
                   <TableCell className="text-right tabular-nums">{formatDuration(x.actualMin)}{x.reworkMin > 0 && <span className="block text-[11px] text-muted-foreground">rework {formatDuration(x.reworkMin)}</span>}</TableCell>

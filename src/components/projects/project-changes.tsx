@@ -25,6 +25,12 @@ export function ProjectChanges({ plan, dateHistory, itemTitle }: { plan: Plan; d
             <Badge variant="outline">Baseline v{cr.baselineFrom} → v{cr.baselineTo}</Badge>
           </div>
           <p className="text-sm text-muted-foreground">{cr.reason}</p>
+          {cr.requestedBy && (
+            <p className="text-xs">
+              Requested by <b>{cr.requestedBy}</b>{cr.requestedAt && ` · ${fmtDate(cr.requestedAt, { day: "numeric", month: "short", year: "numeric" })}`}
+              {cr.origin === "late_missed" ? " · missed in the PRD" : cr.origin === "late_stakeholder" ? " · late requirement" : ""}
+            </p>
+          )}
           <p className="text-sm">
             Hours {hoursLabel(cr.hoursBefore)} → <b>{hoursLabel(cr.hoursAfter)}</b> ({cr.hoursAfter - cr.hoursBefore >= 0 ? "+" : ""}{hoursLabel(cr.hoursAfter - cr.hoursBefore)}) · Finish {cr.finishBefore ? fmtDate(cr.finishBefore, { day: "numeric", month: "short" }) : "—"} → <b>{cr.finishAfter ? fmtDate(cr.finishAfter, { day: "numeric", month: "short" }) : "—"}</b>
           </p>

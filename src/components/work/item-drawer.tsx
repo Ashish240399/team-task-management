@@ -1,6 +1,8 @@
 "use client";
 import { useCallback, useEffect, useState, useTransition } from "react";
 import { useBusy } from "@/hooks/use-busy";
+import { ORIGIN_LABEL } from "@/lib/domain/origin";
+import { OriginTag } from "@/components/origin-tag";
 import { usePathname, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { CornerDownRight, ExternalLink, GitCommitHorizontal, Pencil, Plus, ShieldAlert, Clock, MessageSquare, CalendarClock, Link2, CheckCheck } from "lucide-react";
@@ -106,10 +108,14 @@ function DrawerBody({ d, me, reload }: { d: Detail; me: string; reload: () => vo
           <PriorityBadge priority={item.priority} />
           {item.isProposed && <Badge variant="outline">Proposed — awaiting approval</Badge>}
           {!item.qaRequired && <Badge variant="outline">No QA</Badge>}
+          <OriginTag origin={item.origin} requestedBy={item.requestedBy} />
           {d.can.admin && (
             <Button variant="ghost" size="sm" className="ml-auto" onClick={() => setEdit(true)}><Pencil />Edit</Button>
           )}
         </div>
+        <p className="text-xs text-muted-foreground">
+          Requested by <b className="font-medium text-foreground">{item.requestedBy}</b> · {fmtDateTime(item.requestedAt)} · {ORIGIN_LABEL[item.origin]}
+        </p>
       </SheetHeader>
 
       <div className="space-y-5 p-5">
@@ -207,8 +213,8 @@ function DrawerBody({ d, me, reload }: { d: Detail; me: string; reload: () => vo
         </details>
       </div>
 
-      {edit && <ItemFormDialog open onOpenChange={(o) => { setEdit(o); if (!o) reload(); }} projectId={item.projectId} members={d.members} initial={item} lockEstimate={d.projectStatus === "active" && !item.isProposed} />}
-      {addSub && <ItemFormDialog open onOpenChange={(o) => { setAddSub(o); if (!o) reload(); }} projectId={item.projectId} parentId={item.id} parentTitle={item.title} members={d.members} initial={{ assigneeId: item.assigneeId, qaRequired: item.qaRequired, priority: item.priority }} />}
+      {edit && <ItemFormDialog open onOpenChange={(o) => { setEdit(o); if (!o) reload(); }} projectId={item.projectId} members={d.members} initial={item} lockEstimate={d.projectStatus === "active" && !item.isProposed} requesters={d.requesters} adminName={d.adminName} projectStatus={d.projectStatus} />}
+      {addSub && <ItemFormDialog open onOpenChange={(o) => { setAddSub(o); if (!o) reload(); }} projectId={item.projectId} parentId={item.id} parentTitle={item.title} members={d.members} initial={{ assigneeId: item.assigneeId, qaRequired: item.qaRequired, priority: item.priority, origin: item.origin, requestedBy: item.requestedBy, requestedAt: item.requestedAt }} requesters={d.requesters} adminName={d.adminName} projectStatus={d.projectStatus} />}
     </>
   );
 }

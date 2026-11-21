@@ -282,6 +282,8 @@ export async function projectDetail(user: CurrentUser, id: string) {
     stats: card,
     items: rows,
     members: serialize<UserLite[]>(members),
+    requesters: await knownRequesters(),
+    adminName: admin,
   };
 }
 
@@ -327,6 +329,8 @@ export async function itemDetail(user: CurrentUser, id: string) {
     users: await allUsersLite(),
     plan: proj.items[id] ?? null,
     projectStatus: project.status as string,
+    requesters: user.isAdmin ? await knownRequesters() : [],
+    adminName: await adminName(),
     blockedBy: blockers.map((b) => ({ id: b._id.toString(), title: b.title, status: b.status as Status })),
     projectItems: siblings.map((x) => ({ id: x._id.toString(), title: x.title, isSubtask: !!x.parentId })),
     can: {

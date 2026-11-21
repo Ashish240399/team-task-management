@@ -7,6 +7,7 @@ import type { ItemRow } from "@/server/queries";
 import type { TreeNode } from "./tree";
 import { ganttRange, bar } from "./gantt";
 import { cn } from "@/lib/utils";
+import { OriginTag } from "@/components/origin-tag";
 
 type Proj = Record<string, { start: string | null; finish: string | null; overEstimate: boolean }>;
 const DAY = 28; // px per day
@@ -34,7 +35,7 @@ export function ProjectTimeline({ tree, plan, today, startDate, deadline, member
           {rows.map((r) => (
             <button key={r.id} onClick={() => w.openItem(r.id)} className={cn("flex h-11 w-full flex-col justify-center border-b px-3 text-left hover:bg-muted/50", r.depth && "pl-6")}>
               <span className={cn("truncate text-sm", r.depth === 0 && "font-medium")}>{r.title}</span>
-              <span className="truncate text-[11px] text-muted-foreground">{memberName(r.assigneeId)}</span>
+              <span className="flex min-w-0 items-center gap-1 text-[11px] text-muted-foreground"><span className="truncate">{memberName(r.assigneeId)}</span><OriginTag origin={r.origin} requestedBy={r.requestedBy} className="h-4 px-1 text-[10px]" /></span>
             </button>
           ))}
         </div>

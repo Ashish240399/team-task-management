@@ -13,6 +13,7 @@ import { STATUS_LABEL, type Status } from "@/lib/domain/workflow";
 import { hoursLabel } from "@/lib/format";
 import type { ItemRow } from "@/server/queries";
 import { cn } from "@/lib/utils";
+import { OriginTag } from "@/components/origin-tag";
 
 const COLUMNS: { id: string; title: string; statuses: Status[]; target: Status }[] = [
   { id: "todo", title: "To Do", statuses: ["todo"], target: "todo" },
@@ -95,7 +96,10 @@ function BoardCard({ i, memberName, canDrag }: { i: ItemRow; memberName: (id: st
           <span className="truncate">{memberName(i.assigneeId)}</span>
           <span>{formatDuration(i.loggedMin)} / {hoursLabel(i.estimateHours)}</span>
         </div>
-        {i.status !== "todo" && i.status !== "done" && <span className="text-xs text-muted-foreground">{STATUS_LABEL[i.status]}</span>}
+        <div className="flex flex-wrap items-center gap-1">
+          <OriginTag origin={i.origin} requestedBy={i.requestedBy} />
+          {i.status !== "todo" && i.status !== "done" && <span className="text-xs text-muted-foreground">{STATUS_LABEL[i.status]}</span>}
+        </div>
       </button>
       {canDrag && (
         <span {...listeners} {...attributes} aria-label={`Drag ${i.title}`} className="absolute right-1 top-2 cursor-grab touch-none rounded p-1 text-muted-foreground hover:bg-muted active:cursor-grabbing">
