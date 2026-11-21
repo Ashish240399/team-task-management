@@ -1,4 +1,5 @@
 import { project, type PItem, type PPerson, type PProject, type Health } from "./projection";
+import { isFinished } from "./workflow";
 import type { DateRange } from "./capacity";
 
 export type Change =
@@ -41,7 +42,7 @@ export function previewChanges(input: Ctx & { items: PItem[]; projectId: string;
   // Workload = remaining hours per person across all projects.
   const load = (items: PItem[]) => {
     const m = new Map<string, number>();
-    for (const i of items) if (i.assigneeId && i.status !== "done") m.set(i.assigneeId, (m.get(i.assigneeId) ?? 0) + Math.max(i.estimateHours - i.actualHours, 0));
+    for (const i of items) if (i.assigneeId && !isFinished(i.status)) m.set(i.assigneeId, (m.get(i.assigneeId) ?? 0) + Math.max(i.estimateHours - i.actualHours, 0));
     return m;
   };
   const lb = load(input.items);

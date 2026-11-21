@@ -1,4 +1,5 @@
 import type { ItemRow } from "@/server/queries";
+import { isFinished } from "@/lib/domain/workflow";
 
 export type Rollup = { estimateHours: number; loggedMin: number; doneHours: number };
 export type TreeNode = ItemRow & { children: ItemRow[]; rollup: Rollup };
@@ -18,7 +19,7 @@ export function buildTree(items: ItemRow[]): TreeNode[] {
         rollup: {
           estimateHours: sum((x) => x.estimateHours),
           loggedMin: sum((x) => x.loggedMin),
-          doneHours: sum((x) => (x.status === "done" ? x.estimateHours : 0)),
+          doneHours: sum((x) => (isFinished(x.status) ? x.estimateHours : 0)),
         },
       };
     });

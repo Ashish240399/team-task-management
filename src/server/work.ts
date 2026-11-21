@@ -3,7 +3,7 @@ import { Types } from "mongoose";
 import { Dependency, Project, Settings, Submission, TimeLog, User, WorkItem, type WorkItemDoc } from "./models";
 import { UserError, type CurrentUser } from "./auth";
 import { activity, audit, notify } from "./audit";
-import { transition, deriveParentStatus, STATUS_LABEL, type Action, type Status } from "@/lib/domain/workflow";
+import { transition, deriveParentStatus, isFinished, STATUS_LABEL, type Action, type Status } from "@/lib/domain/workflow";
 import { canQaItem, canViewProject, canWorkOnItem } from "@/lib/domain/permissions";
 import { closeSegment } from "@/lib/domain/timer";
 import { workDateOf } from "@/lib/domain/time";
@@ -60,12 +60,12 @@ export async function recomputeParent(parentId: Types.ObjectId | null | undefine
   const kids = await WorkItem.find({ parentId, isProposed: false }, { status: 1 }).lean();
   if (!kids.length) return;
   const status = deriveParentStatus(kids.map((k) => k.status as Status));
-  await WorkItem.updateOne({ _id: parentId }, { status, completedAt: status === "done" ? new Date() : null });
+  await WorkItem.updateOne({ _id: parentId }, { status, completedAt: isFinished(status) ? new Date() : null });
 }
 
 async function setStatus(item: InstanceType<typeof WorkItem>, status: Status) {
   item.status = status;
-  item.completedAt = status === "done" ? new Date() : null;
+  item.completedAt = isFinished(status) ? new Date() : null;
   await item.save();
   await recomputeParent(item.parentId);
 }

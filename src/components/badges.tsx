@@ -11,6 +11,7 @@ const STATUS_STYLE: Record<Status, string> = {
   in_qa: "bg-sky-500/10 text-sky-700 dark:text-sky-300",
   qa_failed: "bg-destructive/10 text-destructive",
   done: "bg-success/15 text-success",
+  ready_for_prod: "bg-emerald-600 text-white",
 };
 
 const DOT: Record<Status, string> = {
@@ -22,6 +23,7 @@ const DOT: Record<Status, string> = {
   in_qa: "bg-sky-500",
   qa_failed: "bg-destructive",
   done: "bg-success",
+  ready_for_prod: "bg-white",
 };
 
 export function StatusBadge({ status, className }: { status: Status; className?: string }) {

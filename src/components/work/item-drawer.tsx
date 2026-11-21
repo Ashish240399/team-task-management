@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState, useTransition } from "react";
+import { isFinished } from "@/lib/domain/workflow";
 import { useBusy } from "@/hooks/use-busy";
 import { ORIGIN_LABEL } from "@/lib/domain/origin";
 import { OriginTag } from "@/components/origin-tag";
@@ -136,7 +137,7 @@ function DrawerBody({ d, me, reload }: { d: Detail; me: string; reload: () => vo
 
         {(d.plan || d.blockedBy.length > 0 || d.can.admin) && (
           <div className="space-y-2 rounded-lg border p-3 text-sm">
-            {d.plan && item.status !== "done" && (
+            {d.plan && !isFinished(item.status) && (
               <p className="flex flex-wrap items-center gap-2">
                 <CalendarClock className="size-4 text-muted-foreground" />
                 <span>Projected <b>{d.plan.start ? fmtDate(d.plan.start, { day: "numeric", month: "short" }) : "—"}</b> → <b>{d.plan.finish ? fmtDate(d.plan.finish, { day: "numeric", month: "short" }) : "—"}</b></span>
@@ -150,7 +151,7 @@ function DrawerBody({ d, me, reload }: { d: Detail; me: string; reload: () => vo
                 <span className="text-muted-foreground">Waits for:</span>
                 {d.blockedBy.map((b) => (
                   <button key={b.id} onClick={() => w.openItem(b.id)} className="rounded-md bg-muted px-2 py-0.5 text-xs hover:underline">
-                    {b.title} {b.status === "done" ? "✓" : ""}
+                    {b.title} {isFinished(b.status) ? "✓" : ""}
                   </button>
                 ))}
                 {!d.blockedBy.length && <span className="text-xs text-muted-foreground">nothing</span>}

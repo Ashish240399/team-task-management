@@ -1,4 +1,5 @@
 import "server-only";
+import { FINISHED, isFinished } from "@/lib/domain/workflow";
 import { Types } from "mongoose";
 import { connectDb } from "./db";
 import { AuditLog, Baseline, ChangeRequest, Dependency, Leave, Project, Settings, Submission, TimeCorrection, TimeLog, User, WorkItem } from "./models";
@@ -53,7 +54,7 @@ export async function workloadNext2Weeks() {
     days: 14,
     holidays: input.holidays,
     people,
-    remaining: input.items.filter((i) => i.assigneeId && i.status !== "done").map((i) => ({ assigneeId: i.assigneeId!, hours: proj.items[i.id]?.remainingHours ?? 0 })),
+    remaining: input.items.filter((i) => i.assigneeId && !isFinished(i.status)).map((i) => ({ assigneeId: i.assigneeId!, hours: proj.items[i.id]?.remainingHours ?? 0 })),
   });
 }
 
@@ -69,7 +70,7 @@ export async function personQueues() {
       id: p.id,
       name: p.name,
       items: input.items
-        .filter((i) => i.assigneeId === p.id && i.status !== "done")
+        .filter((i) => i.assigneeId === p.id && !isFinished(i.status))
         .map((i) => ({ id: i.id, projectId: i.projectId, projectCode: codes.get(i.projectId) ?? "", ...titles.get(i.id)!, queueOrder: i.queueOrder, estimateHours: i.estimateHours, ...proj.items[i.id] }))
         .sort((a, b) => (a.start ?? "9").localeCompare(b.start ?? "9") || (a.finish ?? "9").localeCompare(b.finish ?? "9")),
     }));
@@ -82,7 +83,7 @@ async function metricsForUsers(userIds: string[], from: string, to: string) {
   const end = startOfWorkDate(addDays(to, 1), timezone);
   const ids = userIds.map((u) => new Types.ObjectId(u));
   const [done, logs, deps, cal] = await Promise.all([
-    WorkItem.find({ assigneeId: { $in: ids }, status: "done", completedAt: { $gte: start, $lt: end } }).lean(),
+    WorkItem.find({ assigneeId: { $in: ids }, status: { $in: FINISHED }, completedAt: { $gte: start, $lt: end } }).lean(),
     TimeLog.find({ userId: { $in: ids }, workDate: { $gte: from, $lte: to }, approvalStatus: "approved", endedAt: { $ne: null } }, { userId: 1, kind: 1, durationMin: 1 }).lean(),
     Dependency.find({ $or: [{ requesterId: { $in: ids } }, { providerId: { $in: ids } }], createdAt: { $gte: start, $lt: end } }).lean(),
     calendars(),
@@ -98,7 +99,7 @@ async function metricsForUsers(userIds: string[], from: string, to: string) {
         estimateHours: d.estimateHours ?? 0,
         devMin: mins.get(d._id.toString())?.dev ?? 0,
         reworkMin: mins.get(d._id.toString())?.rework ?? 0,
-        status: "done",
+        status: d.status,
         submissions: subs.filter((s) => s.workItemId.equals(d._id)).map((s) => ({ number: s.number, qaResult: (s as { qa?: { result?: string } }).qa?.result ?? "pending" })),
       }));
     const mine = logs.filter((l) => l.userId.toString() === uid);

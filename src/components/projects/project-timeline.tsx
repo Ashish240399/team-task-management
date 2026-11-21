@@ -1,5 +1,6 @@
 "use client";
 import { Card } from "@/components/ui/card";
+import { isFinished } from "@/lib/domain/workflow";
 import { useWork } from "@/components/work/work-provider";
 import { daysBetween, weekday } from "@/lib/domain/capacity";
 import { fmtDate } from "@/lib/format";
@@ -61,8 +62,8 @@ export function ProjectTimeline({ tree, plan, today, startDate, deadline, member
               const late = p?.finish && p.finish > deadline;
               return (
                 <div key={r.id} className="relative h-11 border-b">
-                  {r.status === "done" ? (
-                    <span className="absolute left-2 top-3 text-xs text-success">✓ Done</span>
+                  {isFinished(r.status) ? (
+                    <span className="absolute left-2 top-3 text-xs text-success">✓ {r.status === "ready_for_prod" ? "Ready for prod" : "Done"}</span>
                   ) : b ? (
                     <button
                       onClick={() => w.openItem(r.id)}

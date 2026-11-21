@@ -1,3 +1,5 @@
+import { isFinished } from "./workflow";
+
 export type MetricItem = {
   estimateHours: number;
   devMin: number;
@@ -37,7 +39,7 @@ export function computeMetrics(input: {
   tolerancePct: number;
   now: number;
 }) {
-  const done = input.items.filter((i) => i.status === "done");
+  const done = input.items.filter((i) => isFinished(i.status));
   const timed = done.filter((i) => i.devMin > 0);
   const est = timed.reduce((s, i) => s + i.estimateHours, 0);
   const dev = timed.reduce((s, i) => s + i.devMin / 60, 0);

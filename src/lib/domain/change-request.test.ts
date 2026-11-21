@@ -43,3 +43,10 @@ describe("baselines (PRJ-8, CHG-3)", () => {
     expect(diffBaselines(v1, v2)).toEqual({ hoursDelta: -2, added: ["c"], removed: ["b"], changed: ["a"] });
   });
 });
+
+describe("workload ignores finished work", () => {
+  it("leaves Ready-for-prod items out of queues", () => {
+    const p = previewChanges({ ...ctx, items: [{ ...mk("z", "ana", 8), status: "ready_for_prod" }], projectId: "P", changes: [{ kind: "add", tempId: "q", title: "X", assigneeId: "ana", estimateHours: 4, priority: "medium" }] });
+    expect(p.workload).toEqual([{ personId: "ana", before: 0, after: 4 }]);
+  });
+});

@@ -1,4 +1,5 @@
 import "server-only";
+import { FINISHED, isFinished } from "@/lib/domain/workflow";
 import { Types } from "mongoose";
 import { connectDb } from "./db";
 import { Activity, ChangeRequest, Comment, Dependency, Notification, Project, Submission, TimeLog, User, WorkItem } from "./models";
@@ -142,7 +143,7 @@ export async function myWork(user: CurrentUser) {
   const { timezone } = await getSettings();
   const today = workDateOf(new Date(), timezone);
   const projectIds = await projectIdsFor(user);
-  const items = await WorkItem.find({ assigneeId: user.id, projectId: { $in: projectIds }, status: { $ne: "done" } }).sort({ createdAt: 1 }).lean();
+  const items = await WorkItem.find({ assigneeId: user.id, projectId: { $in: projectIds }, status: { $nin: FINISHED } }).sort({ createdAt: 1 }).lean();
   const rank = { critical: 0, high: 1, medium: 2, low: 3 } as const;
   const rows = (await withProjectInfo(await toRows(items))).filter((r) => !r.hasSubtasks).sort((a, b) => rank[a.priority] - rank[b.priority]);
   const [waitingOn, requestedFromMe] = await Promise.all([
@@ -255,10 +256,10 @@ export async function projectCards(user: CurrentUser): Promise<ProjectCard[]> {
     return {
       ...serialize<ProjectCard>({ ...p, dateHistory: undefined }),
       estimateHours: mine.reduce((s, i) => s + (i.estimateHours ?? 0), 0),
-      doneHours: mine.filter((i) => i.status === "done").reduce((s, i) => s + (i.estimateHours ?? 0), 0),
+      doneHours: mine.filter((i) => isFinished(i.status)).reduce((s, i) => s + (i.estimateHours ?? 0), 0),
       loggedMin: mine.reduce((s, i) => s + (m(i)?.dev ?? 0) + (m(i)?.rework ?? 0), 0),
       itemCount: mine.length,
-      doneCount: mine.filter((i) => i.status === "done").length,
+      doneCount: mine.filter((i) => isFinished(i.status)).length,
       openDeps: deps.find((d) => d._id.equals(p._id))?.n ?? 0,
       health: health[p._id.toString()]?.health ?? null,
       projectedFinish: health[p._id.toString()]?.finish ?? null,
@@ -387,7 +388,7 @@ export async function adminDashboard(user: CurrentUser) {
     });
 
   // Needs attention
-  const leaves = await WorkItem.find({ status: { $nin: ["done"] }, isProposed: false, estimateHours: { $gt: 0 } }).lean();
+  const leaves = await WorkItem.find({ status: { $nin: FINISHED }, isProposed: false, estimateHours: { $gt: 0 } }).lean();
   const mins = await itemMinutes(leaves.map((l) => l._id));
   const overEstimate = (await withProjectInfo(await toRows(leaves)))
     .filter((r) => !r.hasSubtasks && r.loggedMin > r.estimateHours * 60)
@@ -421,7 +422,7 @@ export async function adminDashboard(user: CurrentUser) {
 export async function usersAdmin() {
   await connectDb();
   const users = await User.find({}, { passwordHash: 0, passwordEnc: 0 }).sort({ isActive: -1, name: 1 }).lean();
-  const items = await WorkItem.find({ status: { $ne: "done" }, isProposed: false }, { assigneeId: 1, estimateHours: 1, parentId: 1 }).lean();
+  const items = await WorkItem.find({ status: { $nin: FINISHED }, isProposed: false }, { assigneeId: 1, estimateHours: 1, parentId: 1 }).lean();
   const parentIds = new Set(items.filter((i) => i.parentId).map((i) => i.parentId!.toString()));
   const leaves = items.filter((i) => !parentIds.has(i._id.toString()));
   const mins = await itemMinutes(leaves.map((l) => l._id));

@@ -1,5 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
+import { isFinished } from "@/lib/domain/workflow";
 import { ChevronRight, GitPullRequestArrow, Pencil, Plus, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -190,7 +191,7 @@ function ItemLine({ i, me, memberName, est, logged, finish, over: overFlag, inde
         </span>
         <span className="block text-xs text-muted-foreground">
           {memberName(i.assigneeId)} · <span className={cn(over && "text-destructive")}>{formatDuration(logged)} / {hoursLabel(est)}</span>
-          {i.status !== "done" && finish && ` · finish ${fmtDate(finish, { day: "numeric", month: "short" })}`}
+          {!isFinished(i.status) && finish && ` · finish ${fmtDate(finish, { day: "numeric", month: "short" })}`}
           {i.qaCycles > 0 && ` · ${i.qaCycles} QA fail${i.qaCycles > 1 ? "s" : ""}`}
         </span>
       </button>

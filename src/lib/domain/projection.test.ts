@@ -102,3 +102,10 @@ describe("project (§5.10)", () => {
     });
   });
 });
+
+describe("finished work (Ready for prod)", () => {
+  it("doesn't schedule Ready-for-prod items", () => {
+    const r = project({ ...base, items: [item({ id: "rp", status: "ready_for_prod" })], people, projects });
+    expect(r.items.rp).toBeUndefined();
+  });
+});

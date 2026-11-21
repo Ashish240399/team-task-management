@@ -18,3 +18,10 @@ describe("buildTree (TSK-3 roll-up)", () => {
     expect(tree[1].rollup).toEqual({ estimateHours: 4, loggedMin: 120, doneHours: 0 });
   });
 });
+
+describe("roll-up counts Ready for prod as done", () => {
+  it("adds finished subtask hours to doneHours", () => {
+    const t = buildTree([row("t", null, 0, 0), row("s", "t", 3, 0, "ready_for_prod")]);
+    expect(t[0].rollup.doneHours).toBe(3);
+  });
+});

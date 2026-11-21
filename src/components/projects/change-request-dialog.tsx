@@ -1,5 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
+import { isFinished } from "@/lib/domain/workflow";
 import { useBusy } from "@/hooks/use-busy";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -40,7 +41,7 @@ export function ChangeRequestDialog({ open, onOpenChange, projectId, items, memb
   const extendReason = `Late requirements: ${title || "change request"} — requested by ${req.requestedBy || "stakeholder"}, ${fmtDate(req.requestedAt, { day: "numeric", month: "short" })}`;
 
   // Change requests are about tasks; subtasks are edited directly on their task.
-  const tasks = items.filter((i) => !i.parentId && !i.isProposed && i.status !== "done");
+  const tasks = items.filter((i) => !i.parentId && !i.isProposed && !isFinished(i.status));
 
   const changes: Change[] = useMemo(() => {
     const out: Change[] = [];

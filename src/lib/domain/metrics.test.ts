@@ -63,3 +63,11 @@ describe("computeMetrics (§5.11)", () => {
     expect(e.utilization).toBeNull();
   });
 });
+
+describe("Ready for prod counts as completed", () => {
+  it("includes Ready-for-prod items in throughput and accuracy", () => {
+    const m = computeMetrics({ userId: "me", items: [{ estimateHours: 2, devMin: 120, reworkMin: 0, status: "ready_for_prod", submissions: [{ number: 1, qaResult: "pass" }] }], deps: [], workedMin: 0, capacityHours: 0, tolerancePct: 10, now: 0 });
+    expect(m.throughput).toEqual({ items: 1, hours: 2 });
+    expect(m.qaFirstPassRate).toEqual({ value: 100, sample: 1 });
+  });
+});

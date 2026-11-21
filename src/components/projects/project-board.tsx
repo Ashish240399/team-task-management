@@ -1,5 +1,6 @@
 "use client";
 import { useState, useTransition } from "react";
+import { isFinished } from "@/lib/domain/workflow";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { DndContext, PointerSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
@@ -20,7 +21,7 @@ const COLUMNS: { id: string; title: string; statuses: Status[]; target: Status }
   { id: "progress", title: "In Progress", statuses: ["in_progress", "paused", "qa_failed"], target: "paused" },
   { id: "blocked", title: "Blocked", statuses: ["blocked"], target: "blocked" },
   { id: "qa", title: "QA", statuses: ["ready_for_qa", "in_qa"], target: "ready_for_qa" },
-  { id: "done", title: "Done", statuses: ["done"], target: "done" },
+  { id: "done", title: "Ready for prod / Done", statuses: ["ready_for_prod", "done"], target: "ready_for_prod" },
 ];
 
 /** PRJ-6 Board. The admin can drag a card to another column (a status override, so a reason is asked). */
@@ -98,7 +99,7 @@ function BoardCard({ i, memberName, canDrag }: { i: ItemRow; memberName: (id: st
         </div>
         <div className="flex flex-wrap items-center gap-1">
           <OriginTag origin={i.origin} requestedBy={i.requestedBy} />
-          {i.status !== "todo" && i.status !== "done" && <span className="text-xs text-muted-foreground">{STATUS_LABEL[i.status]}</span>}
+          {i.status !== "todo" && !isFinished(i.status) && <span className="text-xs text-muted-foreground">{STATUS_LABEL[i.status]}</span>}
         </div>
       </button>
       {canDrag && (

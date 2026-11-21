@@ -1,4 +1,5 @@
 import { capacityOn, subtractWorkingDays, addDays, type DateRange, type WorkCalendar } from "./capacity";
+import { isFinished } from "./workflow";
 
 export type Health = "on_track" | "at_risk" | "will_miss";
 export const HEALTH_LABEL: Record<Health, string> = { on_track: "On track", at_risk: "At risk", will_miss: "Will miss" };
@@ -52,7 +53,7 @@ export function healthFor(finish: string | null, deadline: string, bufferDays: n
 export function project(input: Input) {
   const people = new Map(input.people.map((p) => [p.id, p]));
   const projects = new Map(input.projects.map((p) => [p.id, p]));
-  const todo = input.items.filter((i) => i.status !== "done" && i.assigneeId && people.has(i.assigneeId));
+  const todo = input.items.filter((i) => !isFinished(i.status) && i.assigneeId && people.has(i.assigneeId));
   const ids = new Set(todo.map((i) => i.id));
 
   const cmp = (a: PItem, b: PItem) =>
