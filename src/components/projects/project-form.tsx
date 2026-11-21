@@ -111,7 +111,7 @@ export function ProjectFormDialog({ open, onOpenChange, users, initial }: { open
           <Label>Team members</Label>
           <MemberPicker users={users} value={f.memberIds} onChange={(v) => set({ memberIds: v })} />
         </div>
-        <Button type="submit" size="lg" className="h-11 w-full" disabled={pending || !f.name.trim() || (!editing && (!f.code.trim() || !f.deadline))}>
+        <Button type="submit" size="lg" className="h-11 w-full" disabled={!f.name.trim() || (!editing && (!f.code.trim() || !f.deadline))} loading={pending}>
           {pending ? "Saving…" : editing ? "Save project" : "Create project"}
         </Button>
       </form>
@@ -144,7 +144,7 @@ export function DateChangeDialog({ open, onOpenChange, projectId, field, current
           <Label htmlFor="d-reason">Reason</Label>
           <Textarea id="d-reason" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Client added a payments module" />
         </div>
-        <Button size="lg" className="h-11 w-full" disabled={pending || !reason.trim() || to === current.slice(0, 10)}>Save date</Button>
+        <Button size="lg" className="h-11 w-full" disabled={!reason.trim() || to === current.slice(0, 10)} loading={pending}>Save date</Button>
       </form>
     </ResponsiveDialog>
   );

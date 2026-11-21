@@ -46,7 +46,7 @@ export function TimerBar() {
         <span className="font-mono text-lg font-semibold tabular-nums">{formatElapsed(elapsed)}</span>
         <PauseButton variant="secondary" className="h-9" />
         {r.kind !== "qa" && (
-          <Button variant="secondary" className="hidden h-9 sm:inline-flex" onClick={() => w.complete(r.itemId)} disabled={w.pending}>
+          <Button variant="secondary" className="hidden h-9 sm:inline-flex" onClick={() => w.complete(r.itemId)} disabled={w.pending} loading={w.isBusy(`complete:${r.itemId}`)}>
             <CheckCircle2 />Complete
           </Button>
         )}

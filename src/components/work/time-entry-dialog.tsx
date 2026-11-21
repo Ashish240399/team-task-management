@@ -79,7 +79,7 @@ export function TimeEntryDialog({ mode, onClose, onDone }: { mode: Mode; onClose
           <Textarea id="te-reason" rows={2} value={reason} onChange={(ev) => setReason(ev.target.value)} placeholder={mode.kind === "manual" ? "e.g. Forgot to start the timer after standup" : "e.g. Forgot to pause for lunch at 13:00"} />
         </div>
         <p className="text-xs text-muted-foreground">Times are in IST.</p>
-        <Button size="lg" className="h-11 w-full" disabled={pending || !reason.trim() || (mode.kind === "manual" && !itemId)}>
+        <Button size="lg" className="h-11 w-full" disabled={!reason.trim() || (mode.kind === "manual" && !itemId)} loading={pending}>
           {mode.kind === "manual" ? "Send for approval" : mode.kind === "correct" ? "Request correction" : "Save"}
         </Button>
       </form>

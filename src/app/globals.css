@@ -140,3 +140,8 @@
     @apply font-sans;
   }
 }
+@keyframes skeleton-shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}

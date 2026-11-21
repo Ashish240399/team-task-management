@@ -3,6 +3,7 @@ import { CalendarDays, Hand } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { ProjectStatusBadge } from "@/components/badges";
+import { LinkPendingBar } from "@/components/shell/link-pending";
 import { HealthBadge } from "@/components/health-badge";
 import { formatDuration } from "@/lib/domain/time";
 import { fmtDate, hoursLabel } from "@/lib/format";
@@ -19,7 +20,8 @@ export function ProjectCard({ p }: { p: P }) {
   const late = left < 0 && p.status !== "completed";
   return (
     <Link href={`/projects/${p.id}`} className="group">
-      <Card className="h-full gap-3 p-4 transition-shadow group-hover:shadow-md">
+      <Card className="relative h-full gap-3 p-4 transition-shadow group-hover:shadow-md">
+        <LinkPendingBar />
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <p className="text-xs font-semibold text-muted-foreground">{p.code}</p>

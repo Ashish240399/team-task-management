@@ -1,5 +1,6 @@
 "use client";
-import { useState, useTransition } from "react";
+import { useState } from "react";
+import { useBusy } from "@/hooks/use-busy";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { ArrowRight, Check, Clock, ShieldAlert, Sparkles, X, Pencil } from "lucide-react";
@@ -20,18 +21,19 @@ type D = Awaited<ReturnType<typeof approvals>>;
 export function ApprovalsView({ d }: { d: D }) {
   const router = useRouter();
   const w = useWork();
-  const [pending, start] = useTransition();
+  const { run, isBusy, busy } = useBusy();
   const [hours, setHours] = useState<Record<string, string>>({});
   const [edit, setEdit] = useState<{ logId: string; startedAt: string; endedAt: string } | null>(null);
   const total = d.manual.length + d.corrections.length + d.proposed.length + d.review.length;
 
-  const act = (fn: () => Promise<{ ok: boolean; error?: string }>, msg: string) =>
-    start(async () => {
+  const act = (key: string, fn: () => Promise<{ ok: boolean; error?: string }>, msg: string) =>
+    run(key, async () => {
       const r = await fn();
       if (!r.ok) return void toast.error(r.error);
       toast.success(msg);
       router.refresh();
     });
+  const b = (key: string) => ({ loading: isBusy(key), disabled: busy && !isBusy(key) });
 
   if (!total) return <Empty icon={<Check className="size-8" />} title="Nothing waiting for you" hint="New requests show up here and in your notifications." />;
 
@@ -44,8 +46,8 @@ export function ApprovalsView({ d }: { d: D }) {
               <Row key={m.id} icon={<Clock className="text-primary" />}
                 title={<><b>{m.user}</b> · {formatDuration(m.durationMin)} on <button className="hover:underline" onClick={() => w.openItem(m.itemId)}>{m.item}</button></>}
                 meta={`${fmtDateTime(m.startedAt)} – ${fmtTime(m.endedAt)} · “${m.reason}”`}>
-                <Button size="sm" disabled={pending} onClick={() => act(() => decideManualEntryAction(m.id, true), "Approved")}><Check />Approve</Button>
-                <Button size="sm" variant="ghost" disabled={pending} onClick={() => act(() => decideManualEntryAction(m.id, false), "Rejected")}><X />Reject</Button>
+                <Button size="sm" {...b(`m-ok:${m.id}`)} onClick={() => act(`m-ok:${m.id}`, () => decideManualEntryAction(m.id, true), "Approved")}><Check />Approve</Button>
+                <Button size="sm" variant="ghost" {...b(`m-no:${m.id}`)} onClick={() => act(`m-no:${m.id}`, () => decideManualEntryAction(m.id, false), "Rejected")}><X />Reject</Button>
               </Row>
             ))}
           </Card>
@@ -59,8 +61,8 @@ export function ApprovalsView({ d }: { d: D }) {
               <Row key={c.id} icon={<Pencil className="text-primary" />}
                 title={<><b>{c.user}</b> · <button className="hover:underline" onClick={() => w.openItem(c.itemId)}>{c.item}</button></>}
                 meta={<span className="flex flex-wrap items-center gap-1"><span className="line-through">{c.originalStart ? `${fmtDateTime(c.originalStart)}–${fmtTime(c.originalEnd!)}` : "—"}</span><ArrowRight className="size-3" /><b>{fmtDateTime(c.requestedStart)}–{fmtTime(c.requestedEnd)}</b><span>· “{c.reason}”</span></span>}>
-                <Button size="sm" disabled={pending} onClick={() => act(() => decideCorrectionAction(c.id, true), "Correction applied")}><Check />Approve</Button>
-                <Button size="sm" variant="ghost" disabled={pending} onClick={() => act(() => decideCorrectionAction(c.id, false), "Rejected")}><X />Reject</Button>
+                <Button size="sm" {...b(`c-ok:${c.id}`)} onClick={() => act(`c-ok:${c.id}`, () => decideCorrectionAction(c.id, true), "Correction applied")}><Check />Approve</Button>
+                <Button size="sm" variant="ghost" {...b(`c-no:${c.id}`)} onClick={() => act(`c-no:${c.id}`, () => decideCorrectionAction(c.id, false), "Rejected")}><X />Reject</Button>
               </Row>
             ))}
           </Card>
@@ -75,8 +77,8 @@ export function ApprovalsView({ d }: { d: D }) {
                 title={<><button className="font-medium hover:underline" onClick={() => w.openItem(p.id)}>{p.title}</button> <span className="text-muted-foreground">by {p.user}</span></>}
                 meta={`Under “${p.parent}”${p.description ? ` · ${p.description}` : ""}`}>
                 <Input type="number" step={0.25} min={0.25} placeholder="h" aria-label={`Estimate for ${p.title}`} className="h-8 w-20" value={hours[p.id] ?? ""} onChange={(e) => setHours({ ...hours, [p.id]: e.target.value })} />
-                <Button size="sm" disabled={pending || !hours[p.id]} onClick={() => act(() => approveProposalAction(p.id, Number(hours[p.id]), true), "Approved")}><Check />Approve</Button>
-                <Button size="sm" variant="ghost" disabled={pending} onClick={() => act(() => approveProposalAction(p.id, 0, false), "Rejected")}><X />Reject</Button>
+                <Button size="sm" loading={isBusy(`p-ok:${p.id}`)} disabled={!hours[p.id] || (busy && !isBusy(`p-ok:${p.id}`))} onClick={() => act(`p-ok:${p.id}`, () => approveProposalAction(p.id, Number(hours[p.id]), true), "Approved")}><Check />Approve</Button>
+                <Button size="sm" variant="ghost" {...b(`p-no:${p.id}`)} onClick={() => act(`p-no:${p.id}`, () => approveProposalAction(p.id, 0, false), "Rejected")}><X />Reject</Button>
               </Row>
             ))}
           </Card>
@@ -91,7 +93,7 @@ export function ApprovalsView({ d }: { d: D }) {
                 title={<><b>{l.user}</b> · <button className="hover:underline" onClick={() => w.openItem(l.itemId)}>{l.item}</button></>}
                 meta={`${fmtDateTime(l.startedAt)}${l.endedAt ? `–${fmtTime(l.endedAt)}` : ""} · ${formatDuration(l.durationMin)} — ran past the cutoff`}>
                 <Button size="sm" variant="outline" onClick={() => l.endedAt && setEdit({ logId: l.id, startedAt: l.startedAt, endedAt: l.endedAt })}><Pencil />Fix time</Button>
-                <Button size="sm" variant="ghost" disabled={pending} onClick={() => act(() => markReviewedAction(l.id), "Marked as reviewed")}><Check />It’s fine</Button>
+                <Button size="sm" variant="ghost" {...b(`r:${l.id}`)} onClick={() => act(`r:${l.id}`, () => markReviewedAction(l.id), "Marked as reviewed")}><Check />It’s fine</Button>
               </Row>
             ))}
           </Card>

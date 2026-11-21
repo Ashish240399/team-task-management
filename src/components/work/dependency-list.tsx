@@ -1,5 +1,6 @@
 "use client";
 import { useState, useTransition } from "react";
+import { useBusy } from "@/hooks/use-busy";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { ArrowRight, CalendarClock } from "lucide-react";
@@ -35,7 +36,8 @@ export function DependencyList({ deps, me, isAdmin, empty = "Nothing here.", sho
 function DependencyRow({ d, me, isAdmin, showItem }: { d: DepRow; me: string; isAdmin?: boolean; showItem: boolean }) {
   const router = useRouter();
   const w = useWork();
-  const [pending, start] = useTransition();
+  const { run, isBusy, busy } = useBusy();
+  const pending = busy;
   const [noteFor, setNoteFor] = useState<DepAction | null>(null);
   const [note, setNote] = useState("");
   const amProvider = d.providerId === me || isAdmin;
@@ -44,7 +46,7 @@ function DependencyRow({ d, me, isAdmin, showItem }: { d: DepRow; me: string; is
   const lastNote = [...d.events].reverse().find((e) => e.note)?.note;
 
   const act = (a: DepAction, n?: string) =>
-    start(async () => {
+    run(a, async () => {
       const r = await dependencyAction(d.id, a, n);
       if (!r.ok) return void toast.error(r.error);
       toast.success({ acknowledge: "Acknowledged", deliver: "Marked delivered", resolve: "Resolved — unblocked", reject: "Sent back" }[a]);
@@ -73,19 +75,19 @@ function DependencyRow({ d, me, isAdmin, showItem }: { d: DepRow; me: string; is
       {noteFor ? (
         <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); act(noteFor, note); }}>
           <Input autoFocus className="h-9" value={note} onChange={(e) => setNote(e.target.value)} placeholder={noteFor === "deliver" ? "What did you deliver?" : "What's still missing?"} />
-          <Button className="h-9" disabled={!note.trim() || pending}>Send</Button>
+          <Button className="h-9" disabled={!note.trim()} loading={pending}>Send</Button>
           <Button type="button" variant="ghost" className="h-9" onClick={() => setNoteFor(null)}>Cancel</Button>
         </form>
       ) : (
         <div className="flex flex-wrap gap-2">
-          {amProvider && d.status === "open" && <Button size="sm" variant="outline" disabled={pending} onClick={() => act("acknowledge")}>Acknowledge</Button>}
-          {amProvider && (d.status === "open" || d.status === "acknowledged") && <Button size="sm" disabled={pending} onClick={() => setNoteFor("deliver")}>Mark delivered</Button>}
+          {amProvider && d.status === "open" && <Button size="sm" variant="outline" loading={isBusy("acknowledge")} disabled={busy} onClick={() => act("acknowledge")}>Acknowledge</Button>}
+          {amProvider && (d.status === "open" || d.status === "acknowledged") && <Button size="sm" disabled={busy} onClick={() => setNoteFor("deliver")}>Mark delivered</Button>}
           {isAdmin && !d.providerItemId && d.status !== "resolved" && <ConvertButton d={d} />}
           {d.providerItemId && <Button size="sm" variant="ghost" onClick={() => w.openItem(d.providerItemId!)}>Open task</Button>}
           {amRequester && d.status === "delivered" && (
             <>
-              <Button size="sm" className="bg-success text-success-foreground hover:bg-success/90" disabled={pending} onClick={() => act("resolve")}>Got it — resolve</Button>
-              <Button size="sm" variant="outline" disabled={pending} onClick={() => setNoteFor("reject")}>Not yet</Button>
+              <Button size="sm" className="bg-success text-success-foreground hover:bg-success/90" loading={isBusy("resolve")} disabled={busy} onClick={() => act("resolve")}>Got it — resolve</Button>
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => setNoteFor("reject")}>Not yet</Button>
             </>
           )}
         </div>
@@ -117,7 +119,7 @@ function ConvertButton({ d }: { d: DepRow }) {
         }}>
           <div className="space-y-2"><Label htmlFor={`cv-t-${d.id}`}>Title</Label><Input id={`cv-t-${d.id}`} className="h-10" value={title} onChange={(e) => setTitle(e.target.value)} /></div>
           <div className="space-y-2"><Label htmlFor={`cv-h-${d.id}`}>Estimate (hours)</Label><Input id={`cv-h-${d.id}`} type="number" step={0.25} min={0.25} className="h-10 w-28" value={hours} onChange={(e) => setHours(e.target.value)} /></div>
-          <Button className="h-11 w-full" disabled={pending || !title.trim() || !hours}>Create task</Button>
+          <Button className="h-11 w-full" disabled={!title.trim() || !hours} loading={pending}>Create task</Button>
         </form>
       </ResponsiveDialog>
     </>

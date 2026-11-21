@@ -25,7 +25,9 @@ export function ItemActions({ item, can, size = "sm", className }: Props) {
 
   const btn = (a: ItemActionKind, primary: boolean) => {
     const variant = primary ? "default" : "outline";
-    const common = { disabled: w.pending, className: cn(h, big && "flex-1 sm:flex-none") };
+    const key = { start: `start:${item.id}`, resume: `start:${item.id}`, resumeQa: `start:${item.id}`, startRework: `start:${item.id}`, startQa: `qa:${item.id}`, pause: "pause", complete: `complete:${item.id}`, raiseDependency: `dep:${item.id}`, pass: `pass:${item.id}`, fail: `fail:${item.id}` }[a];
+    const loading = w.isBusy(key);
+    const common = { disabled: w.pending && !loading, loading, className: cn(h, big && "flex-1 sm:flex-none") };
     switch (a) {
       case "start":
         return <Button key={a} variant={variant} {...common} onClick={() => w.start(item.id)}><Play />Start</Button>;
@@ -59,7 +61,7 @@ export function PauseButton({ className, variant = "default" }: { className?: st
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant={variant} className={className} disabled={w.pending}>
+        <Button variant={variant} className={className} disabled={w.pending && !w.isBusy("pause")} loading={w.isBusy("pause")}>
           <CirclePause />Pause<ChevronDown className="opacity-60" />
         </Button>
       </DropdownMenuTrigger>

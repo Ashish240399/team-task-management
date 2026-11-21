@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState, useTransition } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useBusy } from "@/hooks/use-busy";
+import { usePathname, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { CornerDownRight, ExternalLink, GitCommitHorizontal, Pencil, Plus, ShieldAlert, Clock, MessageSquare, CalendarClock, Link2, CheckCheck } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -35,7 +36,6 @@ type Detail = Extract<Awaited<ReturnType<typeof getItemDetailAction>>, { ok: tru
 
 export function ItemDrawer({ me }: { me: string }) {
   const params = useSearchParams();
-  const router = useRouter();
   const pathname = usePathname();
   const id = params.get("item");
   const w = useWork();
@@ -59,7 +59,7 @@ export function ItemDrawer({ me }: { me: string }) {
   const close = () => {
     const sp = new URLSearchParams(params.toString());
     sp.delete("item");
-    router.push(sp.size ? `${pathname}?${sp}` : pathname, { scroll: false });
+    window.history.pushState(null, "", sp.size ? `${pathname}?${sp}` : pathname);
   };
 
   return (
@@ -296,7 +296,7 @@ function FixLinkDialog({ fix, onClose, onDone }: { fix: { subId: string; index: 
         });
       }}>
         <Input className="h-10 font-mono text-xs" value={url} onChange={(e) => setUrl(e.target.value)} aria-label="Commit link" />
-        <Button className="h-11 w-full" disabled={pending || url === fix.url}>Save link</Button>
+        <Button className="h-11 w-full" disabled={url === fix.url} loading={pending}>Save link</Button>
       </form>
     </ResponsiveDialog>
   );
@@ -320,7 +320,7 @@ function BlockedByEditor({ d, onDone }: { d: Detail; onDone: () => void }) {
           ))}
           {!d.projectItems.length && <p className="p-3 text-sm text-muted-foreground">No other items in this project.</p>}
         </div>
-        <Button className="mt-3 h-11 w-full" disabled={pending} onClick={() => start(async () => {
+        <Button className="mt-3 h-11 w-full" loading={pending} onClick={() => start(async () => {
           const r = await setBlockedByAction(d.item.id, sel);
           if (!r.ok) return void toast.error(r.error);
           toast.success("Saved");
@@ -336,7 +336,7 @@ function BlockedByEditor({ d, onDone }: { d: Detail; onDone: () => void }) {
 function TimeTab({ d, name, me, onDone }: { d: Detail; name: (id: string | null) => string; me: string; onDone: () => void }) {
   const r = d.report;
   const [dlg, setDlg] = useState<{ kind: "correct" | "edit"; logId: string; startedAt: string; endedAt: string } | null>(null);
-  const [pending, start] = useTransition();
+  const { run, isBusy, busy } = useBusy();
   const [manual, setManual] = useState(false);
   return (
     <div className="space-y-4">
@@ -363,7 +363,7 @@ function TimeTab({ d, name, me, onDone }: { d: Detail; name: (id: string | null)
             {s.endedAt && d.can.admin && (
               <>
                 <Button variant="ghost" size="icon-xs" aria-label="Edit time entry" onClick={() => setDlg({ kind: "edit", logId: s.id, startedAt: s.startedAt, endedAt: s.endedAt! })}><Pencil /></Button>
-                {s.needsReview && <Button variant="ghost" size="icon-xs" aria-label="Mark reviewed" disabled={pending} onClick={() => start(async () => { const x = await markReviewedAction(s.id); if (!x.ok) toast.error(x.error); else onDone(); })}><CheckCheck /></Button>}
+                {s.needsReview && <Button variant="ghost" size="icon-xs" aria-label="Mark reviewed" disabled={busy} loading={isBusy(s.id)} onClick={() => run(s.id, async () => { const x = await markReviewedAction(s.id); if (!x.ok) toast.error(x.error); else onDone(); })}><CheckCheck /></Button>}
               </>
             )}
             {s.endedAt && !d.can.admin && s.userId === me && (
@@ -410,7 +410,7 @@ function Comments({ d, name, onDone }: { d: Detail; name: (id: string | null) =>
         <Textarea rows={2} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Write a comment… use @username to mention someone" />
         <div className="flex items-center justify-between gap-2">
           <p className="truncate text-xs text-muted-foreground">{d.members.slice(0, 4).map((m) => `@${m.username}`).join(" ")}</p>
-          <Button size="sm" disabled={pending || !body.trim()}>Comment</Button>
+          <Button size="sm" disabled={!body.trim()} loading={pending}>Comment</Button>
         </div>
       </form>
     </div>
@@ -437,7 +437,7 @@ function ProposeSubtask({ parentId, onDone }: { parentId: string; onDone: () => 
         }}>
           <Input className="h-10" autoFocus placeholder="Title" value={title} onChange={(e) => setTitle(e.target.value)} />
           <Textarea rows={3} placeholder="What's the extra work?" value={description} onChange={(e) => setDescription(e.target.value)} />
-          <Button className="h-11 w-full" disabled={pending || !title.trim()}>Send proposal</Button>
+          <Button className="h-11 w-full" disabled={!title.trim()} loading={pending}>Send proposal</Button>
         </form>
       </ResponsiveDialog>
     </>
@@ -446,9 +446,9 @@ function ProposeSubtask({ parentId, onDone }: { parentId: string; onDone: () => 
 
 function ApproveProposal({ itemId, onDone }: { itemId: string; onDone: () => void }) {
   const [hours, setHours] = useState("");
-  const [pending, start] = useTransition();
+  const { run, isBusy, busy } = useBusy();
   const go = (approve: boolean) =>
-    start(async () => {
+    run(approve ? "yes" : "no", async () => {
       const r = await approveProposalAction(itemId, Number(hours), approve);
       if (!r.ok) return void toast.error(r.error);
       toast.success(approve ? "Approved" : "Rejected");
@@ -460,8 +460,8 @@ function ApproveProposal({ itemId, onDone }: { itemId: string; onDone: () => voi
         <Label htmlFor="ap-h" className="text-xs">Estimate (h)</Label>
         <Input id="ap-h" type="number" step={0.25} min={0.25} className="h-9 w-24" value={hours} onChange={(e) => setHours(e.target.value)} />
       </div>
-      <Button size="sm" className="h-9" disabled={pending || !hours} onClick={() => go(true)}>Approve</Button>
-      <Button size="sm" variant="ghost" className="h-9" disabled={pending} onClick={() => go(false)}>Reject</Button>
+      <Button size="sm" className="h-9" disabled={!hours || busy} loading={isBusy("yes")} onClick={() => go(true)}>Approve</Button>
+      <Button size="sm" variant="ghost" className="h-9" disabled={busy} loading={isBusy("no")} onClick={() => go(false)}>Reject</Button>
     </div>
   );
 }
@@ -487,7 +487,7 @@ function OverrideStatus({ itemId, current, onDone }: { itemId: string; current: 
           <SelectContent>{STATUSES.map((s) => <SelectItem key={s} value={s}>{STATUS_LABEL[s]}</SelectItem>)}</SelectContent>
         </Select>
         <Input className="h-9 min-w-40 flex-1" placeholder="Reason (audited)" value={reason} onChange={(e) => setReason(e.target.value)} />
-        <Button size="sm" className="h-9" disabled={pending || !reason.trim() || status === current}>Apply</Button>
+        <Button size="sm" className="h-9" disabled={!reason.trim() || status === current} loading={pending}>Apply</Button>
       </form>
     </details>
   );

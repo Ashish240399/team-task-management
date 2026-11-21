@@ -96,7 +96,7 @@ export function ItemFormDialog({
           </span>
           <Switch checked={f.qaRequired} onCheckedChange={(v) => set({ qaRequired: v })} />
         </Label>
-        <Button type="submit" size="lg" className="h-11 w-full" disabled={pending || !f.title.trim() || !f.assigneeId || !f.estimateHours}>
+        <Button type="submit" size="lg" className="h-11 w-full" disabled={!f.title.trim() || !f.assigneeId || !f.estimateHours} loading={pending}>
           {pending ? "Saving…" : editing ? "Save changes" : title}
         </Button>
       </form>

@@ -29,7 +29,7 @@ export function AccountDialog({ username, onClose }: { username: string; onClose
         <div className="space-y-2"><Label htmlFor="acc-u">Username</Label><Input id="acc-u" className="h-10" autoCapitalize="none" value={u} onChange={(e) => setU(e.target.value)} /></div>
         <div className="space-y-2"><Label htmlFor="acc-n">New password</Label><Input id="acc-n" type="password" autoComplete="new-password" className="h-10" value={next} onChange={(e) => setNext(e.target.value)} placeholder="8+ characters" /></div>
         <div className="space-y-2"><Label htmlFor="acc-c">Current password</Label><Input id="acc-c" type="password" autoComplete="current-password" className="h-10" value={cur} onChange={(e) => setCur(e.target.value)} /></div>
-        <Button size="lg" className="h-11 w-full" disabled={pending || !cur}>Save</Button>
+        <Button size="lg" className="h-11 w-full" disabled={!cur} loading={pending}>Save</Button>
       </form>
     </ResponsiveDialog>
   );

@@ -1,6 +1,6 @@
 "use client";
 import { useState, useTransition } from "react";
-import { Eye, EyeOff, Loader2 } from "lucide-react";
+import { Eye, EyeOff } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -49,8 +49,8 @@ export function LoginForm() {
             <Checkbox checked={remember} onCheckedChange={(v) => setRemember(v === true)} />
             Keep me signed in on this device (7 days)
           </Label>
-          <Button type="submit" size="lg" className="h-11 w-full" disabled={pending || !username || !password}>
-            {pending && <Loader2 className="animate-spin" />}Sign in
+          <Button type="submit" size="lg" className="h-11 w-full" disabled={!username || !password} loading={pending}>
+            Sign in
           </Button>
           <p className="text-center text-xs text-muted-foreground">Forgot your password? Ask your team lead.</p>
         </form>

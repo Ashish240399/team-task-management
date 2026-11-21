@@ -69,7 +69,7 @@ export function SettingsView({ d }: { d: D }) {
               })}
             </div>
           </div>
-          <Button className="w-fit" disabled={pending} onClick={save}><Save />Save settings</Button>
+          <Button className="w-fit" loading={pending} onClick={save}><Save />Save settings</Button>
         </Card>
       </Section>
 

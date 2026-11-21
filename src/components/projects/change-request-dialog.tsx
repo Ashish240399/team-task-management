@@ -1,5 +1,6 @@
 "use client";
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useState } from "react";
+import { useBusy } from "@/hooks/use-busy";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { ArrowRight, Eye, Plus, Trash2, Undo2 } from "lucide-react";
@@ -22,7 +23,7 @@ type NewRow = { tempId: string; title: string; assigneeId: string; estimateHours
 /** Screen 11: Change Request editor + preview (CHG-1, CHG-2). */
 export function ChangeRequestDialog({ open, onOpenChange, projectId, items, members }: { open: boolean; onOpenChange: (o: boolean) => void; projectId: string; items: ItemRow[]; members: UserLite[] }) {
   const router = useRouter();
-  const [pending, start] = useTransition();
+  const { run, isBusy, busy } = useBusy();
   const [title, setTitle] = useState("");
   const [reason, setReason] = useState("");
   const [re, setRe] = useState<Record<string, string>>({});
@@ -48,13 +49,13 @@ export function ChangeRequestDialog({ open, onOpenChange, projectId, items, memb
   const name = (id: string) => members.find((m) => m.id === id)?.name ?? "";
 
   const doPreview = () =>
-    start(async () => {
+    run("preview", async () => {
       const r = await previewChangeRequestAction(projectId, changes);
       if (!r.ok) return void toast.error(r.error);
       setPreview(r.data);
     });
   const apply = () =>
-    start(async () => {
+    run("apply", async () => {
       const r = await applyChangeRequestAction(projectId, { title, reason, changes });
       if (!r.ok) return void toast.error(r.error);
       toast.success(`Change request applied — baseline v${r.data.baseline}`);
@@ -147,8 +148,8 @@ export function ChangeRequestDialog({ open, onOpenChange, projectId, items, memb
         )}
 
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <Button variant="outline" className="h-10" disabled={pending || !changes.length} onClick={doPreview}><Eye />Preview impact</Button>
-          <Button className="h-10" disabled={pending || !preview || !title.trim() || !reason.trim()} onClick={apply}>Apply change request</Button>
+          <Button variant="outline" className="h-10" disabled={!changes.length || busy} loading={isBusy("preview")} onClick={doPreview}><Eye />Preview impact</Button>
+          <Button className="h-10" disabled={!preview || !title.trim() || !reason.trim() || busy} loading={isBusy("apply")} onClick={apply}>Apply change request</Button>
         </div>
         {!preview && changes.length > 0 && <p className="text-right text-xs text-muted-foreground">Preview the impact before applying.</p>}
       </DialogContent>

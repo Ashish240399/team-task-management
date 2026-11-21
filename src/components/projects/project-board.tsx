@@ -62,7 +62,7 @@ export function ProjectBoard({ items, memberName, canDrag }: { items: ItemRow[];
             });
           }}>
             <Input className="h-10" value={reason} onChange={(e) => setReason(e.target.value)} aria-label="Reason" />
-            <Button className="h-11 w-full" disabled={pending || !reason.trim()}>Move</Button>
+            <Button className="h-11 w-full" disabled={!reason.trim()} loading={pending}>Move</Button>
           </form>
         </ResponsiveDialog>
       )}

@@ -1,5 +1,6 @@
 "use client";
-import { createContext, useCallback, useContext, useState, useTransition, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, useTransition, type ReactNode } from "react";
+import { useBusy } from "@/hooks/use-busy";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -33,7 +34,10 @@ type Dlg =
   | { type: "switch"; currentTitle: string; retry: () => void };
 
 type Ctx = {
+  /** Any work action (or the refresh after it) is running. */
   pending: boolean;
+  /** This specific action is running, e.g. isBusy(`start:${id}`). */
+  isBusy: (key: string) => boolean;
   start: (itemId: string) => void;
   startQa: (itemId: string) => void;
   pause: (reason?: string) => void;
@@ -58,59 +62,70 @@ export function WorkProvider({ children, userId, running }: { children: ReactNod
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
-  const [pending, startTransition] = useTransition();
+  const busy = useBusy();
+  const [refreshing, startRefresh] = useTransition();
+  const [settleKey, setSettleKey] = useState<string | null>(null);
   const [dlg, setDlg] = useState<Dlg>(null);
   const [version, setVersion] = useState(0);
+  // Keep the clicked button spinning until the refreshed page data has arrived.
+  useEffect(() => {
+    if (!refreshing) setSettleKey(null);
+  }, [refreshing]);
 
   const after = useCallback(
-    (msg?: string) => {
+    (key: string, msg?: string) => {
       if (msg) toast.success(msg);
       setVersion((v) => v + 1);
-      router.refresh();
+      setSettleKey(key);
+      startRefresh(() => router.refresh());
     },
     [router],
   );
 
   const call = useCallback(
-    <T,>(fn: () => Promise<ActionResult<T>>, onOk: (data: T) => void) => {
-      startTransition(async () => {
+    <T,>(key: string, fn: () => Promise<ActionResult<T>>, onOk: (data: T) => void) => {
+      busy.run(key, async () => {
         const r = await fn();
         if (!r.ok) toast.error(r.error);
         else onOk(r.data);
       });
     },
-    [],
+    [busy],
   );
 
   const withSwitch = useCallback(
-    (action: (confirm: boolean) => Promise<ActionResult<{ needsConfirm: boolean; currentTitle?: string } | undefined>>, msg: string) => {
+    (key: string, action: (confirm: boolean) => Promise<ActionResult<{ needsConfirm: boolean; currentTitle?: string } | undefined>>, msg: string) => {
       const go = (confirm: boolean) =>
-        call(() => action(confirm), (d) => {
+        call(key, () => action(confirm), (d) => {
           if (d?.needsConfirm) setDlg({ type: "switch", currentTitle: d.currentTitle ?? "another item", retry: () => go(true) });
-          else after(msg);
+          else after(key, msg);
         });
       go(false);
     },
     [call, after],
   );
 
-  const loadDetail = (itemId: string, then: (d: Detail) => void) => call(() => getItemDetailAction(itemId), then);
+  const loadDetail = (key: string, itemId: string, then: (d: Detail) => void) => call(key, () => getItemDetailAction(itemId), then);
+  const pending = busy.busy || refreshing;
+  const isBusy = (key: string) => busy.isBusy(key) || settleKey === key;
 
   const ctx: Ctx = {
     pending,
+    isBusy,
     version,
     running,
-    start: (id) => withSwitch((c) => startTimerAction(id, c), "Timer started"),
-    startQa: (id) => withSwitch((c) => startQaAction(id, c), "QA started — timer running"),
-    pause: (reason) => call(() => pauseTimerAction(reason), () => after(reason ? `Paused · ${reason}` : "Paused")),
-    complete: (id) => loadDetail(id, (detail) => setDlg({ type: "complete", detail })),
-    pass: (id) => call(() => qaResultAction(id, "pass"), () => after("Passed ✅ — marked Done")),
+    start: (id) => withSwitch(`start:${id}`, (c) => startTimerAction(id, c), "Timer started"),
+    startQa: (id) => withSwitch(`qa:${id}`, (c) => startQaAction(id, c), "QA started — timer running"),
+    pause: (reason) => call("pause", () => pauseTimerAction(reason), () => after("pause", reason ? `Paused · ${reason}` : "Paused")),
+    complete: (id) => loadDetail(`complete:${id}`, id, (detail) => setDlg({ type: "complete", detail })),
+    pass: (id) => call(`pass:${id}`, () => qaResultAction(id, "pass"), () => after(`pass:${id}`, "Passed ✅ — marked Done")),
     fail: (itemId, title) => setDlg({ type: "fail", itemId, title }),
-    raiseDependency: (id) => loadDetail(id, (detail) => setDlg({ type: "dep", detail, me: userId })),
+    raiseDependency: (id) => loadDetail(`dep:${id}`, id, (detail) => setDlg({ type: "dep", detail, me: userId })),
+    // Shallow URL update: the drawer opens instantly without re-rendering the page on the server.
     openItem: (id) => {
       const sp = new URLSearchParams(params.toString());
       sp.set("item", id);
-      router.push(`${pathname}?${sp}`, { scroll: false });
+      window.history.pushState(null, "", `${pathname}?${sp}`);
     },
   };
 
@@ -128,16 +143,16 @@ export function WorkProvider({ children, userId, running }: { children: ReactNod
             lastFailReason={dlg.detail.submissions[0]?.qa.result === "fail" ? dlg.detail.submissions[0].qa.reason : null}
             pending={pending}
             onSubmit={(p: SubmitPayload) =>
-              call(() => completeAction(dlg.detail.item.id, p), () => {
+              call("submit", () => completeAction(dlg.detail.item.id, p), () => {
                 close();
-                after(p.qaReady ? "Submitted — sent to QA" : "Submitted — marked Done");
+                after("submit", p.qaReady ? "Submitted — sent to QA" : "Submitted — marked Done");
               })
             }
           />
         </ResponsiveDialog>
       )}
 
-      {dlg?.type === "fail" && <FailDialog title={dlg.title} pending={pending} onClose={close} onSubmit={(reason) => call(() => qaResultAction(dlg.itemId, "fail", reason), () => { close(); after("Failed — sent back to the developer"); })} />}
+      {dlg?.type === "fail" && <FailDialog title={dlg.title} pending={pending} onClose={close} onSubmit={(reason) => call("fail", () => qaResultAction(dlg.itemId, "fail", reason), () => { close(); after("fail", "Failed — sent back to the developer"); })} />}
 
       {dlg?.type === "dep" && (
         <DependencyDialog
@@ -145,7 +160,7 @@ export function WorkProvider({ children, userId, running }: { children: ReactNod
           me={dlg.me}
           pending={pending}
           onClose={close}
-          onSubmit={(input) => call(() => raiseDependencyAction(dlg.detail.item.id, input), () => { close(); after(input.keepWorking ? "Dependency raised" : "Dependency raised — item is Blocked"); })}
+          onSubmit={(input) => call("dep-submit", () => raiseDependencyAction(dlg.detail.item.id, input), () => { close(); after("dep-submit", input.keepWorking ? "Dependency raised" : "Dependency raised — item is Blocked"); })}
         />
       )}
 
@@ -206,7 +221,7 @@ function FailDialog({ title, pending, onClose, onSubmit }: { title: string; pend
           <Textarea id="reason" autoFocus rows={4} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Steps, what you expected, what happened" />
           <p className="text-xs text-muted-foreground">It goes back to the same developer automatically.</p>
         </div>
-        <Button type="submit" variant="destructive" size="lg" className="h-11 w-full" disabled={!reason.trim() || pending}>
+        <Button type="submit" variant="destructive" size="lg" className="h-11 w-full" disabled={!reason.trim()} loading={pending}>
           Fail & send back
         </Button>
       </form>
@@ -247,7 +262,7 @@ function DependencyDialog({ detail, me, pending, onClose, onSubmit }: { detail: 
             <span className="block text-xs text-muted-foreground">Otherwise the item becomes Blocked and your timer pauses.</span>
           </span>
         </Label>
-        <Button type="submit" size="lg" className="h-11 w-full" disabled={!providerId || !description.trim() || pending}>Raise dependency</Button>
+        <Button type="submit" size="lg" className="h-11 w-full" disabled={!providerId || !description.trim()} loading={pending}>Raise dependency</Button>
       </form>
     </ResponsiveDialog>
   );

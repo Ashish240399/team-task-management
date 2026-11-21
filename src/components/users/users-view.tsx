@@ -1,5 +1,6 @@
 "use client";
 import { useState, useTransition } from "react";
+import { useBusy } from "@/hooks/use-busy";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { toast } from "sonner";
@@ -40,11 +41,11 @@ export function UsersView({ users, me }: { users: U[]; me: string }) {
 function UserCard({ u, me, onEdit, onReset }: { u: U; me: string; onEdit: () => void; onReset: () => void }) {
   const router = useRouter();
   const [pw, setPw] = useState<string | null>(null);
-  const [pending, start] = useTransition();
+  const { run, isBusy, busy } = useBusy();
   const isAdmin = u.roles.includes("admin");
 
   const reveal = () =>
-    start(async () => {
+    run("reveal", async () => {
       if (pw) return setPw(null);
       const r = await revealPasswordAction(u.id);
       if (!r.ok) return void toast.error(r.error);
@@ -52,13 +53,13 @@ function UserCard({ u, me, onEdit, onReset }: { u: U; me: string; onEdit: () => 
     });
   const copy = (text: string, what: string) => navigator.clipboard.writeText(text).then(() => toast.success(`${what} copied`));
   const copyPw = () =>
-    start(async () => {
+    run("copy", async () => {
       const r = pw ? { ok: true as const, data: pw } : await revealPasswordAction(u.id);
       if (!r.ok) return void toast.error(r.error);
       copy(r.data, "Password");
     });
   const act = (fn: () => Promise<{ ok: boolean; error?: string }>, msg: string) =>
-    start(async () => {
+    run("act", async () => {
       const r = await fn();
       if (!r.ok) return void toast.error(r.error);
       toast.success(msg);
@@ -66,7 +67,7 @@ function UserCard({ u, me, onEdit, onReset }: { u: U; me: string; onEdit: () => 
     });
 
   return (
-    <Card className={cn("gap-3 p-4", !u.isActive && "opacity-60")}>
+    <Card className={cn("gap-3 p-4", !u.isActive && "opacity-60", isBusy("act") && "animate-pulse")}>
       <div className="flex items-start gap-3">
         <Avatar className="size-10"><AvatarFallback className="bg-primary/10 font-semibold text-primary">{initials(u.name)}</AvatarFallback></Avatar>
         <div className="min-w-0 flex-1">
@@ -105,8 +106,8 @@ function UserCard({ u, me, onEdit, onReset }: { u: U; me: string; onEdit: () => 
         <div className="flex items-center gap-2">
           <span className="w-20 text-xs text-muted-foreground">Password</span>
           <code className="flex-1 truncate font-mono">{pw ?? "••••••••••••"}</code>
-          <Button variant="ghost" size="icon-sm" aria-label={pw ? "Hide password" : "Reveal password"} disabled={pending} onClick={reveal}>{pw ? <EyeOff /> : <Eye />}</Button>
-          <Button variant="ghost" size="icon-sm" aria-label="Copy password" disabled={pending} onClick={copyPw}><Copy /></Button>
+          <Button variant="ghost" size="icon-sm" aria-label={pw ? "Hide password" : "Reveal password"} disabled={busy} loading={isBusy("reveal")} onClick={reveal}>{pw ? <EyeOff /> : <Eye />}</Button>
+          <Button variant="ghost" size="icon-sm" aria-label="Copy password" disabled={busy} loading={isBusy("copy")} onClick={copyPw}><Copy /></Button>
         </div>
       </div>
 
@@ -124,6 +125,7 @@ function UserCard({ u, me, onEdit, onReset }: { u: U; me: string; onEdit: () => 
 function UserDialog({ user, onClose }: { user?: U; onClose: () => void }) {
   const router = useRouter();
   const [pending, start] = useTransition();
+  const [genning, startGen] = useTransition();
   const [f, setF] = useState({
     name: user?.name ?? "",
     username: user?.username ?? "",
@@ -134,7 +136,7 @@ function UserDialog({ user, onClose }: { user?: U; onClose: () => void }) {
     capacityHoursPerDay: user?.capacityHoursPerDay ?? 8,
   });
   const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
-  const gen = () => start(async () => { const r = await generatePasswordAction(); if (r.ok) set({ password: r.data }); });
+  const gen = () => startGen(async () => { const r = await generatePasswordAction(); if (r.ok) set({ password: r.data }); });
   const toggleRole = (r: "member" | "qa", on: boolean) => set({ roles: on ? [...new Set([...f.roles, r])] : f.roles.filter((x) => x !== r) });
 
   const submit = () =>
@@ -163,7 +165,7 @@ function UserDialog({ user, onClose }: { user?: U; onClose: () => void }) {
               <Label htmlFor="u-pw">Password</Label>
               <div className="flex gap-2">
                 <Input id="u-pw" className="h-10 font-mono" value={f.password} onChange={(e) => set({ password: e.target.value })} placeholder="8+ characters" />
-                <Button type="button" variant="outline" className="h-10" onClick={gen} disabled={pending}><Sparkles />Generate</Button>
+                <Button type="button" variant="outline" className="h-10" onClick={gen} loading={genning}><Sparkles />Generate</Button>
               </div>
             </div>
           </>
@@ -193,7 +195,7 @@ function UserDialog({ user, onClose }: { user?: U; onClose: () => void }) {
           <Label htmlFor="u-cap">Working hours per day (Mon–Fri)</Label>
           <Input id="u-cap" className="h-10 w-28" type="number" min={1} max={16} value={f.capacityHoursPerDay} onChange={(e) => set({ capacityHoursPerDay: Number(e.target.value) })} />
         </div>
-        <Button size="lg" className="h-11 w-full" disabled={pending || !f.name.trim() || (!user && (!f.username || f.password.length < 8)) || !f.roles.length}>
+        <Button size="lg" className="h-11 w-full" disabled={!f.name.trim() || (!user && (!f.username || f.password.length < 8)) || !f.roles.length} loading={pending}>
           {user ? "Save" : "Create account"}
         </Button>
       </form>
@@ -205,6 +207,7 @@ function ResetDialog({ user, onClose }: { user: U; onClose: () => void }) {
   const router = useRouter();
   const [pw, setPw] = useState("");
   const [pending, start] = useTransition();
+  const [genning, startGen] = useTransition();
   return (
     <ResponsiveDialog open onOpenChange={(o) => !o && onClose()} title={`Reset password for ${user.name}`} description="They’ll be signed out everywhere and need the new password.">
       <form className="space-y-4" onSubmit={(e) => {
@@ -220,9 +223,9 @@ function ResetDialog({ user, onClose }: { user: U; onClose: () => void }) {
       }}>
         <div className="flex gap-2">
           <Input className="h-10 font-mono" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="New password" aria-label="New password" />
-          <Button type="button" variant="outline" className="h-10" onClick={() => start(async () => { const r = await generatePasswordAction(); if (r.ok) setPw(r.data); })}><Sparkles />Generate</Button>
+          <Button type="button" variant="outline" className="h-10" loading={genning} onClick={() => startGen(async () => { const r = await generatePasswordAction(); if (r.ok) setPw(r.data); })}><Sparkles />Generate</Button>
         </div>
-        <Button size="lg" className="h-11 w-full" disabled={pending || pw.length < 8}>Reset password</Button>
+        <Button size="lg" className="h-11 w-full" disabled={pw.length < 8} loading={pending}>Reset password</Button>
       </form>
     </ResponsiveDialog>
   );

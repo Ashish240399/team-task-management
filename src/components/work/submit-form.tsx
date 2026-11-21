@@ -137,7 +137,7 @@ export function SubmitForm({ submissionNumber, qaRequiredDefault, lastFailReason
         <Textarea id="note" value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="Anything QA should know" />
       </div>
 
-      <Button type="submit" size="lg" className="h-11 w-full" disabled={!valid || pending}>
+      <Button type="submit" size="lg" className="h-11 w-full" disabled={!valid} loading={pending}>
         {pending ? "Submitting…" : `Submit #${submissionNumber}`}
       </Button>
     </form>

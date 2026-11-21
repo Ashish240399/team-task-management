@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useState, useTransition } from "react";
+import { useBusy } from "@/hooks/use-busy";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { CalendarOff, Trash2, BarChart3, CalendarRange, Plus } from "lucide-react";
@@ -88,7 +89,7 @@ function WorkDays({ userId, initial, editable }: { userId: string; initial: numb
         })}
       </div>
       {editable && changed && (
-        <Button size="sm" disabled={pending || !days.length} onClick={() => start(async () => {
+        <Button size="sm" disabled={!days.length} loading={pending} onClick={() => start(async () => {
           const r = await setWorkDaysAction(userId, days);
           if (!r.ok) return void toast.error(r.error);
           toast.success("Working days saved");
@@ -104,9 +105,9 @@ export function LeaveList({ userId, leaves, editable, title = "Leave" }: { userI
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [note, setNote] = useState("");
-  const [pending, start] = useTransition();
-  const act = (fn: () => Promise<{ ok: boolean; error?: string }>, msg: string) =>
-    start(async () => {
+  const { run, isBusy, busy } = useBusy();
+  const act = (key: string, fn: () => Promise<{ ok: boolean; error?: string }>, msg: string) =>
+    run(key, async () => {
       const r = await fn();
       if (!r.ok) return void toast.error(r.error);
       toast.success(msg);
@@ -120,17 +121,17 @@ export function LeaveList({ userId, leaves, editable, title = "Leave" }: { userI
           <li key={l.id} className="flex items-center gap-2 rounded-md bg-muted/50 px-2 py-1.5 text-sm">
             <CalendarOff className="size-4 text-muted-foreground" />
             <span className="flex-1">{l.name && <b>{l.name} · </b>}{fmtDate(l.from, { day: "numeric", month: "short" })}{l.to !== l.from && ` → ${fmtDate(l.to, { day: "numeric", month: "short", year: "numeric" })}`}{l.note && <span className="text-muted-foreground"> · {l.note}</span>}</span>
-            {editable && <Button variant="ghost" size="icon-xs" aria-label="Remove" disabled={pending} onClick={() => act(() => deleteLeaveAction(l.id), "Removed")}><Trash2 /></Button>}
+            {editable && <Button variant="ghost" size="icon-xs" aria-label="Remove" disabled={busy} loading={isBusy(`del:${l.id}`)} onClick={() => act(`del:${l.id}`, () => deleteLeaveAction(l.id), "Removed")}><Trash2 /></Button>}
           </li>
         ))}
         {!leaves.length && <li className="text-sm text-muted-foreground">None.</li>}
       </ul>
       {editable && (
-        <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); act(() => addLeaveAction({ userId, from, to: to || from, note }), "Added"); setFrom(""); setTo(""); setNote(""); }}>
+        <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); act("add", () => addLeaveAction({ userId, from, to: to || from, note }), "Added"); setFrom(""); setTo(""); setNote(""); }}>
           <div className="space-y-1"><Label className="text-xs">From</Label><Input type="date" className="h-9 w-36" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
           <div className="space-y-1"><Label className="text-xs">To</Label><Input type="date" className="h-9 w-36" min={from} value={to} onChange={(e) => setTo(e.target.value)} /></div>
           <Input className="h-9 min-w-32 flex-1" placeholder="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} aria-label="Note" />
-          <Button size="sm" className="h-9" disabled={pending || !from}><Plus />Add</Button>
+          <Button size="sm" className="h-9" disabled={!from || (busy && !isBusy("add"))} loading={isBusy("add")}><Plus />Add</Button>
         </form>
       )}
     </div>
