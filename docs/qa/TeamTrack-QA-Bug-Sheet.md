@@ -6,7 +6,7 @@ Live, editable version (with Status dropdowns): https://claude.ai/artifact/Mrr6o
 
 | High | Medium | Low | Total |
 | ---: | ---: | ---: | ---: |
-| 5 | 19 | 44 | 68 |
+| 5 | 20 | 44 | 69 |
 
 ## Summary
 
@@ -36,6 +36,7 @@ Live, editable version (with Status dropdowns): https://claude.ai/artifact/Mrr6o
 | BUG-46 | Medium | Approvals | Rejecting a request gives the person no reason | UX | Open |
 | BUG-47 | Medium | Notifications | Removing leave doesn't notify the person | Bug | Open |
 | BUG-48 | Medium | Dashboard | "Needs attention" says all clear while work is blocked | Bug | Open |
+| BUG-69 | Medium | Notifications / Deadlines | Changing a previously alerted deadline suppresses the next deadline reminder | Bug | Open |
 | BUG-17 | Low | Audit log | Audit entries are hard to read | UX | Open |
 | BUG-18 | Low | Settings | Settings error shows raw validator text and no field name | UX | Open |
 | BUG-19 | Low | Forms | Several validations appear only as a toast after submit | UX | Open |
@@ -682,8 +683,81 @@ Live, editable version (with Status dropdowns): https://claude.ai/artifact/Mrr6o
 **Expected:** Parent shows Paused (or a summary).
 **Actual:** Parent row shows In Progress.
 
-## Not covered
+### BUG-69 · Medium · Changing a previously alerted deadline suppresses the next deadline reminder
+**Area:** Notifications / Deadlines · **Type:** Bug · **Status:** Open
 
-- Time-based behaviour: timer auto-pause after 10 h, midnight split, daily cron job, deadline alerts.
-- Developer fixing a QA-failed item and the QA tester passing it (needs another member → QA sign-in round).
-- Browsers other than the Claude desktop browser pane; installed PWA / offline; two people editing at once.
+**Verification level:** Reproduced locally with the real date-change action and real projection/notification job; database and notification transports mocked, dates simulated. No production deadline was changed and no live cron was invoked.
+
+**Steps**
+1. Active test project has deadline 24 Nov. Run the projection job with today = 21 Nov; the three-day reminder is sent and `deadlineNotified` becomes true.
+2. Through `changeProjectDateAction`, reschedule the deadline to 10 Dec with a reason. Confirm the new deadline and date-history entry save.
+3. Run the job again with today = 7 Dec, three days before the new deadline.
+
+**Expected:** A new `deadline_soon` reminder for 10 Dec. Deduplication should apply to the same deadline, not every future deadline on that project.
+
+**Actual:** Only the original November reminder exists. The December deadline receives no reminder because the old `deadlineNotified = true` survives the date change.
+
+**Evidence:** `src/server/deadline-change-qa.test.ts` was run first as a normal test: **expected two deadline alerts, got one**, at the final reminder-count assertion. It is now explicitly tagged `it.fails` as a known-defect test, not a passing feature or a fix. Remove `.fails` when fixing the defect. `changeProjectDateAction` updates the date/history but does not reset the flag; `persistProjections` suppresses the new reminder whenever the flag is already true.
+
+**Suggested fix:** Clear/recompute the reminder marker when the deadline changes, or persist the specific deadline value last notified. Preserve deduplication for unchanged dates.
+
+## Follow-up QA · 21 Nov 2026
+
+This follow-up uses admin and isolated test-account sessions in **Google Chrome on Windows**, plus local automated tests against this checkout. **A local or simulated pass is not a live end-to-end pass.** Existing bug statuses are unchanged; source-confirmed BUG-69 brings the total to 69. This repository file is updated; the Claude-hosted editable artifact linked above has not been synchronized.
+
+### Verification results
+
+- Baseline: **232 tests passed in 38 files**.
+- Added: **56 passing automated tests plus one explicitly expected failure in six files**, including **7,632 calendar/planner input combinations** inside two matrix tests.
+- Final full suite: **288 passed / 1 expected fail, 289 total in 44 files** (`npm test -- --reporter=dot`, 22:19 IST, exit 0). BUG-69 is the expected failure; it is not a passing feature or a fix. Its initial ordinary run failed at the intended second-alert assertion (expected 2, got 1).
+- Final `npm run typecheck` and `npm run lint`: passed. No application behavior was changed.
+- Reproducible tests: `src/lib/domain/qa-remaining.test.ts`, `src/app/api/cron/route.test.ts`, `src/server/jobs.test.ts`, `src/lib/domain/pwa-qa.test.ts`, `src/components/reports/qa-controls.test.tsx`, and `src/server/deadline-change-qa.test.ts`.
+- Environment: installed the lockfile dependencies with `npm ci --no-audit --no-fund`. npm warns that Node 22.20.0 is below jsdom 31's declared supported version; the checks nevertheless completed successfully. Rerun on a supported Node version before using this as release evidence.
+
+### Remaining-scenario checklist
+
+| ID | Requested scenario | Result and evidence | Still needed for live acceptance |
+| --- | --- | --- | --- |
+| FOLLOW-01 | Developer fixes failed work → tester passes → Ready for prod | **Pass — live, distinct accounts, plus domain checks.** `testuser2` fixed issue #1, started rework and submitted #2 to QA; `qatest_tester` started QA, was blocked from finishing with 1 waiting retest, verified the issue and finished testing. Persisted task is Ready for prod; history #2 is QA Passed by QA-TEST Tester at 22:04 IST, developed by test user2. Timers stopped. testuser2's Notifications also contains the Ready for prod event. This exercises seeded workflow data, not a real code fix. | Retain BUG-01/03/44 separately: a successful normal path does not close those defects. |
+| FOLLOW-02 | Member with QA role tries to QA their own work | **Pass — live task-action/queue guard, plus domain denial test.** Admin created dedicated `QA-TEST member self-QA guard 21 Nov` through a previewed change request (project estimate 17 → 17.5 h), assigned to QA-TEST Tester. As `qatest_tester`, started development and submitted #1 with QA required. Persisted task is Ready for QA, assignee/developer both QA-TEST Tester, with no Start QA action in its detail sheet. The same user's QA queue shows 0 ready and excludes the item. | No hidden/direct server action was forced; the normal UI blocks initiating the attempt. This does not close BUG-01: admin/submission-author handling is a different case. |
+| FOLLOW-03 | testuser1 acknowledges and delivers a dependency as provider | **Pass — live provider/requester cycle, plus domain checks.** The request from `testuser2` appeared under testuser1's Requested from me. Acknowledge saved as Acknowledged; delivery note + Send saved as Delivered. Provider card then offered no resolve/acknowledge/deliver actions. As actual requester `testuser2`, Got it — resolve removed the waiting card and moved the item from Blocked to Paused with Resume; no timer started. Requester Notifications contains both acknowledgement and delivery events with the correct item link. | No remaining normal-path gap for this scenario. Admin substitution was not used for the tested provider/requester actions. |
+| FOLLOW-04 | Timer auto-pause after 10 hours | **Pass — simulated clock.** 599, 600, 601 and 1,440-minute runs tested. Work is capped at 600 minutes; runs beyond cutoff are marked for review and get the auto-pause reason. | Observe a genuinely elapsed live timer and its database/UI state. Exactly 600 minutes is not flagged auto-paused; the implementation acts when the cutoff is exceeded. |
+| FOLLOW-05 | Midnight split | **Pass — simulated clock.** A 19:00 IST start splits at midnight; the prior day receives 300 minutes and the next receives the remaining capped minutes. Existing same-day and IST-boundary tests also pass. | Verify live persistence and report totals across an actual IST midnight. |
+| FOLLOW-06 | Daily cron | **Pass — mocked handler.** Unauthorized request is rejected before DB access; running timers are checked; paused count and projection refresh verified. Configured schedule is `30 18 * * *` (00:00 IST). No production cron was invoked. | Confirm actual Vercel invocation logs, configured secret and resulting persisted updates. |
+| FOLLOW-07 | Deadline/risk alerts | **Partial — automated normal paths pass; rescheduling defect found.** Mocked-job checks cover 0/1/2/3 days remaining, exclusion for overdue/4-day cases, unchanged-date deduplication, worsening active-project risk and on-hold suppression. **BUG-69:** real date-change action + job reproduction confirms a previously alerted project never receives a new deadline reminder after rescheduling. | Fix/retest BUG-69; verify deployed scheduled execution and receipt by live members/admins. |
+| FOLLOW-08 | Weekly backup reminder | **Pass — mocked handler.** First reminder sent and timestamp stored; no repeat at six days; reminder sent again after seven days. Implementation threshold is older than 6.5 days. | Observe actual weekly delivery and saved reminder timestamp. |
+| FOLLOW-09 | Installing the app | **Partial — live UI, automation blocked.** Chrome offers Install TeamTrack. Attempting to inspect its install prompt stopped Computer Use because it could not reliably verify the current browser URL. This is an automation limitation, not an app defect. | Complete installation, launch standalone, and verify navigation/session behavior. No successful installation was observed; the blocker was not bypassed. |
+| FOLLOW-10 | Offline behavior | **Pass — isolated worker simulation.** Worker caches shell assets; removes old cache; serves offline fallback for failed navigation; uses fresh online pages without caching private page data; ignores POST and cross-origin requests. | Test an installed browser with network disabled, reload/deep link/reconnect, and confirm expected inability to edit offline. This simulation does not establish browser registration or cache readiness. |
+| FOLLOW-11 | Browser push | **Pass — isolated worker simulation.** Notification payload/defaults, existing-window focus and new-window opening tested. No actual push subscription or message was created. | Opt in on a real browser, verify subscription saved, send a real notification, check delivery and click destination; also check denied permission behavior. |
+| FOLLOW-12 | Login lockout: five wrong passwords | **Pass — live lock trigger, enforcement and admin recovery, plus domain expiry boundaries.** On `testuser1`, attempts 1–4 returned Wrong username or password; attempt 5 locked the account for 15 minutes. Correct password while locked was rejected. Admin list showed Locked; its normal Unlock action removed the lock, and the correct password then led to My work successfully. No password reset was used. | Natural elapsed expiry has not been observed live; exact expiry is covered by domain tests. |
+| FOLLOW-13 | Other browsers/devices | **Partial — live desktop Chrome.** Admin and a separate incognito session exercised all three test-account logins, work/QA/dependency flows, Notifications and sampled reports, extending the original Claude-browser coverage. | Firefox/Edge/Safari as applicable and a real phone. The separate sessions use the same Chrome engine; they are not cross-browser/device coverage. |
+| FOLLOW-14 | Two people editing at once | **Not tested live.** | Use two independent authenticated sessions to edit the same record and check conflicts, updates and duplicate submissions. Two tabs sharing an admin session would not establish this. |
+| FOLLOW-15 | Daily report person/date controls | **Pass — sampled live controls.** All three available people reached: QA-TEST Tester (1 m), test user1 (0 m, empty state/CSV disabled), test user2 (59 m, CSV enabled), at the time of the report check. Previous day moves testuser2 to 20 Nov with 0 m; Next day returns to 21 Nov and is then disabled. | Complete custom-date/CSV-content checks and remaining report combinations. Person selection as admin is not a login as that person. |
+| FOLLOW-16 | Every report date preset | **Pass — rendered component tests.** All four presets on Timesheet, Scorecard and person-profile paths (12 cases), preserving the existing person query. Custom boundaries, reversed-range input constraints, leap-day and year boundaries tested. | Live navigation/data recomputation for every preset on each page. These tests mount the shared control with mocked routing; they do not query the live reports. |
+| FOLLOW-17 | Every column sort | **Pass — rendered Scorecard tests.** All nine metric columns sorted ascending and descending against intentionally unordered three-person data (18 sort actions). | Live/browser integration and null/tie cases; other sortable controls and unrelated dropdowns remain unexhausted. |
+| FOLLOW-18 | Planner maths across hours, capacity, leave and holidays | **Pass — domain matrix.** 1,536 capacity cases: all 128 workweek masks × 0.5/4/8 h/day × four absence setups. 6,096 scheduling cases: 127 nonempty workweeks × three capacities × four absence setups × 0.5/1/1.5/3 working days of effort. Independent date enumeration checks inclusive capacity and start/finish, including overlapping leave+holiday without double subtraction. | Live setting/persistence/report integration; further multi-person queues, dependency graphs and large horizon/zero-capacity boundaries. Existing dedicated projection tests cover selected queue/dependency/start-date cases, not all combinations. |
+
+### Live evidence and account-switching progress
+
+- The retained admin session exposes `testuser1`, `testuser2`, and `qatest_tester`. Following the user's explicit request to test other-account logins, existing test-account credentials were read through the app's audited reveal controls and kept out of this sheet. No credentials were reset and no account roles were changed.
+- Initial admin QA queue: **0 testing, 0 ready**, with one recently-failed card showing **Done** and an open issue. This is consistent with the previously documented Done/reopened-issue findings; it was not evidence of a successful QA loop.
+- Initially, subtask `QA-TEST Signup form validation` in `QA-TEST Project Alpha` was **QA Failed**, assigned to **test user2**, with **#1 QA-TEST Email accepts "a@b"** open. The completed developer/QA round below supersedes that initial state. No admin rework was substituted for a developer-account test.
+- **Live login passed: `testuser1`.** Correct credentials led to My work, with one assigned To Do item and no incoming dependencies. Logged out successfully afterward.
+- **Live login passed: `testuser2`.** Correct credentials led to My work in the isolated session; failed work, resubmission, requester resolution and Notifications were subsequently exercised. Admin remains signed in separately.
+- Automatic approval review rejected an attempt to reveal the **admin** password as unnecessary and not specifically authorized. That action was not retried or worked around; the separate test session preserves admin access without it.
+- **Live developer rework/resubmission passed: `testuser2`.** Raised `QA-TEST follow-up 21 Nov: provide the signup email validation API contract for provider-side QA.` to `testuser1` from the email-check item; default nonparallel request made the item Blocked. On the separate failed signup-validation item, marked issue #1 Fixed — retest with an explicit fixture-only note, started rework, then submitted #2 with Yes, QA can start. The saved dashboard shows Ready for QA, QA round 2 and 1 to retest; no running timer remains. The existing repository HEAD commit was used as an explicitly labeled fixture reference, not a claim that product code was fixed.
+- **Live provider/requester cycle passed.** As `testuser1`, Acknowledge persisted as Acknowledged and the delivery note + Send persisted as Delivered. As `testuser2`, Got it — resolve removed the waiting card and unblocked `QA-TEST proposed: email check` (`6b01bbd957f00e956e9439ce`) to Paused with Resume. Notification links for acknowledgement and delivery point to this item. No timer was started by resolution.
+- **Live QA loop passed: `qatest_tester`.** Signed in successfully; submission #2 appeared in Ready for QA with 1 to retest. Start QA moved it to In QA with a QA timer. Attempting Finish testing before verification returned **“Retest the fixed issues first (1 waiting)”** and kept the item In QA. Verify persisted issue #1 as Verified, with 0 open / 0 to retest / 1 verified. Finish testing returned Ready for prod ✅. Persisted header is Ready for prod and history #2 says QA ✅ Passed, developed by test user2 and Passed by QA-TEST Tester at 22:04 IST. No QA timer remained.
+- The initial user-completed sign-in request was superseded by the user's explicit instruction to test other-user logins. Existing test credentials were used; passwords are not recorded here.
+- **Live own-work guard:** created `QA-TEST member self-QA guard 21 Nov` (`6b01c8c1d4e2c4fbb7180b04`) through Change request → Preview impact → Apply. Planned scope changed from 17 to 17.5 h with projected finish unchanged. QA-TEST Tester developed/submitted it; it remains Ready for QA as a retained self-QA fixture. Its own developer has no Start QA button and sees 0 ready in their QA queue. The commit reference is labeled as a workflow fixture. No timer is left running.
+- **Live lockout/recovery:** wrong attempts 1–4 failed without locking, attempt 5 locked `testuser1` for 15 minutes, and a correct password while locked was rejected. Admin saw Locked and used Unlock; successful login as testuser1 was then verified. No credentials were changed. Natural expiry remains a simulated-clock check.
+- **Recipient notification receipt:** testuser2's Notifications contains the Ready for prod event for `QA-TEST Signup form validation`, plus the new dependency acknowledgement/delivery events. This confirms in-app notification persistence/visibility, not browser push delivery.
+
+## Not covered end to end
+
+- Real elapsed 10-hour/midnight behavior; deployed cron execution and real deadline/weekly reminder delivery.
+- Completed PWA installation, genuine offline/reconnect and real push subscription/delivery. Browser URL verification blocked the install-prompt interaction.
+- Natural 15-minute lockout expiry (admin recovery was tested live).
+- A real phone, remaining browsers, concurrent independent editors, every unrelated dropdown/custom range, and all planner graphs/edge cases.
+
+Use the follow-up checklist above for the automated coverage now available; do not mark these live acceptance gaps as passed solely from unit tests.
