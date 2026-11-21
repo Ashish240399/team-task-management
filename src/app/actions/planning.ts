@@ -65,12 +65,13 @@ export async function applyChangeRequestAction(projectId: string, input: z.input
 
     const pv = await preview(projectId, v.changes);
     const from = project.baselineVersion ?? 0;
-    const cr = await ChangeRequest.create({ projectId, title: v.title, reason: v.reason, changes: v.changes, appliedBy: admin.id, baselineFrom: from, finishBefore: pv.before.finish, finishAfter: pv.after.finish, hoursBefore: pv.before.totalHours, hoursAfter: pv.after.totalHours });
+    const requestedAt = new Date(v.requestedAt);
+    const cr = await ChangeRequest.create({ projectId, title: v.title, reason: v.reason, changes: v.changes, appliedBy: admin.id, origin: v.origin, requestedBy: v.requestedBy, requestedAt, baselineFrom: from, finishBefore: pv.before.finish, finishAfter: pv.after.finish, hoursBefore: pv.before.totalHours, hoursAfter: pv.after.totalHours });
 
     const affected = new Set<string>();
     for (const c of v.changes) {
       if (c.kind === "add") {
-        const item = await WorkItem.create({ projectId, parentId: c.parentId ?? null, type: c.parentId ? "subtask" : "task", title: c.title, description: c.description ?? "", assigneeId: c.assigneeId, estimateHours: c.estimateHours, priority: c.priority, addedViaCrId: cr._id, tags: ["Added mid-project"] });
+        const item = await WorkItem.create({ projectId, parentId: c.parentId ?? null, type: c.parentId ? "subtask" : "task", title: c.title, description: c.description ?? "", assigneeId: c.assigneeId, estimateHours: c.estimateHours, priority: c.priority, addedViaCrId: cr._id, tags: ["Added mid-project"], origin: v.origin, requestedBy: v.requestedBy, requestedAt });
         await activity(item.id, admin.id, `added via change request “${v.title}” (est ${c.estimateHours} h)`);
         await recomputeParent(item.parentId);
         affected.add(c.assigneeId);
@@ -91,7 +92,7 @@ export async function applyChangeRequestAction(projectId: string, input: z.input
     cr.baselineTo = to ?? from;
     await cr.save();
     await audit(admin.id, "changeRequest", cr.id, "apply", { finish: pv.before.finish, hours: pv.before.totalHours }, { finish: pv.after.finish, hours: pv.after.totalHours, title: v.title });
-    await notify([...affected], { type: "scope_change", text: `${project.name}: scope changed — “${v.title}”. Check your assignments.`, href: `/projects/${projectId}` }, admin.id);
+    await notify([...affected], { type: "scope_change", text: `${project.name}: scope changed — “${v.title}” (requested by ${v.requestedBy}). Check your assignments.`, href: `/projects/${projectId}` }, admin.id);
     refresh();
     return { baseline: to };
   });

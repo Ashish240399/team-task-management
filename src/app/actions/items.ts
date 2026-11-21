@@ -9,6 +9,7 @@ import { Comment, Dependency, Project, TimeLog, User, WorkItem } from "@/server/
 import { assertCanView, loadItem, recomputeParent } from "@/server/work";
 import { commentSchema, itemSchema, proposeSchema } from "@/lib/validation";
 import { extractMentions } from "@/lib/domain/mentions";
+import { defaultOrigin, resolveOrigin } from "@/lib/domain/origin";
 import type { z } from "zod";
 
 type ItemInput = z.input<typeof itemSchema>;
@@ -39,7 +40,16 @@ export async function createItemAction(projectId: string, parentId: string | nul
         throw new UserError("Time is already logged on this task, so it can't be split into subtasks.");
       }
     }
-    const item = await WorkItem.create({ ...v, projectId, parentId, type: parentId ? "subtask" : "task" });
+    // Who asked and when: explicit values win, then the parent task's, then the project-status default.
+    const status = (await Project.findById(projectId, { status: 1 }).lean())?.status ?? "planning";
+    const parent = parentId ? await WorkItem.findById(parentId).lean() : null;
+    const inherited = parent ? resolveOrigin(parent, admin.name) : null;
+    const request = {
+      origin: v.origin ?? inherited?.origin ?? defaultOrigin(status),
+      requestedBy: v.requestedBy ?? inherited?.requestedBy ?? admin.name,
+      requestedAt: v.requestedAt ? new Date(v.requestedAt) : inherited ? new Date(inherited.requestedAt) : new Date(),
+    };
+    const item = await WorkItem.create({ ...v, ...request, projectId, parentId, type: parentId ? "subtask" : "task" });
     await activity(item.id, admin.id, `created this ${item.type} (est ${v.estimateHours} h)`);
     await audit(admin.id, "workItem", item.id, "create", null, v);
     await notify([v.assigneeId], { type: "assigned", text: `You were assigned "${item.title}" (${v.estimateHours} h)`, href: href(projectId, item._id) }, admin.id);
@@ -62,7 +72,11 @@ export async function updateItemAction(itemId: string, input: ItemInput) {
       throw new UserError("This project is Active — change estimates through a Change Request.");
     }
     const reassigned = before.assigneeId !== v.assigneeId;
-    Object.assign(item, v);
+    const prevReq = resolveOrigin(item, admin.name);
+    Object.assign(item, { ...v, requestedAt: v.requestedAt ? new Date(v.requestedAt) : item.requestedAt });
+    if (v.origin && (v.origin !== prevReq.origin || v.requestedBy !== prevReq.requestedBy)) {
+      await activity(item.id, admin.id, `marked as ${v.origin === "original" ? "original scope" : v.origin === "late_missed" ? "late — missed" : "late — requested"} by ${v.requestedBy ?? prevReq.requestedBy}`);
+    }
     await item.save();
     if (reassigned) {
       const u = await User.findById(v.assigneeId, { name: 1 }).lean();
@@ -83,7 +97,7 @@ export async function proposeSubtaskAction(parentId: string, input: z.input<type
     const parent = await loadItem(parentId);
     if (parent.parentId) throw new UserError("Subtasks can't have their own subtasks.");
     if (!parent.assigneeId?.equals(user.id)) throw new UserError("You can only propose subtasks under your own task.");
-    const item = await WorkItem.create({ ...v, projectId: parent.projectId, parentId, type: "subtask", assigneeId: user.id, isProposed: true, proposedBy: user.id, priority: parent.priority });
+    const item = await WorkItem.create({ ...v, projectId: parent.projectId, parentId, type: "subtask", assigneeId: user.id, isProposed: true, proposedBy: user.id, priority: parent.priority, origin: "late_missed", requestedBy: user.name, requestedAt: new Date() });
     await activity(parent.id, user.id, `proposed a subtask "${v.title}"`);
     const admins = await User.find({ roles: "admin", isActive: true }, { _id: 1 }).lean();
     await notify(admins.map((a) => a._id.toString()), { type: "proposed_subtask", text: `${user.name} proposed a subtask: "${v.title}"`, href: href(parent.projectId, item._id) });

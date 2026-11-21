@@ -76,6 +76,9 @@ export async function convertDependencyAction(depId: string, input: { title: str
       priority: requesterItem.priority,
       fromDependencyId: dep._id,
       tags: ["From dependency"],
+      origin: "late_missed",
+      requestedBy: admin.name,
+      requestedAt: new Date(),
       blockedByItemIds: [],
     });
     requesterItem.blockedByItemIds = [...(requesterItem.blockedByItemIds ?? []), task._id];

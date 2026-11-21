@@ -18,7 +18,7 @@ export async function createProjectAction(input: z.input<typeof projectSchema>) 
     const admin = await adminActor();
     const v = projectSchema.parse(input);
     if (await Project.exists({ code: v.code })) throw new UserError(`The code ${v.code} is already used.`);
-    const p = await Project.create({ ...v, startDate: day(v.startDate), deadline: day(v.deadline) });
+    const p = await Project.create({ ...v, startDate: day(v.startDate), deadline: day(v.deadline), requestedBy: v.requestedBy ?? admin.name, requestedAt: v.requestedAt ? new Date(v.requestedAt) : new Date() });
     await audit(admin.id, "project", p.id, "create", null, v);
     if (v.status === "active") await saveBaseline(p._id, null);
     await notify(v.memberIds, { type: "added_to_project", text: `You were added to ${v.name}`, href: `/projects/${p.id}` }, admin.id);

@@ -6,7 +6,8 @@ import { UserError, type CurrentUser } from "./auth";
 import { serialize } from "./serialize";
 import { calendars, getProjection } from "./planning";
 import { getSettings, assertCanView } from "./work";
-import { itemMinutes } from "./queries";
+import { itemMinutes, adminName } from "./queries";
+import { lateSummary, resolveOrigin } from "@/lib/domain/origin";
 import { computeMetrics, type MetricItem, type Metrics } from "@/lib/domain/metrics";
 import { buildTimesheet } from "@/lib/domain/timesheet";
 import { workload } from "@/lib/domain/workload";
@@ -32,7 +33,7 @@ export async function projectPlan(user: CurrentUser, projectId: string) {
     finish: proj.projects[projectId]?.finish ?? null,
     health: (proj.projects[projectId]?.health ?? "on_track") as Health,
     items,
-    changeRequests: serialize<{ id: string; title: string; reason: string; changes: { kind: string; title?: string; itemId?: string; estimateHours?: number }[]; appliedAt: string; baselineFrom: number; baselineTo: number; finishBefore: string | null; finishAfter: string | null; hoursBefore: number; hoursAfter: number }[]>(crs),
+    changeRequests: serialize<{ id: string; title: string; reason: string; origin: string | null; requestedBy: string | null; requestedAt: string | null; changes: { kind: string; title?: string; itemId?: string; estimateHours?: number }[]; appliedAt: string; baselineFrom: number; baselineTo: number; finishBefore: string | null; finishAfter: string | null; hoursBefore: number; hoursAfter: number }[]>(crs),
     baselines: serialize<{ id: string; version: number; totalHours: number; projectedFinish: string | null; createdAt: string; deadline: string }[]>(baselines),
   };
 }
@@ -166,6 +167,7 @@ export async function projectReport(user: CurrentUser, projectId: string) {
     User.find({}, { name: 1 }).lean(),
   ]);
   const name = (id?: Types.ObjectId | null) => (id ? users.find((u) => u._id.equals(id))?.name ?? "" : "");
+  const admin = await adminName();
   const rows = leaves.map((i) => {
     const m = mins.get(i._id.toString()) ?? { dev: 0, rework: 0, qa: 0 };
     const actual = m.dev + m.rework;
@@ -183,8 +185,10 @@ export async function projectReport(user: CurrentUser, projectId: string) {
       variancePct: est ? Math.round(((actual - est) / est) * 100) : 0,
       qaFails: subs.filter((s) => s.workItemId.equals(i._id) && s.qa?.result === "fail").length,
       addedMidProject: !!i.addedViaCrId,
+      ...resolveOrigin(i as Parameters<typeof resolveOrigin>[0], admin),
     };
   });
+  const late = lateSummary(rows.map((r) => ({ origin: r.origin, requestedBy: r.requestedBy, estimateHours: r.estimateMin / 60, loggedMin: r.actualMin })));
   const loop = subs.map((s) => ({
     itemId: s.workItemId.toString(),
     itemTitle: items.find((i) => i._id.equals(s.workItemId))?.title ?? "",
@@ -197,7 +201,7 @@ export async function projectReport(user: CurrentUser, projectId: string) {
     qaReason: s.qa?.reason ?? null,
     qaBy: name(s.qa?.userId),
   }));
-  return { project: { id: p._id.toString(), name: p.name, code: p.code }, rows, loop };
+  return { project: { id: p._id.toString(), name: p.name, code: p.code }, rows, loop, late };
 }
 
 // ── approvals (screen 17) ──────────────────────────────

@@ -1,6 +1,7 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from "mongoose";
 import { STATUSES } from "@/lib/domain/workflow";
 import { DEP_STATUSES } from "@/lib/domain/dependencies";
+import { ORIGINS } from "@/lib/domain/origin";
 
 const { ObjectId } = Schema.Types;
 const PRIORITIES = ["low", "medium", "high", "critical"] as const;
@@ -66,6 +67,8 @@ const projectSchema = new Schema(
     memberIds: [{ type: ObjectId, ref: "User" }],
     archived: { type: Boolean, default: false },
     baselineVersion: { type: Number, default: 0 },
+    requestedBy: { type: String, default: null },
+    requestedAt: { type: Date, default: null },
     health: { type: String, enum: ["on_track", "at_risk", "will_miss", null], default: null },
     projectedFinish: { type: String, default: null },
     deadlineNotified: { type: Boolean, default: false },
@@ -100,6 +103,9 @@ const workItemSchema = new Schema(
     addedViaCrId: { type: ObjectId, ref: "ChangeRequest", default: null },
     fromDependencyId: { type: ObjectId, ref: "Dependency", default: null },
     estimateNotified: { type: [Number], default: [] },
+    origin: { type: String, enum: [...ORIGINS, null], default: null },
+    requestedBy: { type: String, default: null },
+    requestedAt: { type: Date, default: null },
     projectedStart: { type: String, default: null },
     projectedFinish: { type: String, default: null },
   },
@@ -271,6 +277,9 @@ const changeRequestSchema = new Schema({
   finishAfter: { type: String, default: null },
   hoursBefore: Number,
   hoursAfter: Number,
+  origin: { type: String, enum: [...ORIGINS, null], default: null },
+  requestedBy: { type: String, default: null },
+  requestedAt: { type: Date, default: null },
 });
 export const ChangeRequest = model("ChangeRequest", changeRequestSchema);
 

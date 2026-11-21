@@ -1,11 +1,13 @@
 import "server-only";
 import { Types } from "mongoose";
 import { connectDb } from "./db";
-import { Activity, Comment, Dependency, Notification, Project, Submission, TimeLog, User, WorkItem } from "./models";
+import { Activity, ChangeRequest, Comment, Dependency, Notification, Project, Submission, TimeLog, User, WorkItem } from "./models";
 import { UserError, type CurrentUser } from "./auth";
 import { serialize } from "./serialize";
 import { assertCanView, getRunningLog, getSettings } from "./work";
 import { getProjection } from "./planning";
+import { resolveOrigin, type Origin } from "@/lib/domain/origin";
+import { cache } from "react";
 import { workDateOf, startOfWorkDate } from "@/lib/domain/time";
 import { dailyReport, taskTimeReport } from "@/lib/domain/reports";
 import { canQaItem, canWorkOnItem } from "@/lib/domain/permissions";
@@ -36,7 +38,22 @@ export type ItemRow = {
   hasSubtasks?: boolean;
   tags?: string[];
   blockedByItemIds?: string[];
+  origin: Origin;
+  requestedBy: string;
+  requestedAt: string;
 };
+
+/** The admin's name — the default requester for anything without one. */
+export const adminName = cache(async () => (await User.findOne({ roles: "admin" }, { name: 1 }).sort({ createdAt: 1 }).lean())?.name ?? "Team lead");
+
+/** Names used before as requesters, for the "Requested by" suggestions. */
+export async function knownRequesters(): Promise<string[]> {
+  await connectDb();
+  const [a, b, c] = await Promise.all([WorkItem.distinct("requestedBy"), ChangeRequest.distinct("requestedBy"), Project.distinct("requestedBy")]);
+  const seen = new Map<string, string>();
+  for (const n of [await adminName(), ...a, ...b, ...c]) if (typeof n === "string" && n.trim()) seen.set(n.trim().toLowerCase(), seen.get(n.trim().toLowerCase()) ?? n.trim());
+  return [...seen.values()].sort((x, y) => x.localeCompare(y));
+}
 
 export async function itemMinutes(itemIds: Types.ObjectId[]) {
   if (!itemIds.length) return new Map<string, { dev: number; rework: number; qa: number }>();
@@ -59,9 +76,11 @@ async function toRows(items: Record<string, unknown>[]): Promise<ItemRow[]> {
   const mins = await itemMinutes(ids);
   const parents = await WorkItem.find({ parentId: { $in: ids }, isProposed: false }, { parentId: 1 }).lean();
   const parentSet = new Set(parents.map((p) => p.parentId!.toString()));
+  const admin = await adminName();
   return items.map((i) => {
     const m = mins.get(String(i._id));
-    return { ...serialize<ItemRow>(i), loggedMin: m ? m.dev + m.rework : 0, hasSubtasks: parentSet.has(String(i._id)) };
+    const req = resolveOrigin(i as Parameters<typeof resolveOrigin>[0], admin);
+    return { ...serialize<ItemRow>(i), ...req, loggedMin: m ? m.dev + m.rework : 0, hasSubtasks: parentSet.has(String(i._id)) };
   });
 }
 
@@ -253,8 +272,13 @@ export async function projectDetail(user: CurrentUser, id: string) {
   const rows = await toRows(items);
   const members = await User.find({ _id: { $in: p.memberIds ?? [] } }, { name: 1, username: 1, roles: 1 }).sort({ name: 1 }).lean();
   const card = (await projectCards(user)).find((c) => c.id === id);
+  const admin = await adminName();
   return {
-    project: serialize<ProjectCard & { dateHistory: { field: string; from: string; to: string; reason: string; by: string; at: string }[] }>(p),
+    project: {
+      ...serialize<ProjectCard & { dateHistory: { field: string; from: string; to: string; reason: string; by: string; at: string }[] }>(p),
+      requestedBy: (p.requestedBy as string | null)?.trim() || admin,
+      requestedAt: new Date((p.requestedAt as Date | null) ?? (p.createdAt as Date)).toISOString(),
+    },
     stats: card,
     items: rows,
     members: serialize<UserLite[]>(members),
