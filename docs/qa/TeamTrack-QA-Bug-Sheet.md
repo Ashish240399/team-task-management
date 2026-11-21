@@ -6,7 +6,7 @@ Live, editable version (with Status dropdowns): https://claude.ai/artifact/Mrr6o
 
 | High | Medium | Low | Total |
 | ---: | ---: | ---: | ---: |
-| 5 | 20 | 44 | 69 |
+| 5 | 21 | 44 | 70 |
 
 ## Summary
 
@@ -37,6 +37,7 @@ Live, editable version (with Status dropdowns): https://claude.ai/artifact/Mrr6o
 | BUG-47 | Medium | Notifications | Removing leave doesn't notify the person | Bug | Open |
 | BUG-48 | Medium | Dashboard | "Needs attention" says all clear while work is blocked | Bug | Open |
 | BUG-69 | Medium | Notifications / Deadlines | Changing a previously alerted deadline suppresses the next deadline reminder | Bug | Open |
+| BUG-70 | Medium | Reports / Capacity | Daily report shows a full workday of capacity on a nonworking day | Bug | Open |
 | BUG-17 | Low | Audit log | Audit entries are hard to read | UX | Open |
 | BUG-18 | Low | Settings | Settings error shows raw validator text and no field name | UX | Open |
 | BUG-19 | Low | Forms | Several validations appear only as a toast after submit | UX | Open |
@@ -701,9 +702,27 @@ Live, editable version (with Status dropdowns): https://claude.ai/artifact/Mrr6o
 
 **Suggested fix:** Clear/recompute the reminder marker when the deadline changes, or persist the specific deadline value last notified. Preserve deduplication for unchanged dates.
 
+### BUG-70 · Medium · Daily report shows a full workday of capacity on a nonworking day
+**Area:** Reports / Capacity · **Type:** Bug · **Status:** Open
+
+**Verification level:** Reproduced live in Microsoft Edge as `qatest_tester`, comparing the same person and date in Daily report and Timesheet; source inspection confirms the integration error.
+
+**Steps**
+1. Sign in as QA-TEST Tester and open My day for Saturday **21 Nov 2026**.
+2. Observe Worked: **3 m of 8 h**.
+3. Open My timesheet for the same week. The Saturday 21 cell links back to that date and its accessible title is **3 m of 0 m**.
+
+**Expected:** Both reports use the same calendar capacity. This nonworking Saturday has zero scheduled capacity; logged work should remain visible without adding an eight-hour target.
+
+**Actual:** Daily report uses 480 minutes while Timesheet uses zero for the same person/day, producing inconsistent capacity and utilization.
+
+**Root cause:** `dailyWorkReport()` in `src/server/queries.ts` fetches only `name` and `capacityHoursPerDay`, then calls `dailyReport(closed, target.capacityHoursPerDay ?? 8)`. It does not load the working-day/leave/holiday calendar. Timesheet uses calendar capacity. Leave/holiday variants are implicated by this code path but were not separately changed/tested live in this reproduction.
+
+**Suggested fix:** Derive the selected date's capacity with the same calendar helper used by Timesheet, then pass that capacity to the daily report. Retain time actually worked on nonworking days.
+
 ## Follow-up QA · 21 Nov 2026
 
-This follow-up uses admin and isolated test-account sessions in **Google Chrome on Windows**, plus local automated tests against this checkout. **A local or simulated pass is not a live end-to-end pass.** Existing bug statuses are unchanged; source-confirmed BUG-69 brings the total to 69. This repository file is updated; the Claude-hosted editable artifact linked above has not been synchronized.
+This follow-up uses admin and isolated test-account sessions in **Google Chrome and Microsoft Edge on Windows**, plus local automated tests against this checkout. **A local or simulated pass is not a live end-to-end pass.** Existing bug statuses are unchanged; source-confirmed BUG-69 and live-reproduced BUG-70 bring the total to 70. This repository file is updated; the Claude-hosted editable artifact linked above has not been synchronized.
 
 ### Verification results
 
@@ -729,13 +748,13 @@ This follow-up uses admin and isolated test-account sessions in **Google Chrome 
 | FOLLOW-09 | Installing the app | **Partial — live UI, automation blocked.** Chrome offers Install TeamTrack. Attempting to inspect its install prompt stopped Computer Use because it could not reliably verify the current browser URL. This is an automation limitation, not an app defect. | Complete installation, launch standalone, and verify navigation/session behavior. No successful installation was observed; the blocker was not bypassed. |
 | FOLLOW-10 | Offline behavior | **Pass — isolated worker simulation.** Worker caches shell assets; removes old cache; serves offline fallback for failed navigation; uses fresh online pages without caching private page data; ignores POST and cross-origin requests. | Test an installed browser with network disabled, reload/deep link/reconnect, and confirm expected inability to edit offline. This simulation does not establish browser registration or cache readiness. |
 | FOLLOW-11 | Browser push | **Pass — isolated worker simulation.** Notification payload/defaults, existing-window focus and new-window opening tested. No actual push subscription or message was created. | Opt in on a real browser, verify subscription saved, send a real notification, check delivery and click destination; also check denied permission behavior. |
-| FOLLOW-12 | Login lockout: five wrong passwords | **Pass — live lock trigger, enforcement and admin recovery, plus domain expiry boundaries.** On `testuser1`, attempts 1–4 returned Wrong username or password; attempt 5 locked the account for 15 minutes. Correct password while locked was rejected. Admin list showed Locked; its normal Unlock action removed the lock, and the correct password then led to My work successfully. No password reset was used. | Natural elapsed expiry has not been observed live; exact expiry is covered by domain tests. |
-| FOLLOW-13 | Other browsers/devices | **Partial — live desktop Chrome.** Admin and a separate incognito session exercised all three test-account logins, work/QA/dependency flows, Notifications and sampled reports, extending the original Claude-browser coverage. | Firefox/Edge/Safari as applicable and a real phone. The separate sessions use the same Chrome engine; they are not cross-browser/device coverage. |
+| FOLLOW-12 | Login lockout: five wrong passwords | **Pass — live lock trigger, enforcement, admin recovery and natural expiry.** Initial run verified five-strike lockout and admin recovery. A separate Edge run confirmed lockout by **22:50:23 IST**, rejected the admin-verified correct password before expiry with **Try again in 8 minutes**, then accepted the same correct password after the full 15 minutes elapsed; My work was verified at **23:06 IST**. No admin Unlock, reset, clock change or DB backdating was used in the natural-expiry run. | Exact millisecond boundary is covered by domain tests; the live run verifies normal expiry after waiting the full interval. |
+| FOLLOW-13 | Other browsers/devices | **Partial — live desktop Chrome and Edge.** Chrome admin/incognito sessions exercised all three test-account logins, work/QA/dependency flows and notifications. In Microsoft Edge, QA tester signed in using admin-verified credentials and exercised Daily report and all four Timesheet presets. Browser password saving was declined. Edge also hosted the natural-expiry lockout run below. | Firefox/Safari as applicable and a real phone. Chrome and Edge share Chromium; this does not establish WebKit/Gecko or physical-device coverage. |
 | FOLLOW-14 | Two people editing at once | **Not tested live.** | Use two independent authenticated sessions to edit the same record and check conflicts, updates and duplicate submissions. Two tabs sharing an admin session would not establish this. |
 | FOLLOW-15 | Daily report person/date controls | **Pass — sampled live controls.** All three available people reached: QA-TEST Tester (1 m), test user1 (0 m, empty state/CSV disabled), test user2 (59 m, CSV enabled), at the time of the report check. Previous day moves testuser2 to 20 Nov with 0 m; Next day returns to 21 Nov and is then disabled. | Complete custom-date/CSV-content checks and remaining report combinations. Person selection as admin is not a login as that person. |
-| FOLLOW-16 | Every report date preset | **Pass — rendered component tests.** All four presets on Timesheet, Scorecard and person-profile paths (12 cases), preserving the existing person query. Custom boundaries, reversed-range input constraints, leap-day and year boundaries tested. | Live navigation/data recomputation for every preset on each page. These tests mount the shared control with mocked routing; they do not query the live reports. |
+| FOLLOW-16 | Every report date preset | **Pass — rendered component tests, plus live Edge Timesheet presets.** Live URLs/fields verified This week 16–22 Nov, Last week 9–15 Nov, This month 1–21 Nov, Last 30 days 23 Oct–21 Nov. Component checks cover all four presets on Timesheet, Scorecard and person-profile paths (12 cases), query preservation, custom boundaries, input constraints, leap-day/year boundaries. | Live preset/data recomputation checks on Scorecard and person profiles, and all remaining custom ranges. The component checks alone do not establish live queries on those pages. |
 | FOLLOW-17 | Every column sort | **Pass — rendered Scorecard tests.** All nine metric columns sorted ascending and descending against intentionally unordered three-person data (18 sort actions). | Live/browser integration and null/tie cases; other sortable controls and unrelated dropdowns remain unexhausted. |
-| FOLLOW-18 | Planner maths across hours, capacity, leave and holidays | **Pass — domain matrix.** 1,536 capacity cases: all 128 workweek masks × 0.5/4/8 h/day × four absence setups. 6,096 scheduling cases: 127 nonempty workweeks × three capacities × four absence setups × 0.5/1/1.5/3 working days of effort. Independent date enumeration checks inclusive capacity and start/finish, including overlapping leave+holiday without double subtraction. | Live setting/persistence/report integration; further multi-person queues, dependency graphs and large horizon/zero-capacity boundaries. Existing dedicated projection tests cover selected queue/dependency/start-date cases, not all combinations. |
+| FOLLOW-18 | Planner maths across hours, capacity, leave and holidays | **Pass — domain matrix; live report integration defect found.** 1,536 capacity cases cover all workweek masks, three capacities and four absence setups; 6,096 scheduling cases add effort combinations. Independent date enumeration checks inclusive capacity and start/finish, including overlapping absences. Live comparison found BUG-70: Daily report ignores the date-specific capacity that Timesheet uses. | Fix/retest BUG-70; live setting/persistence/report integration; further multi-person queues, dependency graphs and large horizon/zero-capacity boundaries. Existing dedicated projection tests cover selected queue/dependency/start-date cases, not all combinations. |
 
 ### Live evidence and account-switching progress
 
@@ -750,14 +769,23 @@ This follow-up uses admin and isolated test-account sessions in **Google Chrome 
 - **Live QA loop passed: `qatest_tester`.** Signed in successfully; submission #2 appeared in Ready for QA with 1 to retest. Start QA moved it to In QA with a QA timer. Attempting Finish testing before verification returned **“Retest the fixed issues first (1 waiting)”** and kept the item In QA. Verify persisted issue #1 as Verified, with 0 open / 0 to retest / 1 verified. Finish testing returned Ready for prod ✅. Persisted header is Ready for prod and history #2 says QA ✅ Passed, developed by test user2 and Passed by QA-TEST Tester at 22:04 IST. No QA timer remained.
 - The initial user-completed sign-in request was superseded by the user's explicit instruction to test other-user logins. Existing test credentials were used; passwords are not recorded here.
 - **Live own-work guard:** created `QA-TEST member self-QA guard 21 Nov` (`6b01c8c1d4e2c4fbb7180b04`) through Change request → Preview impact → Apply. Planned scope changed from 17 to 17.5 h with projected finish unchanged. QA-TEST Tester developed/submitted it; it remains Ready for QA as a retained self-QA fixture. Its own developer has no Start QA button and sees 0 ready in their QA queue. The commit reference is labeled as a workflow fixture. No timer is left running.
-- **Live lockout/recovery:** wrong attempts 1–4 failed without locking, attempt 5 locked `testuser1` for 15 minutes, and a correct password while locked was rejected. Admin saw Locked and used Unlock; successful login as testuser1 was then verified. No credentials were changed. Natural expiry remains a simulated-clock check.
+- **Live lockout/recovery:** initial run verified admin Unlock. A separate natural-expiry run in Edge locked testuser1 by 22:50:23 IST, rejected the correct password before expiry, and accepted it after the full 15-minute wait. My work was verified at 23:06 IST without Unlock/reset/backdating. No credentials were changed.
 - **Recipient notification receipt:** testuser2's Notifications contains the Ready for prod event for `QA-TEST Signup form validation`, plus the new dependency acknowledgement/delivery events. This confirms in-app notification persistence/visibility, not browser push delivery.
+
+## Additional live verification · 21 Nov 2026
+
+- Rechecked the existing passwords for all three test accounts through the admin screen at the user's request; credentials are retained only in session memory and are not included here.
+- Opened installed Microsoft Edge and completed the natural-expiry run: locked by **22:50:23 IST**, correct-password rejection before expiry, correct-password login after **23:05:23 IST**, and My work verified at **23:06 IST**. No admin Unlock or password reset was used. This gap is now **passed live**.
+- Reached the signed-in Vercel TeamTrack dashboard. Public domain is attached to production `main` commit `80f09ec` (deployment `9ECo8PEbnQCJX4pj8QnzWF2AbxEe`); `dev` is a separate preview branch. Runtime Logs were empty in the default 30-minute window, while Request Logs showed ordinary `/users` and `/notifications` requests returning 200. A successful cron invocation was not established; ordinary requests are not cron evidence. No live cron was manually invoked.
+- Read-only comparison with the deployed commit confirms its `vercel.json` also schedules `/api/cron` at `30 18 * * *` (00:00 IST). The accessible Functions/Advanced settings views did not expose execution history; configuration alone is not a successful scheduled invocation.
+- Correct password (freshly rechecked in admin) for `testuser1` was still rejected before expiry with **Try again in 8 minutes**. QA tester then signed in successfully in Edge for further checks; this did not unlock testuser1. Edge's password-save prompt was dismissed.
+- Live Edge report comparison found **BUG-70**: QA-TEST Tester on 21 Nov has **3 m of 8 h** in Daily report but **3 m of 0 m** in the Timesheet cell for the same Saturday. No calendar settings were changed.
+- All four live Timesheet presets in Edge produced the expected URL and date-field boundaries. Final verification rerun at **23:02 IST**: **288 passed / 1 expected fail**, 44 files; typecheck and lint passed. BUG-69 remains the expected failure; BUG-70 is a live reproduction, not an automated expected-failure test.
 
 ## Not covered end to end
 
 - Real elapsed 10-hour/midnight behavior; deployed cron execution and real deadline/weekly reminder delivery.
 - Completed PWA installation, genuine offline/reconnect and real push subscription/delivery. Browser URL verification blocked the install-prompt interaction.
-- Natural 15-minute lockout expiry (admin recovery was tested live).
 - A real phone, remaining browsers, concurrent independent editors, every unrelated dropdown/custom range, and all planner graphs/edge cases.
 
 Use the follow-up checklist above for the automated coverage now available; do not mark these live acceptance gaps as passed solely from unit tests.
