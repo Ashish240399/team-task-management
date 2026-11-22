@@ -71,6 +71,13 @@ export function ProjectView({ d, plan, report, users, me }: { d: D; plan: Plan; 
             {me.isAdmin && !active && live && <Button size="sm" onClick={() => setAddTask(true)}><Plus />Add task</Button>}
           </div>
         </div>
+        {/* BUG-40: work has started but the project is still Planning, so no baseline is saved. */}
+        {me.isAdmin && p.status === "planning" && (stats?.loggedMin ?? 0) > 0 && (
+          <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border border-warning/50 bg-warning/10 p-3 text-sm">
+            <span className="min-w-0 flex-1">Work has started, but this project is still <b>Planning</b>. Set it Active to save baseline v1 and track late work with change requests.</span>
+            <Button size="sm" variant="outline" onClick={() => setEdit(true)}><Pencil />Set status</Button>
+          </div>
+        )}
 
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
           <DateCard label="Start" value={p.startDate} editable={me.isAdmin} onEdit={() => setDateField("startDate")} />
@@ -99,7 +106,7 @@ export function ProjectView({ d, plan, report, users, me }: { d: D; plan: Plan; 
             {d.members.map((m) => (
               <Tooltip key={m.id}>
                 <TooltipTrigger asChild>
-                  <Avatar className="size-7 ring-2 ring-background"><AvatarFallback className="text-[10px] font-semibold">{initials(m.name)}</AvatarFallback></Avatar>
+                  <Avatar tabIndex={0} title={m.name} aria-label={m.name} className="size-7 ring-2 ring-background"><AvatarFallback className="text-[10px] font-semibold">{initials(m.name)}</AvatarFallback></Avatar>
                 </TooltipTrigger>
                 <TooltipContent>{m.name}{m.roles.includes("qa") ? " · QA" : ""}</TooltipContent>
               </Tooltip>
@@ -110,7 +117,7 @@ export function ProjectView({ d, plan, report, users, me }: { d: D; plan: Plan; 
       </div>
 
       <Tabs defaultValue="list">
-        <div className="-mx-4 overflow-x-auto px-4 md:mx-0 md:px-0">
+        <div className="-mx-4 overflow-x-auto overflow-y-hidden px-4 md:mx-0 md:px-0">
           <TabsList>
             <TabsTrigger value="list">List</TabsTrigger>
             <TabsTrigger value="board">Board</TabsTrigger>
@@ -145,7 +152,7 @@ export function ProjectView({ d, plan, report, users, me }: { d: D; plan: Plan; 
       {addTask && <ItemFormDialog open onOpenChange={setAddTask} projectId={p.id} members={d.members} requesters={d.requesters} adminName={d.adminName} projectStatus={p.status} />}
       {cr && <ChangeRequestDialog open onOpenChange={setCr} projectId={p.id} items={d.items} members={d.members} deadline={p.deadline} requesters={d.requesters} adminName={d.adminName} />}
       {edit && <ProjectFormDialog open onOpenChange={setEdit} users={users} initial={{ id: p.id, name: p.name, description: p.description, priority: p.priority, status: p.status, memberIds: p.memberIds }} />}
-      {dateField && <DateChangeDialog open onOpenChange={(o) => !o && setDateField(null)} projectId={p.id} field={dateField} current={p[dateField]} />}
+      {dateField && <DateChangeDialog open onOpenChange={(o) => !o && setDateField(null)} projectId={p.id} field={dateField} current={p[dateField]} other={dateField === "deadline" ? p.startDate : p.deadline} />}
     </>
   );
 }
@@ -190,8 +197,9 @@ function ItemLine({ i, me, memberName, est, logged, finish, over: overFlag, inde
       ) : (
         !indent && <span className="w-6" />
       )}
-      <button className="min-w-0 flex-1 text-left" onClick={() => w.openItem(i.id)}>
-        <span className="block truncate text-sm font-medium">
+      {/* BUG-25: on phones the title takes the whole row; badges wrap below it. */}
+      <button className="min-w-0 flex-1 basis-[calc(100%-2.25rem)] text-left sm:basis-0" onClick={() => w.openItem(i.id)}>
+        <span className="block truncate text-sm font-medium" title={i.title}>
           {i.title}
           {i.isProposed && <span className="ml-2 text-xs font-normal text-warning-foreground dark:text-warning">proposed</span>}
         </span>

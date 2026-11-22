@@ -82,3 +82,13 @@ describe("Ready for prod (QA issue lists)", () => {
     expect(deriveParentStatus(["ready_for_prod", "todo"])).toBe("in_progress");
   });
 });
+
+describe("deriveParentStatus paused (BUG-68)", () => {
+  it("shows Paused when the only active-ish subtask is paused", async () => {
+    const { deriveParentStatus } = await import("./workflow");
+    expect(deriveParentStatus(["paused"])).toBe("paused");
+    expect(deriveParentStatus(["paused", "todo", "done"])).toBe("paused");
+    expect(deriveParentStatus(["paused", "in_progress"])).toBe("in_progress");
+    expect(deriveParentStatus(["paused", "ready_for_qa"])).toBe("in_progress");
+  });
+});

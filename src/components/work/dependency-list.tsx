@@ -1,7 +1,6 @@
 "use client";
 import { useState, useTransition } from "react";
 import { useBusy } from "@/hooks/use-busy";
-import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { ArrowRight, CalendarClock } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -34,7 +33,6 @@ export function DependencyList({ deps, me, isAdmin, empty = "Nothing here.", sho
 }
 
 function DependencyRow({ d, me, isAdmin, showItem }: { d: DepRow; me: string; isAdmin?: boolean; showItem: boolean }) {
-  const router = useRouter();
   const w = useWork();
   const { run, isBusy, busy } = useBusy();
   const pending = busy;
@@ -49,10 +47,9 @@ function DependencyRow({ d, me, isAdmin, showItem }: { d: DepRow; me: string; is
     run(a, async () => {
       const r = await dependencyAction(d.id, a, n);
       if (!r.ok) return void toast.error(r.error);
-      toast.success({ acknowledge: "Acknowledged", deliver: "Marked delivered", resolve: "Resolved — unblocked", reject: "Sent back" }[a]);
+      toast.success({ acknowledge: "Acknowledged", deliver: "Marked delivered", resolve: "Resolved — unblocked", reject: "Sent back", withdraw: "Request withdrawn" }[a]);
       setNoteFor(null);
       setNote("");
-      router.refresh();
     });
 
   return (
@@ -84,6 +81,7 @@ function DependencyRow({ d, me, isAdmin, showItem }: { d: DepRow; me: string; is
           {amProvider && (d.status === "open" || d.status === "acknowledged") && <Button size="sm" disabled={busy} onClick={() => setNoteFor("deliver")}>Mark delivered</Button>}
           {isAdmin && !d.providerItemId && d.status !== "resolved" && <ConvertButton d={d} />}
           {d.providerItemId && <Button size="sm" variant="ghost" onClick={() => w.openItem(d.providerItemId!)}>Open task</Button>}
+          {amRequester && (d.status === "open" || d.status === "acknowledged") && <Button size="sm" variant="ghost" loading={isBusy("withdraw")} disabled={busy} onClick={() => act("withdraw")}>Withdraw request</Button>}
           {amRequester && d.status === "delivered" && (
             <>
               <Button size="sm" className="bg-success text-success-foreground hover:bg-success/90" loading={isBusy("resolve")} disabled={busy} onClick={() => act("resolve")}>Got it — resolve</Button>
@@ -98,7 +96,6 @@ function DependencyRow({ d, me, isAdmin, showItem }: { d: DepRow; me: string; is
 
 /** DEP-6: turn a request that is really new work into a task for the provider. */
 function ConvertButton({ d }: { d: DepRow }) {
-  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState(d.description.slice(0, 80));
   const [hours, setHours] = useState("");
@@ -114,7 +111,6 @@ function ConvertButton({ d }: { d: DepRow }) {
             if (!r.ok) return void toast.error(r.error);
             toast.success("Task created");
             setOpen(false);
-            router.refresh();
           });
         }}>
           <div className="space-y-2"><Label htmlFor={`cv-t-${d.id}`}>Title</Label><Input id={`cv-t-${d.id}`} className="h-10" value={title} onChange={(e) => setTitle(e.target.value)} /></div>

@@ -15,7 +15,13 @@ export function initials(name: string) {
     .join("");
 }
 
-export const hoursLabel = (h: number) => `${Number(h.toFixed(2))} h`;
+/** BUG-59: hours read the same as every other duration in the app, e.g. "11 h 1 m", "45 m". */
+export const hoursLabel = (h: number) => {
+  const m = Math.round(h * 60);
+  const hh = Math.floor(m / 60);
+  const r = m % 60;
+  return hh === 0 ? `${r} m` : r === 0 ? `${hh} h` : `${hh} h ${r} m`;
+};
 
 export const fmtDate = (iso: string | Date, opts: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", year: "numeric" }) =>
   new Date(iso).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", ...opts });
@@ -41,3 +47,9 @@ export const dayRangeLabel = (from: string, to: string) => {
   const d = (x: string) => fmtDate(`${x}T00:00:00Z`, { day: "numeric", month: "short" });
   return to && to !== from ? `${d(from)} → ${d(to)}` : d(from);
 };
+
+/** BUG-65: CSV timestamps in the app's timezone, e.g. "21 Nov 2026 20:27 IST". */
+export const csvDateTime = (iso: string | Date | null | undefined) => (iso ? `${fmtDate(iso)} ${fmtTime(iso)} IST` : "");
+
+/** BUG-65: lowercase codes as the UI shows them, e.g. "medium" → "Medium", "not_required" → "Not required". */
+export const labelOf = (code: string | null | undefined) => (code ? code.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()) : "");

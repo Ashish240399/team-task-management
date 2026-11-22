@@ -4,7 +4,8 @@ import { connectDb } from "@/server/db";
 import { adminActor, UserError } from "@/server/auth";
 import { run } from "@/server/action";
 import { audit, notify } from "@/server/audit";
-import { Project } from "@/server/models";
+import { Project, User, WorkItem } from "@/server/models";
+import { FINISHED } from "@/lib/domain/workflow";
 import { saveBaseline } from "@/server/baseline";
 import { getProjection } from "@/server/planning";
 import { notifyWaitingQa } from "@/server/work";
@@ -37,6 +38,16 @@ export async function updateProjectAction(id: string, input: z.input<typeof proj
     if (!p) throw new UserError("Project not found.");
     const before = { name: p.name, status: p.status, priority: p.priority, memberIds: p.memberIds.map(String) };
     const added = v.memberIds.filter((m) => !before.memberIds.includes(m));
+    // BUG-06: don't silently drop someone who still has open work here.
+    const removed = before.memberIds.filter((m: string) => !v.memberIds.includes(m));
+    if (removed.length) {
+      const open = await WorkItem.find({ projectId: p._id, assigneeId: { $in: removed }, status: { $nin: FINISHED }, isProposed: false }, { assigneeId: 1 }).lean();
+      if (open.length) {
+        const people = await User.find({ _id: { $in: [...new Set(open.map((o) => String(o.assigneeId)))] } }, { name: 1 }).lean();
+        const who = people.map((u) => `${u.name} (${open.filter((o) => String(o.assigneeId) === u._id.toString()).length})`).join(", ");
+        throw new UserError(`Reassign their open items first — ${who} still ${people.length === 1 ? "has" : "have"} unfinished work on this project.`);
+      }
+    }
     Object.assign(p, v);
     await p.save();
     await audit(admin.id, "project", id, "update", before, v);

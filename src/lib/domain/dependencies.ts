@@ -1,6 +1,6 @@
 export const DEP_STATUSES = ["open", "acknowledged", "delivered", "resolved"] as const;
 export type DepStatus = (typeof DEP_STATUSES)[number];
-export type DepAction = "acknowledge" | "deliver" | "resolve" | "reject";
+export type DepAction = "acknowledge" | "deliver" | "resolve" | "reject" | "withdraw";
 
 export const DEP_LABEL: Record<DepStatus, string> = {
   open: "Open",
@@ -16,6 +16,8 @@ const RULES: Record<DepAction, { from: DepStatus[]; to: DepStatus; who: "provide
   deliver: { from: ["open", "acknowledged"], to: "delivered", who: "provider" },
   resolve: { from: ["delivered"], to: "resolved", who: "requester" },
   reject: { from: ["delivered"], to: "acknowledged", who: "requester" },
+  // BUG-57: the requester can take back a request raised by mistake.
+  withdraw: { from: ["open", "acknowledged"], to: "resolved", who: "requester" },
 };
 
 /** DEP-3: Open → Acknowledged → Delivered → Resolved (reject → Acknowledged). */

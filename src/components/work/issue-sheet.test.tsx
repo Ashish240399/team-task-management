@@ -65,3 +65,18 @@ describe("IssueSheet", () => {
     expect(onCreate).toHaveBeenCalledWith({ title: "Logout button missing", description: "", severity: "medium" });
   });
 });
+
+describe("IssueSheet log-issue flow (BUG-11 / BUG-12)", () => {
+  it("opens the new-issue form straight away from the Log issue button", () => {
+    render(<IssueSheet issues={[]} can={qa} autoAdd {...noop} />);
+    expect(screen.getByLabelText("Title")).toBeInTheDocument();
+  });
+  it("keeps the form and its text when saving fails", async () => {
+    const onCreate = vi.fn().mockResolvedValue(false);
+    render(<IssueSheet issues={[]} can={qa} autoAdd {...noop} onCreate={onCreate} />);
+    await userEvent.type(screen.getByLabelText("Title"), "Crash on save");
+    await userEvent.click(screen.getByRole("button", { name: "Add issue" }));
+    expect(onCreate).toHaveBeenCalled();
+    expect(screen.getByLabelText("Title")).toHaveValue("Crash on save");
+  });
+});

@@ -25,3 +25,15 @@ describe("dependencyTransition (DEP-3)", () => {
     expect(dependencyTransition({ ...dep, status: "open" }, "resolve", "r")).toMatchObject({ ok: false });
   });
 });
+
+describe("withdraw (BUG-57)", () => {
+  const dep = (status: "open" | "acknowledged" | "delivered" | "resolved") => ({ status, requesterId: "r", providerId: "p" });
+  it("lets the requester withdraw an open or acknowledged request", () => {
+    expect(dependencyTransition(dep("open"), "withdraw", "r")).toEqual({ ok: true, status: "resolved" });
+    expect(dependencyTransition(dep("acknowledged"), "withdraw", "r")).toEqual({ ok: true, status: "resolved" });
+  });
+  it("doesn't let the provider withdraw, or withdraw after delivery", () => {
+    expect(dependencyTransition(dep("open"), "withdraw", "p").ok).toBe(false);
+    expect(dependencyTransition(dep("delivered"), "withdraw", "r").ok).toBe(false);
+  });
+});

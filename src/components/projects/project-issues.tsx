@@ -8,7 +8,7 @@ import { CsvButton } from "@/components/csv-button";
 import { useWork } from "@/components/work/work-provider";
 import { ISSUE_STYLE, countsLine } from "@/components/work/issue-sheet";
 import { ISSUE_LABEL, type IssueStatus } from "@/lib/domain/issues";
-import { fmtDateTime } from "@/lib/format";
+import { csvDateTime, fmtDateTime, labelOf } from "@/lib/format";
 import type { IssueView } from "@/server/queries";
 import { cn } from "@/lib/utils";
 
@@ -28,7 +28,7 @@ export function ProjectIssues({ issues, code }: { issues: IssueView[]; code: str
   const lastDev = (i: IssueView) => [...i.events].reverse().find((e) => e.status === "fixed")?.comment;
   const csv = [
     ["Task", "#", "Title", "Severity", "Status", "Logged by", "Logged at", "Description", "Latest fix comment", "History"],
-    ...issues.map((i) => [i.itemTitle ?? "", i.number, i.title, i.severity, ISSUE_LABEL[i.status], i.createdByName, i.createdAt, i.description, lastDev(i) ?? "", i.events.map((e) => `${e.at} ${e.byName}: ${e.kind === "comment" ? "comment" : e.status}${e.comment ? ` — ${e.comment}` : ""}`).join(" | ")]),
+    ...issues.map((i) => [i.itemTitle ?? "", i.number, i.title, labelOf(i.severity), ISSUE_LABEL[i.status], i.createdByName, csvDateTime(i.createdAt), i.description, lastDev(i) ?? "", i.events.map((e) => `${csvDateTime(e.at)} ${e.byName}: ${e.kind === "comment" ? "comment" : e.status ? ISSUE_LABEL[e.status] : ""}${e.comment ? ` — ${e.comment}` : ""}`).join(" | ")]),
   ];
   return (
     <div className="space-y-3">

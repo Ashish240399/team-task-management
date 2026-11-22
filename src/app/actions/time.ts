@@ -94,16 +94,17 @@ async function rewriteLog(logId: string, start: Date, end: Date) {
   return { log, before };
 }
 
-export async function decideManualEntryAction(logId: string, approve: boolean) {
+export async function decideManualEntryAction(logId: string, approve: boolean, note?: string) {
   return run(async () => {
     await connectDb();
     const admin = await adminActor();
+    if (!approve && !note?.trim()) throw new UserError("Say why you're rejecting it — the person will see this.");
     const log = await TimeLog.findById(logId);
     if (!log || log.approvalStatus !== "pending") throw new UserError("This entry was already handled.");
     log.approvalStatus = approve ? "approved" : "rejected";
     await log.save();
-    await audit(admin.id, "timeLog", log.id, approve ? "approve_manual" : "reject_manual");
-    await notify([log.userId.toString()], { type: "manual_decided", text: `Your manual entry of ${formatDuration(log.durationMin)} was ${approve ? "approved" : "rejected"}.` });
+    await audit(admin.id, "timeLog", log.id, approve ? "approve_manual" : "reject_manual", null, note?.trim() ? { reason: note.trim() } : null);
+    await notify([log.userId.toString()], { type: "manual_decided", text: `Your manual entry of ${formatDuration(log.durationMin)} was ${approve ? "approved" : "rejected"}${!approve && note?.trim() ? `: ${note.trim()}` : "."}` });
     refresh();
   });
 }
@@ -114,6 +115,7 @@ export async function decideCorrectionAction(id: string, approve: boolean, note?
     const admin = await adminActor();
     const c = await TimeCorrection.findById(id);
     if (!c || c.status !== "pending") throw new UserError("This correction was already handled.");
+    if (!approve && !note?.trim()) throw new UserError("Say why you're rejecting it — the person will see this.");
     if (approve) {
       const { before } = await rewriteLog(c.timeLogId.toString(), c.requestedStart, c.requestedEnd);
       await audit(admin.id, "timeLog", c.timeLogId.toString(), "correction_approved", before, { startedAt: c.requestedStart, endedAt: c.requestedEnd });

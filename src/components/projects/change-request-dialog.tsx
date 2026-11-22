@@ -1,8 +1,8 @@
 "use client";
+import { MissingHint } from "@/components/missing-hint";
 import { useMemo, useState } from "react";
 import { isFinished } from "@/lib/domain/workflow";
 import { useBusy } from "@/hooks/use-busy";
-import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { ArrowRight, CalendarClock, Eye, Plus, Trash2, Undo2 } from "lucide-react";
 import { RequestFields, type RequestValue } from "./request-fields";
@@ -10,6 +10,7 @@ import { DateChangeDialog } from "./project-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { guardDiscard } from "@/lib/discard";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { HealthBadge } from "@/components/health-badge";
@@ -25,7 +26,6 @@ type NewRow = { tempId: string; title: string; assigneeId: string; estimateHours
 
 /** Screen 11: Change Request editor + preview (CHG-1, CHG-2). */
 export function ChangeRequestDialog({ open, onOpenChange, projectId, items, members, deadline, requesters, adminName }: { open: boolean; onOpenChange: (o: boolean) => void; projectId: string; items: ItemRow[]; members: UserLite[]; deadline: string; requesters: string[]; adminName: string }) {
-  const router = useRouter();
   const { run, isBusy, busy } = useBusy();
   const [title, setTitle] = useState("");
   const [reason, setReason] = useState("");
@@ -68,14 +68,15 @@ export function ChangeRequestDialog({ open, onOpenChange, projectId, items, memb
       const r = await applyChangeRequestAction(projectId, { title, reason, changes, ...req });
       if (!r.ok) return void toast.error(r.error);
       toast.success(`Change request applied — baseline v${r.data.baseline}`);
-      router.refresh();
       // If the late work pushes past the deadline, keep the dialog open to offer extending it.
       if (slips) setApplied(true);
       else onOpenChange(false);
     });
 
+  // BUG-15: Esc / outside click asks before throwing away a half-filled request.
+  const hasInput = !applied && !!(title.trim() || reason.trim() || adds.length || removed.size || Object.values(re).some((v) => v !== ""));
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={guardDiscard(hasInput, onOpenChange)}>
       <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>Change request</DialogTitle>
@@ -120,8 +121,12 @@ export function ChangeRequestDialog({ open, onOpenChange, projectId, items, memb
               <div key={a.tempId} className="grid grid-cols-2 gap-2 rounded-lg border p-2 sm:grid-cols-[1fr_140px_80px_110px_36px]">
                 <Input className="col-span-2 h-9 sm:col-span-1" placeholder="Title" aria-label="New item title" value={a.title} onChange={(e) => set({ title: e.target.value })} />
                 <Select value={a.assigneeId} onValueChange={(v) => set({ assigneeId: v })}>
-                  <SelectTrigger className="h-9 w-full"><SelectValue placeholder="Assignee" /></SelectTrigger>
-                  <SelectContent>{members.map((m) => <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>)}</SelectContent>
+                  <SelectTrigger className="h-9 w-full" aria-label="Assignee"><SelectValue placeholder={members.length ? "Assignee" : "No team members"} /></SelectTrigger>
+                  <SelectContent>
+                    {members.map((m) => <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>)}
+                    {/* BUG-06: explain an empty picker */}
+                    {!members.length && <p className="p-2 text-xs text-muted-foreground">This project has no members. Add people with Edit project first.</p>}
+                  </SelectContent>
                 </Select>
                 <Input className="h-9" type="number" step={0.25} min={0.25} placeholder="Hours" aria-label="Estimate hours" value={a.estimateHours} onChange={(e) => set({ estimateHours: e.target.value })} />
                 <Select value={a.priority} onValueChange={(v) => set({ priority: v as NewRow["priority"] })}>
@@ -170,7 +175,7 @@ export function ChangeRequestDialog({ open, onOpenChange, projectId, items, memb
             <Button className="h-10" disabled={!preview || !title.trim() || !reason.trim() || !req.requestedBy.trim() || busy} loading={isBusy("apply")} onClick={apply}>Apply change request</Button>
           )}
         </div>
-        {!preview && changes.length > 0 && <p className="text-right text-xs text-muted-foreground">Preview the impact before applying.</p>}
+        {!applied && <MissingHint missing={[!changes.length && "at least one change", !title.trim() && "title", !reason.trim() && "reason", !req.requestedBy.trim() && "requested by", changes.length > 0 && !preview && "preview the impact"]} />}
         {extend && preview?.after.finish && (
           <DateChangeDialog open onOpenChange={(o) => { if (!o) { setExtend(false); onOpenChange(false); } }} projectId={projectId} field="deadline" current={deadline} initialTo={preview.after.finish} initialReason={extendReason} />
         )}

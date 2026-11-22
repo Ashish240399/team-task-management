@@ -2,7 +2,7 @@ import "server-only";
 import { FINISHED, isFinished } from "@/lib/domain/workflow";
 import { Types } from "mongoose";
 import { connectDb } from "./db";
-import { Activity, ChangeRequest, Comment, Dependency, Issue, Notification, Project, Submission, TimeLog, User, WorkItem } from "./models";
+import { Activity, ChangeRequest, Comment, Dependency, Issue, Notification, Project, Submission, TimeCorrection, TimeLog, User, WorkItem } from "./models";
 import { issueCounts, type IssueStatus } from "@/lib/domain/issues";
 import { UserError, type CurrentUser } from "./auth";
 import { serialize } from "./serialize";
@@ -110,16 +110,19 @@ export async function itemMinutes(itemIds: Types.ObjectId[]) {
 
 async function toRows(items: Record<string, unknown>[]): Promise<ItemRow[]> {
   const ids = items.map((i) => i._id as Types.ObjectId);
-  const mins = await itemMinutes(ids);
-  const parents = await WorkItem.find({ parentId: { $in: ids }, isProposed: false }, { parentId: 1 }).lean();
+  // BUG-08: independent lookups in parallel.
+  const [mins, parents, issueRows, admin, parentDocs] = await Promise.all([
+    itemMinutes(ids),
+    WorkItem.find({ parentId: { $in: ids }, isProposed: false }, { parentId: 1 }).lean(),
+    ids.length ? Issue.find({ workItemId: { $in: ids } }, { workItemId: 1, status: 1 }).lean() : Promise.resolve([]),
+    adminName(),
+    WorkItem.find({ _id: { $in: items.map((i) => i.parentId).filter(Boolean) } }, { origin: 1, requestedBy: 1, requestedAt: 1, addedViaCrId: 1, createdAt: 1 }).lean(),
+  ]);
   const parentSet = new Set(parents.map((p) => p.parentId!.toString()));
-  const issueRows = ids.length ? await Issue.find({ workItemId: { $in: ids } }, { workItemId: 1, status: 1 }).lean() : [];
   const issuesOf = (id: string) => {
     const c = issueCounts(issueRows.filter((r) => r.workItemId.toString() === id).map((r) => r.status as IssueStatus));
     return { total: c.total, unresolved: c.unresolved, awaitingRetest: c.awaitingRetest };
   };
-  const admin = await adminName();
-  const parentDocs = await WorkItem.find({ _id: { $in: items.map((i) => i.parentId).filter(Boolean) } }, { origin: 1, requestedBy: 1, requestedAt: 1, addedViaCrId: 1, createdAt: 1 }).lean();
   const parentOf = new Map(parentDocs.map((p) => [p._id.toString(), p]));
   return items.map((i) => {
     const m = mins.get(String(i._id));
@@ -349,6 +352,15 @@ export async function itemDetail(user: CurrentUser, id: string) {
     TimeLog.find({ workItemId: item._id, approvalStatus: "approved" }).sort({ startedAt: -1 }).lean(),
     item.parentId ? WorkItem.findById(item.parentId, { title: 1 }).lean() : null,
   ]);
+  // BUG-56: requests still waiting for the admin show on the task's Time tab too.
+  const [pendingManual, pendingCorrections] = await Promise.all([
+    TimeLog.find({ workItemId: item._id, approvalStatus: "pending" }, { userId: 1, startedAt: 1, endedAt: 1, durationMin: 1, reason: 1 }).sort({ startedAt: -1 }).lean(),
+    TimeCorrection.find({ workItemId: item._id, status: "pending" }, { requesterId: 1, requestedStart: 1, requestedEnd: 1, reason: 1 }).sort({ createdAt: -1 }).lean(),
+  ]);
+  const pendingTime = [
+    ...pendingManual.map((l) => ({ id: l._id.toString(), kind: "manual" as const, userId: String(l.userId), startedAt: l.startedAt.toISOString(), endedAt: l.endedAt?.toISOString() ?? null, reason: (l as { reason?: string | null }).reason ?? "" })),
+    ...pendingCorrections.map((c) => ({ id: c._id.toString(), kind: "correction" as const, userId: String(c.requesterId), startedAt: c.requestedStart.toISOString(), endedAt: c.requestedEnd?.toISOString() ?? null, reason: c.reason ?? "" })),
+  ];
   const members = await User.find({ _id: { $in: project.memberIds ?? [] } }, { name: 1, username: 1, roles: 1 }).sort({ name: 1 }).lean();
   const closed = logs.filter((l) => l.endedAt);
   const report = taskTimeReport(
@@ -358,34 +370,44 @@ export async function itemDetail(user: CurrentUser, id: string) {
   );
   const assigneeId = item.assigneeId?.toString() ?? null;
   const qaSubj = { assigneeId, developerIds: [...new Set(submissions.map((s) => s.developerId?.toString()).filter((d): d is string => !!d))] };
-  const [row] = await toRows([item]);
-  const proj = await getProjection();
-  const siblings = user.isAdmin ? await WorkItem.find({ projectId: item.projectId, _id: { $ne: item._id }, isProposed: false }, { title: 1, status: 1, parentId: 1 }).sort({ createdAt: 1 }).lean() : [];
-  const blockers = await WorkItem.find({ _id: { $in: item.blockedByItemIds ?? [] } }, { title: 1, status: 1 }).lean();
+  // BUG-08: these lookups don't depend on each other, so run them in one round.
+  const [[row], subtaskRows, proj, siblings, blockers, users, requesters, admin, issues] = await Promise.all([
+    toRows([item]),
+    toRows(subtasks),
+    getProjection(),
+    user.isAdmin ? WorkItem.find({ projectId: item.projectId, _id: { $ne: item._id }, isProposed: false }, { title: 1, status: 1, parentId: 1 }).sort({ createdAt: 1 }).lean() : Promise.resolve([]),
+    WorkItem.find({ _id: { $in: item.blockedByItemIds ?? [] } }, { title: 1, status: 1 }).lean(),
+    allUsersLite(),
+    user.isAdmin ? knownRequesters() : Promise.resolve([] as string[]),
+    adminName(),
+    issueViews({ workItemId: item._id }),
+  ]);
   return {
     item: { ...row, parentTitle: parent?.title ?? null, projectCode: project.code, projectName: project.name },
-    subtasks: await toRows(subtasks),
+    subtasks: subtaskRows,
     submissions: serialize<SubmissionView[]>(submissions),
     dependencies: deps,
-    comments: serialize<{ id: string; authorId: string; body: string; createdAt: string }[]>(comments),
+    comments: serialize<{ id: string; authorId: string; body: string; createdAt: string; editedAt?: string | null }[]>(comments),
     activity: serialize<{ id: string; actorId: string; text: string; createdAt: string }[]>(acts),
     segments: serialize<{ id: string; userId: string; kind: string; startedAt: string; endedAt: string | null; durationMin: number; pauseReason: string | null; source: string; needsReview: boolean }[]>(logs),
     report,
+    pendingTime,
     members: serialize<UserLite[]>(members),
-    users: await allUsersLite(),
+    users,
     plan: proj.items[id] ?? null,
     projectStatus: project.status as string,
-    requesters: user.isAdmin ? await knownRequesters() : [],
-    adminName: await adminName(),
+    requesters,
+    adminName: admin,
     blockedBy: blockers.map((b) => ({ id: b._id.toString(), title: b.title, status: b.status as Status })),
     // BUG-43: an item can't wait for its own parent or subtasks, so they aren't offered.
     projectItems: siblings.filter((x) => !x.parentId?.equals(item._id) && !(item.parentId && x._id.equals(item.parentId))).map((x) => ({ id: x._id.toString(), title: x.title, isSubtask: !!x.parentId })),
-    issues: await issueViews({ workItemId: item._id }),
+    issues,
     can: {
       fixIssues: canWorkOnItem(user, { assigneeId }),
       qaIssues: canQaItem(user, qaSubj),
       logIssue: canQaItem(user, qaSubj) && ((item.status === "in_qa" && (user.isAdmin || item.qaUserId?.toString() === user.id)) || item.status === "ready_for_prod"),
       work: canWorkOnItem(user, { assigneeId }),
+      raise: !!assigneeId && assigneeId === user.id,
       qa: canQaItem(user, qaSubj) && item.status === "ready_for_qa",
       recordQa: item.status === "in_qa" && (user.isAdmin || item.qaUserId?.toString() === user.id),
       admin: user.isAdmin,
@@ -523,6 +545,7 @@ export async function dailyWorkReport(user: CurrentUser, targetUserId: string, d
     durationMin: l.endedAt ? l.durationMin : Math.round((now.getTime() - l.startedAt.getTime()) / 60000),
     pauseReason: l.pauseReason,
     kind: l.kind,
+    source: l.source as string,
     running: !l.endedAt,
   }));
   // BUG-70: same calendar capacity as the Timesheet (work days, leave, holidays).

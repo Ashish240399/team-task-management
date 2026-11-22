@@ -86,5 +86,7 @@ export function deriveParentStatus(children: Status[]): Status {
   if (has("blocked")) return "blocked";
   if (has("qa_failed")) return "qa_failed";
   if (children.every((s) => isFinished(s) || s === "ready_for_qa")) return "ready_for_qa";
+  // BUG-68: nothing is actively being worked on, and something was paused → the task is Paused.
+  if (has("paused") && children.every((s) => s === "paused" || s === "todo" || isFinished(s))) return "paused";
   return "in_progress";
 }

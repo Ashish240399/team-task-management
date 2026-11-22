@@ -1,6 +1,5 @@
 "use client";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { Bell, CheckCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -13,10 +12,9 @@ import { cn } from "@/lib/utils";
 type N = { id: string; type: string; text: string; href: string | null; isRead: boolean; createdAt: string };
 
 export function NotificationsView({ items }: { items: N[] }) {
-  const router = useRouter();
   const [pending, start] = useTransition();
   const unread = items.filter((n) => !n.isRead).length;
-  const read = (id?: string) => start(async () => { await markReadAction(id); router.refresh(); });
+  const read = (id?: string) => start(async () => { await markReadAction(id); });
 
   if (!items.length) return <Empty icon={<Bell className="size-8" />} title="No notifications" hint="Assignments, QA results, mentions and dependency updates show up here." />;
   return (

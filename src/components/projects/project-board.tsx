@@ -1,9 +1,8 @@
 "use client";
 import { useState, useTransition } from "react";
 import { isFinished } from "@/lib/domain/workflow";
-import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { DndContext, PointerSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
+import { DndContext, KeyboardSensor, PointerSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { GripVertical } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -19,7 +18,8 @@ import { IssueBadge } from "@/components/work/issue-sheet";
 
 const COLUMNS: { id: string; title: string; statuses: Status[]; target: Status }[] = [
   { id: "todo", title: "To Do", statuses: ["todo"], target: "todo" },
-  { id: "progress", title: "In Progress", statuses: ["in_progress", "paused", "qa_failed"], target: "paused" },
+  // BUG-51: the column says it holds paused work; dropping here pauses (In Progress needs a running timer).
+  { id: "progress", title: "In Progress / Paused", statuses: ["in_progress", "paused", "qa_failed"], target: "paused" },
   { id: "blocked", title: "Blocked", statuses: ["blocked"], target: "blocked" },
   { id: "qa", title: "QA", statuses: ["ready_for_qa", "in_qa"], target: "ready_for_qa" },
   { id: "done", title: "Ready for prod / Done", statuses: ["ready_for_prod", "done"], target: "ready_for_prod" },
@@ -27,8 +27,7 @@ const COLUMNS: { id: string; title: string; statuses: Status[]; target: Status }
 
 /** PRJ-6 Board. The admin can drag a card to another column (a status override, so a reason is asked). */
 export function ProjectBoard({ items, memberName, canDrag }: { items: ItemRow[]; memberName: (id: string | null) => string; canDrag: boolean }) {
-  const router = useRouter();
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }), useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 6 } }));
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }), useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 6 } }), useSensor(KeyboardSensor));
   const [move, setMove] = useState<{ item: ItemRow; to: Status } | null>(null);
   const [reason, setReason] = useState("Moved on the board");
   const [pending, start] = useTransition();
@@ -43,7 +42,8 @@ export function ProjectBoard({ items, memberName, canDrag }: { items: ItemRow[];
   return (
     <>
       <DndContext sensors={sensors} onDragEnd={onDragEnd}>
-        <div className="-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-2 md:mx-0 md:grid md:grid-cols-5 md:px-0">
+        {/* BUG-24: readable columns that scroll sideways until there's room for all five. */}
+        <div className="-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-2 md:mx-0 md:px-0 2xl:grid 2xl:grid-cols-5">
           {COLUMNS.map((col) => (
             <Column key={col.id} id={col.id} title={col.title} count={items.filter((i) => col.statuses.includes(i.status)).length}>
               {items.filter((i) => col.statuses.includes(i.status)).map((i) => <BoardCard key={i.id} i={i} memberName={memberName} canDrag={canDrag} />)}
@@ -51,9 +51,10 @@ export function ProjectBoard({ items, memberName, canDrag }: { items: ItemRow[];
           ))}
         </div>
       </DndContext>
-      {canDrag && <p className="mt-2 text-xs text-muted-foreground">Drag a card to change its status (admin override, logged with a reason).</p>}
+      {canDrag && <p className="mt-2 text-xs text-muted-foreground">Drag a card to change its status (admin override, logged with a reason). Keyboard: focus a card&rsquo;s handle, press Space, move with the arrow keys, Space to drop.</p>}
       {move && (
         <ResponsiveDialog open onOpenChange={(o) => !o && setMove(null)} title={`Move to ${STATUS_LABEL[move.to]}?`} description={move.item.title}>
+          {move.to === "paused" && <p className="mb-3 text-sm text-muted-foreground">Cards here are Paused until the assignee presses Resume — In Progress means a timer is running.</p>}
           <form className="space-y-3" onSubmit={(e) => {
             e.preventDefault();
             start(async () => {
@@ -61,7 +62,6 @@ export function ProjectBoard({ items, memberName, canDrag }: { items: ItemRow[];
               if (!r.ok) return void toast.error(r.error);
               toast.success(`Moved to ${STATUS_LABEL[move.to]}`);
               setMove(null);
-              router.refresh();
             });
           }}>
             <Input className="h-10" value={reason} onChange={(e) => setReason(e.target.value)} aria-label="Reason" />
@@ -76,7 +76,7 @@ export function ProjectBoard({ items, memberName, canDrag }: { items: ItemRow[];
 function Column({ id, title, count, children }: { id: string; title: string; count: number; children: React.ReactNode }) {
   const { setNodeRef, isOver } = useDroppable({ id });
   return (
-    <div ref={setNodeRef} className={cn("min-h-40 w-72 shrink-0 snap-start space-y-2 rounded-xl bg-muted/50 p-2 transition-colors md:w-auto", isOver && "bg-primary/10 ring-2 ring-primary/40")}>
+    <div ref={setNodeRef} className={cn("min-h-40 w-72 shrink-0 snap-start space-y-2 rounded-xl bg-muted/50 p-2 transition-colors 2xl:w-auto", isOver && "bg-primary/10 ring-2 ring-primary/40")}>
       <p className="flex items-center justify-between px-1 text-sm font-semibold">{title}<span className="text-xs text-muted-foreground">{count}</span></p>
       {children}
     </div>
@@ -93,7 +93,7 @@ function BoardCard({ i, memberName, canDrag }: { i: ItemRow; memberName: (id: st
       className={cn("relative rounded-lg border bg-card shadow-xs", isDragging && "z-50 shadow-lg ring-2 ring-primary")}
     >
       <button onClick={() => w.openItem(i.id)} className="block w-full space-y-2 p-3 pr-8 text-left">
-        <p className="text-sm font-medium leading-snug">{i.title}</p>
+        <p className="line-clamp-4 text-sm font-medium leading-snug [overflow-wrap:anywhere]">{i.title}</p>
         <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
           <span className="truncate">{memberName(i.assigneeId)}</span>
           <span>{formatDuration(i.loggedMin)} / {hoursLabel(i.estimateHours)}</span>

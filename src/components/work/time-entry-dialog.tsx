@@ -1,6 +1,5 @@
 "use client";
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -24,7 +23,6 @@ type Mode =
 
 /** TMR-9 manual entry · TMR-8 correction request · admin direct edit. */
 export function TimeEntryDialog({ mode, onClose, onDone }: { mode: Mode; onClose: () => void; onDone?: () => void }) {
-  const router = useRouter();
   const [pending, start] = useTransition();
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
   const s = mode.kind === "manual" ? { date: today, time: "09:00" } : istParts(mode.startedAt);
@@ -54,7 +52,6 @@ export function TimeEntryDialog({ mode, onClose, onDone }: { mode: Mode; onClose
       toast.success({ manual: "Sent for approval", correct: "Correction requested", edit: "Time updated" }[mode.kind]);
       onClose();
       onDone?.();
-      router.refresh();
     });
 
   return (

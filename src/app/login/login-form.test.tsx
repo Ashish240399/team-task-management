@@ -25,3 +25,12 @@ describe("LoginForm", () => {
     expect(login).toHaveBeenCalledWith(expect.objectContaining({ username: "testuser2", next: "/approvals" }));
   });
 });
+
+describe("LoginForm accessibility (BUG-34)", () => {
+  it("announces Keep me signed in as one named checkbox", () => {
+    render(<LoginForm />);
+    const boxes = screen.getAllByRole("checkbox");
+    expect(boxes).toHaveLength(1);
+    expect(screen.getByRole("checkbox", { name: /Keep me signed in/ })).toBeInTheDocument();
+  });
+});

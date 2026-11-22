@@ -46,3 +46,9 @@ export function formatDuration(totalMin: number): string {
   if (h === 0) return `${r} m`;
   return r === 0 ? `${h} h` : `${h} h ${r} m`;
 }
+
+/** BUG-55: a closed segment's length; seconds-long runs read "<1 m" instead of "0 m". */
+export function formatSpan(durationMin: number, startedAt: string | Date, endedAt: string | Date): string {
+  if (Math.round(durationMin) === 0 && new Date(endedAt).getTime() > new Date(startedAt).getTime()) return "<1 m";
+  return formatDuration(durationMin);
+}

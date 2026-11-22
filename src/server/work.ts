@@ -132,6 +132,7 @@ export async function getRunningLog(userId: string) {
     await closeLog(log);
     const item = await WorkItem.findById(log.workItemId);
     if (item?.status === "in_progress") await setStatus(item, "paused");
+    await audit(userId, "timer", log.workItemId.toString(), "auto_pause", null, { hours: s.autoPauseHours, durationMin: log.durationMin });
     await notify([userId], { type: "timer_auto_paused", text: `Your timer on "${item?.title}" was auto-paused after ${s.autoPauseHours} h. The admin will review it.`, href: item ? itemHref(item) : undefined });
     return null;
   }
@@ -192,12 +193,14 @@ export async function startTimer(user: CurrentUser, itemId: string, confirmSwitc
   const was = item.status;
   await setStatus(item, next);
   if (was !== next) await activity(item.id, user.id, rework ? "started rework" : was === "todo" ? "started work" : "resumed work");
+  await audit(user.id, "timer", item.id, rework ? "start_rework" : "start", { status: was }, { status: next, kind });
   return { needsConfirm: false as const };
 }
 
 export async function pauseTimer(user: CurrentUser, reason?: string) {
   const log = await stopRunning(user, reason);
   if (!log) throw new UserError("No timer is running.");
+  await audit(user.id, "timer", log.workItemId.toString(), "pause", null, { reason: reason ?? null, durationMin: log.durationMin });
 }
 
 // ── submissions & QA ───────────────────────────────────
@@ -242,7 +245,9 @@ export async function completeWork(
     qa: { result: input.qaReady ? "pending" : "not_required" },
   });
   item.submissionCount = number;
+  const statusBefore = item.status;
   await setStatus(item, next);
+  await audit(user.id, "submission", item.id, "submit", { status: statusBefore }, { status: next, number, qaRequired: input.qaReady, commits: v.commits.map((c) => shortSha(c.commitId)) });
   await activity(item.id, user.id, `submitted #${number} (${v.commits.map((c) => shortSha(c.commitId)).join(", ")})${input.qaReady ? " — ready for QA" : " — no QA needed"}`);
 
   if (input.qaReady) {
@@ -254,7 +259,7 @@ export async function completeWork(
     if (!testers.length) {
       // BUG-41: nobody can pick this up — tell the admin instead of letting it sit in Ready for QA.
       const admins = (await User.find({ roles: "admin", isActive: true }, { _id: 1 }).lean()).map((a) => a._id.toString());
-      await notify(admins, { type: "ready_for_qa", text: `"${item.title}" is ready for QA, but ${project?.name ?? "its project"} has no QA tester. Add one to the project.`, href: itemHref(item) }, user.id);
+      await notify(admins, { type: "ready_for_qa", text: `"${item.title}" is ready for QA, but ${project?.name ?? "its project"} has no QA tester. Add one to the project.`, href: itemHref(item) });
       return { noQaTester: true };
     }
   }
@@ -286,7 +291,9 @@ export async function startQa(user: CurrentUser, itemId: string, confirmSwitch =
   const pending = await beginLog(user, item, "qa", confirmSwitch);
   if (pending) return pending;
   item.qaUserId = new Types.ObjectId(user.id);
+  const qaBefore = item.status;
   await setStatus(item, next);
+  await audit(user.id, "qa", item.id, "start_qa", { status: qaBefore }, { status: next, submission: item.submissionCount });
   await activity(item.id, user.id, `started QA on submission #${item.submissionCount}`);
   return { needsConfirm: false as const };
 }
@@ -311,7 +318,9 @@ export async function finishTesting(user: CurrentUser, itemId: string) {
     { workItemId: item._id, number: item.submissionCount },
     { qa: { userId: user.id, result, reason, qaHours: Math.round(qaHours * 100) / 100, at: new Date() } },
   );
+  const finishBefore = item.status;
   await setStatus(item, next);
+  await audit(user.id, "qa", item.id, gate.clean ? "pass" : "fail", { status: finishBefore }, { status: next, submission: item.submissionCount, reason });
   await activity(item.id, user.id, gate.clean ? `finished testing #${item.submissionCount} — Ready for prod` : `finished testing #${item.submissionCount} — ${reason}`);
   if (gate.clean) {
     const admins = (await User.find({ roles: "admin", isActive: true }, { _id: 1 }).lean()).map((a) => a._id.toString());
@@ -362,11 +371,16 @@ export async function actOnDependency(user: CurrentUser, depId: string, action: 
     user.isAdmin,
   );
   if (!r.ok) throw new UserError(r.error);
+  // BUG-57: a request turned into a task is delivered by finishing that task.
+  if (action === "deliver" && dep.providerItemId) {
+    const task = await WorkItem.findById(dep.providerItemId, { status: 1 }).lean();
+    if (task && !isFinished(task.status as Status)) throw new UserError("Finish the linked task first — delivery follows it.");
+  }
   if ((action === "deliver" || action === "reject") && !note?.trim()) {
     throw new UserError(action === "deliver" ? "Add a note about what you delivered." : "Say what's still missing.");
   }
   dep.status = r.status;
-  dep.events.push({ status: action === "reject" ? "rejected" : r.status, by: new Types.ObjectId(user.id), at: new Date(), note: note?.trim() });
+  dep.events.push({ status: action === "reject" ? "rejected" : action === "withdraw" ? "withdrawn" : r.status, by: new Types.ObjectId(user.id), at: new Date(), note: note?.trim() });
   await dep.save();
 
   const item = await WorkItem.findById(dep.workItemId);
@@ -375,14 +389,15 @@ export async function actOnDependency(user: CurrentUser, depId: string, action: 
   if (action === "deliver") await notify([dep.requesterId.toString()], { type: "dependency_delivered", text: `${user.name} delivered: "${note}". Please confirm.`, href });
   if (action === "acknowledge") await notify([dep.requesterId.toString()], { type: "dependency_ack", text: `${user.name} is on it: "${dep.description}"`, href });
   if (action === "reject") await notify([dep.providerId.toString()], { type: "dependency_rejected", text: `${user.name} says it's not done yet: "${note}"`, href });
-  if (action === "resolve") {
+  if (action === "withdraw") await notify([dep.providerId.toString()], { type: "dependency_withdrawn", text: `${user.name} no longer needs: "${dep.description}"`, href }, user.id);
+  if (action === "resolve" || action === "withdraw") {
     const stillBlocking = await Dependency.exists({ workItemId: item._id, status: { $ne: "resolved" }, keepWorking: false });
     if (!stillBlocking && item.status === "blocked") {
       await setStatus(item, apply(item, { type: "unblock" }));
       await notify([item.assigneeId?.toString()], { type: "unblocked", text: `"${item.title}" is unblocked. Press Resume to continue.`, href }, user.id);
     }
   }
-  await activity(item.id, user.id, `${action === "reject" ? "rejected the delivery of" : `${r.status} the`} dependency "${dep.description}"`);
+  await activity(item.id, user.id, `${action === "reject" ? "rejected the delivery of" : action === "withdraw" ? "withdrew the" : `${r.status} the`} dependency "${dep.description}"`);
 }
 
 // ── admin overrides ────────────────────────────────────

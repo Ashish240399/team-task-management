@@ -1,7 +1,7 @@
 "use client";
+import { MissingHint } from "@/components/missing-hint";
 import { useEffect, useState, useTransition } from "react";
 import { useBusy } from "@/hooks/use-busy";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { toast } from "sonner";
 import { Copy, Eye, EyeOff, KeyRound, Lock, LogOut, MoreHorizontal, Pencil, Power, Sparkles, UserPlus, BarChart3 } from "lucide-react";
@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils";
 import { copyText } from "@/lib/clipboard";
 
 type U = Awaited<ReturnType<typeof usersAdmin>>[number];
+const USERNAME_RE = /^[a-z0-9._-]{3,32}$/;
 
 export function UsersView({ users, me }: { users: U[]; me: string }) {
   const [creating, setCreating] = useState(false);
@@ -41,7 +42,6 @@ export function UsersView({ users, me }: { users: U[]; me: string }) {
 }
 
 function UserCard({ u, me, onEdit, onReset }: { u: U; me: string; onEdit: () => void; onReset: () => void }) {
-  const router = useRouter();
   const [pw, setPw] = useState<string | null>(null);
   const { run, isBusy, busy } = useBusy();
   const isAdmin = u.roles.includes("admin");
@@ -77,7 +77,6 @@ function UserCard({ u, me, onEdit, onReset }: { u: U; me: string; onEdit: () => 
       const r = await fn();
       if (!r.ok) return void toast.error(r.error);
       toast.success(msg);
-      router.refresh();
     });
 
   return (
@@ -155,7 +154,6 @@ function UserCard({ u, me, onEdit, onReset }: { u: U; me: string; onEdit: () => 
 }
 
 function UserDialog({ user, onClose }: { user?: U; onClose: () => void }) {
-  const router = useRouter();
   const [pending, start] = useTransition();
   const [genning, startGen] = useTransition();
   const [f, setF] = useState({
@@ -177,7 +175,6 @@ function UserDialog({ user, onClose }: { user?: U; onClose: () => void }) {
       if (!r.ok) return void toast.error(r.error);
       toast.success(user ? "Saved" : `Account created for ${f.name}. Share the username and password with them.`);
       onClose();
-      router.refresh();
     });
 
   return (
@@ -191,7 +188,9 @@ function UserDialog({ user, onClose }: { user?: U; onClose: () => void }) {
           <>
             <div className="space-y-2">
               <Label htmlFor="u-username">Username</Label>
-              <Input id="u-username" className="h-10" autoCapitalize="none" value={f.username} onChange={(e) => set({ username: e.target.value.toLowerCase().replace(/\s/g, "") })} placeholder="e.g. ravi" />
+              <Input id="u-username" className="h-10" autoCapitalize="none" aria-invalid={!!f.username && !USERNAME_RE.test(f.username)} aria-describedby="u-username-err" value={f.username} onChange={(e) => set({ username: e.target.value.toLowerCase().replace(/\s/g, "") })} placeholder="e.g. ravi" />
+              {/* BUG-19: say what's wrong while typing, not only after submit. */}
+              {!!f.username && !USERNAME_RE.test(f.username) && <p id="u-username-err" className="text-xs text-destructive">3–32 letters, numbers, dots, dashes or underscores.</p>}
             </div>
             <div className="space-y-2">
               <Label htmlFor="u-pw">Password</Label>
@@ -227,16 +226,16 @@ function UserDialog({ user, onClose }: { user?: U; onClose: () => void }) {
           <Label htmlFor="u-cap">Working hours per day (Mon–Fri)</Label>
           <Input id="u-cap" className="h-10 w-28" type="number" min={1} max={16} value={f.capacityHoursPerDay} onChange={(e) => set({ capacityHoursPerDay: Number(e.target.value) })} />
         </div>
-        <Button size="lg" className="h-11 w-full" disabled={!f.name.trim() || (!user && (!f.username || f.password.length < 8)) || !f.roles.length} loading={pending}>
+        <Button size="lg" className="h-11 w-full" disabled={!f.name.trim() || (!user && (!USERNAME_RE.test(f.username) || f.password.length < 8)) || !f.roles.length} loading={pending}>
           {user ? "Save" : "Create account"}
         </Button>
+        <MissingHint missing={[!f.name.trim() && "name", !user && !USERNAME_RE.test(f.username) && "a valid username", !user && f.password.length < 8 && "a password of 8+ characters", !f.roles.length && "a role"]} />
       </form>
     </ResponsiveDialog>
   );
 }
 
 function ResetDialog({ user, onClose }: { user: U; onClose: () => void }) {
-  const router = useRouter();
   const [pw, setPw] = useState("");
   const [pending, start] = useTransition();
   const [genning, startGen] = useTransition();
@@ -248,7 +247,6 @@ function ResetDialog({ user, onClose }: { user: U; onClose: () => void }) {
         start(async () => {
           const r = await resetPasswordAction(user.id, pw);
           if (!r.ok) return void toast.error(r.error);
-          router.refresh();
           if (await copyText(pw)) {
             toast.success("Password reset and copied");
             onClose();

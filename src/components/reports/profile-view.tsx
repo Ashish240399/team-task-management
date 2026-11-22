@@ -2,7 +2,6 @@
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { useBusy } from "@/hooks/use-busy";
-import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { CalendarOff, Trash2, BarChart3, CalendarRange, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -36,7 +35,7 @@ export function ProfileView({ p, metrics, range, isAdmin }: { p: P; metrics: Met
         </div>
         <div className="flex flex-wrap gap-2">
           <Button asChild variant="outline"><Link href={`/reports${isAdmin ? `?user=${u.id}` : ""}`}><BarChart3 />Daily report</Link></Button>
-          <Button asChild variant="outline"><Link href="/reports/timesheet"><CalendarRange />Timesheet</Link></Button>
+          <Button asChild variant="outline"><Link href={`/reports/timesheet?user=${u.id}&from=${range.from}&to=${range.to}`}><CalendarRange />Timesheet</Link></Button>
         </div>
       </div>
 
@@ -70,7 +69,6 @@ export function ProfileView({ p, metrics, range, isAdmin }: { p: P; metrics: Met
 }
 
 function WorkDays({ userId, initial, editable }: { userId: string; initial: number[]; editable: boolean }) {
-  const router = useRouter();
   const [days, setDays] = useState(initial);
   const [pending, start] = useTransition();
   const changed = days.slice().sort().join() !== initial.slice().sort().join();
@@ -93,7 +91,6 @@ function WorkDays({ userId, initial, editable }: { userId: string; initial: numb
           const r = await setWorkDaysAction(userId, days);
           if (!r.ok) return void toast.error(r.error);
           toast.success("Working days saved");
-          router.refresh();
         })}>Save working days</Button>
       )}
     </div>
@@ -101,7 +98,6 @@ function WorkDays({ userId, initial, editable }: { userId: string; initial: numb
 }
 
 export function LeaveList({ userId, leaves, editable, title = "Leave" }: { userId: string | null; leaves: { id: string; from: string; to: string; note: string; name?: string }[]; editable: boolean; title?: string }) {
-  const router = useRouter();
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [note, setNote] = useState("");
@@ -111,7 +107,6 @@ export function LeaveList({ userId, leaves, editable, title = "Leave" }: { userI
       const r = await fn();
       if (!r.ok) return void toast.error(r.error);
       toast.success(msg);
-      router.refresh();
     });
   return (
     <div className="space-y-2">
@@ -128,10 +123,11 @@ export function LeaveList({ userId, leaves, editable, title = "Leave" }: { userI
       </ul>
       {editable && (
         <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); act("add", () => addLeaveAction({ userId, from, to: to || from, note }), "Added"); setFrom(""); setTo(""); setNote(""); }}>
-          <div className="space-y-1"><Label className="text-xs">From</Label><Input type="date" className="h-9 w-36" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
-          <div className="space-y-1"><Label className="text-xs">To</Label><Input type="date" className="h-9 w-36" min={from} value={to} onChange={(e) => setTo(e.target.value)} /></div>
+          {/* BUG-61: leave dates say what they are (the performance range also uses From/To). */}
+          <div className="space-y-1"><Label htmlFor="leave-from" className="text-xs">Leave from</Label><Input id="leave-from" type="date" className="h-9 w-36" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
+          <div className="space-y-1"><Label htmlFor="leave-to" className="text-xs">Leave to</Label><Input id="leave-to" type="date" className="h-9 w-36" min={from} value={to} onChange={(e) => setTo(e.target.value)} /></div>
           <Input className="h-9 min-w-32 flex-1" placeholder="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} aria-label="Note" />
-          <Button size="sm" className="h-9" disabled={!from || (busy && !isBusy("add"))} loading={isBusy("add")}><Plus />Add</Button>
+          <Button size="sm" className="h-9" title={from ? undefined : "Pick the first day of leave"} disabled={!from || (busy && !isBusy("add"))} loading={isBusy("add")}><Plus />Add leave</Button>
         </form>
       )}
     </div>

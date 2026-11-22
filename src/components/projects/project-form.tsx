@@ -1,4 +1,5 @@
 "use client";
+import { MissingHint } from "@/components/missing-hint";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -23,7 +24,7 @@ export function MemberPicker({ users, value, onChange }: { users: UserLite[]; va
     <div className="grid max-h-48 gap-1 overflow-y-auto rounded-lg border p-2 sm:grid-cols-2">
       {people.map((u) => (
         <Label key={u.id} className="flex items-center gap-2 rounded-md p-2 font-normal hover:bg-muted">
-          <Checkbox checked={value.includes(u.id)} onCheckedChange={(c) => onChange(c ? [...value, u.id] : value.filter((x) => x !== u.id))} />
+          <Checkbox aria-label={u.name} checked={value.includes(u.id)} onCheckedChange={(c) => onChange(c ? [...value, u.id] : value.filter((x) => x !== u.id))} />
           <span className="truncate">{u.name}</span>
           {u.roles.includes("qa") && <span className="ml-auto text-xs text-muted-foreground">QA</span>}
         </Label>
@@ -59,7 +60,6 @@ export function ProjectFormDialog({ open, onOpenChange, users, initial, requeste
       toast.success(editing ? "Project saved" : "Project created");
       onOpenChange(false);
       if (!editing && r.data) router.push(`/projects/${(r.data as { id: string }).id}`);
-      else router.refresh();
     });
 
   return (
@@ -93,14 +93,14 @@ export function ProjectFormDialog({ open, onOpenChange, users, initial, requeste
           <div className="space-y-2">
             <Label>Priority</Label>
             <Select value={f.priority} onValueChange={(v) => set({ priority: v })}>
-              <SelectTrigger className="h-10 w-full capitalize"><SelectValue /></SelectTrigger>
+              <SelectTrigger aria-label="Priority" className="h-10 w-full capitalize"><SelectValue /></SelectTrigger>
               <SelectContent>{PRIORITIES.map((p) => <SelectItem key={p} value={p} className="capitalize">{p}</SelectItem>)}</SelectContent>
             </Select>
           </div>
           <div className="space-y-2">
             <Label>Status</Label>
             <Select value={f.status} onValueChange={(v) => set({ status: v })}>
-              <SelectTrigger className="h-10 w-full capitalize"><SelectValue /></SelectTrigger>
+              <SelectTrigger aria-label="Status" className="h-10 w-full capitalize"><SelectValue /></SelectTrigger>
               <SelectContent>{PROJECT_STATUSES.map((s) => <SelectItem key={s} value={s} className="capitalize">{s.replace("_", " ")}</SelectItem>)}</SelectContent>
             </Select>
           </div>
@@ -117,16 +117,19 @@ export function ProjectFormDialog({ open, onOpenChange, users, initial, requeste
         <Button type="submit" size="lg" className="h-11 w-full" disabled={!f.name.trim() || (!editing && (!f.code.trim() || !f.deadline))} loading={pending}>
           {pending ? "Saving…" : editing ? "Save project" : "Create project"}
         </Button>
+        <MissingHint missing={[!f.name.trim() && "name", !editing && !f.code.trim() && "code", !editing && !f.deadline && "deadline"]} />
       </form>
     </ResponsiveDialog>
   );
 }
 
-export function DateChangeDialog({ open, onOpenChange, projectId, field, current, initialTo, initialReason = "" }: { open: boolean; onOpenChange: (o: boolean) => void; projectId: string; field: "startDate" | "deadline"; current: string; initialTo?: string; initialReason?: string }) {
-  const router = useRouter();
+/** other: the project's other date (start for a deadline change, deadline for a start change) — BUG-19. */
+export function DateChangeDialog({ open, onOpenChange, projectId, field, current, other, initialTo, initialReason = "" }: { open: boolean; onOpenChange: (o: boolean) => void; projectId: string; field: "startDate" | "deadline"; current: string; other?: string; initialTo?: string; initialReason?: string }) {
   const [pending, start] = useTransition();
   const [to, setTo] = useState((initialTo ?? current).slice(0, 10));
   const [reason, setReason] = useState(initialReason);
+  const o = other?.slice(0, 10);
+  const dateErr = !o || !to ? null : field === "deadline" && to < o ? "The deadline must be on or after the start date." : field === "startDate" && to > o ? "The start must be on or before the deadline." : null;
   return (
     <ResponsiveDialog open={open} onOpenChange={onOpenChange} title={field === "deadline" ? "Change deadline" : "Change start date"} description="The change is saved in the project history and members are notified.">
       <form className="space-y-4" onSubmit={(e) => {
@@ -136,18 +139,20 @@ export function DateChangeDialog({ open, onOpenChange, projectId, field, current
           if (!r.ok) return void toast.error(r.error);
           toast.success("Date changed");
           onOpenChange(false);
-          router.refresh();
         });
       }}>
         <div className="space-y-2">
           <Label htmlFor="d-to">New date</Label>
-          <Input id="d-to" type="date" className="h-10" value={to} onChange={(e) => setTo(e.target.value)} />
+          <Input id="d-to" type="date" className="h-10" min={field === "deadline" ? other?.slice(0, 10) : undefined} max={field === "startDate" ? other?.slice(0, 10) : undefined} aria-invalid={!!dateErr} aria-describedby="d-to-err" value={to} onChange={(e) => setTo(e.target.value)} />
+          {dateErr && <p id="d-to-err" className="text-xs text-destructive">{dateErr}</p>}
         </div>
         <div className="space-y-2">
-          <Label htmlFor="d-reason">Reason</Label>
+          <Label htmlFor="d-reason">Reason <span className="text-destructive" aria-hidden>*</span></Label>
           <Textarea id="d-reason" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Client added a payments module" />
         </div>
-        <Button size="lg" className="h-11 w-full" disabled={!reason.trim() || to === current.slice(0, 10)} loading={pending}>Save date</Button>
+        <Button size="lg" className="h-11 w-full" disabled={!reason.trim() || to === current.slice(0, 10) || !!dateErr} loading={pending}>Save date</Button>
+        {/* BUG-52: the required reason isn't silent any more. */}
+        <MissingHint missing={[to === current.slice(0, 10) && "a different date", !reason.trim() && "a reason"]} />
       </form>
     </ResponsiveDialog>
   );

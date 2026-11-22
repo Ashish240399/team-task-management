@@ -15,3 +15,13 @@ describe("Daily report CSV (BUG-42)", () => {
     expect(row).toContain(`"30"`);
   });
 });
+
+describe("segment tags (BUG-50)", () => {
+  it("labels manual, QA and rework time", async () => {
+    const { segmentTags } = await import("./daily-csv");
+    expect(segmentTags({ kind: "dev", source: "timer" })).toEqual([]);
+    expect(segmentTags({ kind: "dev", source: "manual" })).toEqual(["Manual"]);
+    expect(segmentTags({ kind: "qa", source: "timer" })).toEqual(["QA"]);
+    expect(segmentTags({ kind: "rework", source: "manual" })).toEqual(["Manual", "Rework"]);
+  });
+});

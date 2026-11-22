@@ -33,6 +33,28 @@ describe("SubmitForm (screen 8)", () => {
     expect(screen.getByText(/goes back to QA/)).toBeInTheDocument();
   });
 
+  it("BUG-14 says which required fields are still missing", async () => {
+    render(<SubmitForm submissionNumber={1} qaRequiredDefault onSubmit={vi.fn()} />);
+    expect(screen.getByText("Still needed: commit link · what the commit does")).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Commit link 1"), GH);
+    expect(screen.getByText("Still needed: what the commit does")).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("What does commit 1 do?"), "Signup");
+    expect(screen.queryByText(/Still needed/)).toBeNull();
+  });
+
+  it("BUG-58 warns when no time is logged", () => {
+    const { rerender } = render(<SubmitForm submissionNumber={1} qaRequiredDefault loggedMin={0} onSubmit={vi.fn()} />);
+    expect(screen.getByText(/No time is logged on this item/)).toBeInTheDocument();
+    rerender(<SubmitForm submissionNumber={1} qaRequiredDefault loggedMin={30} onSubmit={vi.fn()} />);
+    expect(screen.queryByText(/No time is logged/)).toBeNull();
+  });
+
+  it("BUG-19 flags a commit that was already submitted, before submit", async () => {
+    render(<SubmitForm submissionNumber={2} qaRequiredDefault usedCommitIds={["a1b2c3d4e5"]} onSubmit={vi.fn()} />);
+    await userEvent.type(screen.getByLabelText("Commit link 1"), GH);
+    expect(screen.getByText("This commit was already submitted on this item")).toBeInTheDocument();
+  });
+
   it("can add another commit row", async () => {
     render(<SubmitForm submissionNumber={1} qaRequiredDefault onSubmit={vi.fn()} />);
     await userEvent.click(screen.getByRole("button", { name: /add another commit/i }));

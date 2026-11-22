@@ -18,6 +18,9 @@ export async function addLeaveAction(input: z.input<typeof leaveSchema>) {
     await connectDb();
     const admin = await adminActor();
     const v = leaveSchema.parse(input);
+    // BUG-61: no overlapping leave for the same person (or overlapping company holidays).
+    const clash = await Leave.findOne({ userId: v.userId ?? null, from: { $lte: v.to }, to: { $gte: v.from } }).lean();
+    if (clash) throw new UserError(`That overlaps ${v.userId ? "leave" : "a holiday"} already set for ${dayRangeLabel(clash.from, clash.to)}.`);
     const l = await Leave.create(v);
     await audit(admin.id, v.userId ? "leave" : "holiday", l.id, "create", null, v);
     if (v.userId) await notify([v.userId], { type: "leave", text: `Leave added: ${dayRangeLabel(v.from, v.to)}${v.note ? ` (${v.note})` : ""}` }, admin.id);

@@ -39,3 +39,10 @@ describe("availableActions", () => {
     expect(availableActions({ ...base, isProposed: true, status: "todo" }, dev, false)).toEqual([]);
   });
 });
+
+describe("BUG-11 Need something only where it can work", () => {
+  it("hides Need something when the user can't raise a dependency (admin on someone else's item)", () => {
+    expect(availableActions({ status: "todo" }, { work: true, qa: false, recordQa: false, raise: false }, false)).toEqual(["start"]);
+    expect(availableActions({ status: "todo" }, { work: true, qa: false, recordQa: false, raise: true }, false)).toEqual(["start", "raiseDependency"]);
+  });
+});

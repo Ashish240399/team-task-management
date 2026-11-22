@@ -41,11 +41,16 @@ describe("parseCommitLink", () => {
     "https://github.com/acme/web/blob/main/src/index.ts",
     "https://gitlab.com/org/proj/-/tree/main",
     "https://github.com/acme/web/commit/not-a-sha",
-    "http://github.com/acme/web/commit/abcdef1",
     "github.com/acme/web/commit/abcdef1",
     "",
   ])("rejects non-commit link %s", (url) => {
     expect(parseCommitLink(url)).toEqual({ ok: false, error: COMMIT_LINK_ERROR });
+  });
+
+  it("BUG-20 explains http links and short commit IDs", () => {
+    expect(parseCommitLink("http://github.com/acme/web/commit/abcdef1")).toEqual({ ok: false, error: "Use an https:// link" });
+    expect(parseCommitLink("https://github.com/acme/web/commit/abc")).toEqual({ ok: false, error: "That commit ID looks too short — copy the full link" });
+    expect(parseCommitLink("https://gitlab.com/org/proj/-/commit/ab12")).toEqual({ ok: false, error: "That commit ID looks too short — copy the full link" });
   });
 
   it("uses the PRD's error message", () => {

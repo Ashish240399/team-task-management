@@ -57,7 +57,7 @@ function navFor(me: Me, approvals: number): { tabs: NavItem[]; groups: { title?:
 
 function SideLink({ n, active }: { n: NavItem; active: boolean }) {
   return (
-    <Link href={n.href} className={cn("flex h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground", active && "bg-sidebar-accent text-sidebar-accent-foreground")}>
+    <Link href={n.href} aria-current={active ? "page" : undefined} className={cn("flex h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground", active && "bg-sidebar-accent text-sidebar-accent-foreground")}>
       <LinkIcon icon={n.icon} className="size-4.5" />
       <span className="flex-1">{n.label}</span>
       {!!n.badge && <span className="rounded-full bg-destructive px-1.5 text-[11px] font-semibold leading-5 text-white">{n.badge}</span>}
@@ -129,6 +129,8 @@ export function AppShell({ me, unread, approvals = 0, children }: { me: Me; unre
 
   return (
     <div className="min-h-dvh md:pl-60">
+      {/* BUG-64: keyboard users can jump past the navigation. */}
+      <a href="#main" className="sr-only z-50 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground focus:not-sr-only focus:fixed focus:left-3 focus:top-3">Skip to content</a>
       {/* Desktop sidebar */}
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r bg-sidebar md:flex">
         <Link href="/" className="flex h-16 items-center gap-2 px-5 font-semibold">
@@ -160,12 +162,12 @@ export function AppShell({ me, unread, approvals = 0, children }: { me: Me; unre
 
       <TimerBar />
 
-      <main className="mx-auto max-w-6xl px-4 pb-40 pt-4 md:px-6 md:pb-12 md:pt-6">{children}</main>
+      <main id="main" tabIndex={-1} className="mx-auto max-w-6xl px-4 pb-40 pt-4 outline-none md:px-6 md:pb-12 md:pt-6">{children}</main>
 
       {/* Mobile bottom tabs */}
       <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t bg-background pb-[env(safe-area-inset-bottom)] md:hidden">
         {nav.tabs.map((n) => (
-          <Link key={n.href} href={n.href} className={cn("relative flex h-16 flex-col items-center justify-center gap-1 text-[11px] font-medium text-muted-foreground", active(n.href) && "text-primary")}>
+          <Link key={n.href} href={n.href} aria-current={active(n.href) ? "page" : undefined} className={cn("relative flex h-16 flex-col items-center justify-center gap-1 text-[11px] font-medium text-muted-foreground", active(n.href) && "text-primary")}>
             <LinkIcon icon={n.icon} className="size-5" />
             {n.short}
             {!!n.badge && <span className="absolute right-[22%] top-2 min-w-4 rounded-full bg-destructive px-1 text-center text-[10px] leading-4 text-white">{n.badge}</span>}

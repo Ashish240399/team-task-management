@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CheckCircle2, GitCommitHorizontal, Plus, Trash2, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -26,20 +26,44 @@ type Props = {
   fixPrefill?: string;
   pending?: boolean;
   onSubmit: (p: SubmitPayload) => void;
+  /** BUG-19: commit IDs already submitted on this item, flagged before submit. */
+  usedCommitIds?: string[];
+  /** BUG-58: minutes logged on the item; 0 shows a warning before submitting. */
+  loggedMin?: number;
+  /** BUG-15: tells the dialog whether closing would lose typed input. */
+  onDirtyChange?: (dirty: boolean) => void;
 };
 
 const PROVIDER = { github: "GitHub", gitlab: "GitLab" } as const;
 
-export function SubmitForm({ submissionNumber, qaRequiredDefault, qaLocked, lastFailReason, fixPrefill, pending, onSubmit }: Props) {
+export function SubmitForm({ submissionNumber, qaRequiredDefault, qaLocked, lastFailReason, fixPrefill, pending, onSubmit, onDirtyChange, loggedMin, usedCommitIds = [] }: Props) {
   const [rows, setRows] = useState([{ url: "", description: "" }]);
   const [fix, setFix] = useState(fixPrefill ?? "");
   const [note, setNote] = useState("");
   const [qa, setQa] = useState(qaRequiredDefault || qaLocked ? "yes" : "no");
   const needsFix = submissionNumber >= 2;
+  const isDirty = rows.some((r) => r.url.trim() || r.description.trim()) || note.trim() !== "" || fix !== (fixPrefill ?? "");
+  useEffect(() => onDirtyChange?.(isDirty), [isDirty, onDirtyChange]);
 
-  const parsed = rows.map((r) => (r.url.trim() ? parseCommitLink(r.url) : null));
+  const parsed = rows.map((r) => {
+    if (!r.url.trim()) return null;
+    const p = parseCommitLink(r.url);
+    if (p.ok && usedCommitIds.some((u) => u.toLowerCase() === p.value.commitId.toLowerCase())) return { ok: false as const, error: "This commit was already submitted on this item" };
+    return p;
+  });
   const valid =
     rows.every((r, i) => parsed[i]?.ok && r.description.trim()) && (!needsFix || fix.trim().length > 0);
+
+  const missing = [
+    ...(needsFix && !fix.trim() ? ["what was failing and how you fixed it"] : []),
+    ...rows.flatMap((r, i) => {
+      const n = rows.length > 1 ? ` ${i + 1}` : "";
+      return [
+        ...(!r.url.trim() ? [`commit link${n}`] : parsed[i]?.ok ? [] : [`a valid commit link${n}`]),
+        ...(!r.description.trim() ? [n ? `what commit${n} does` : "what the commit does"] : []),
+      ];
+    }),
+  ];
 
   const update = (i: number, patch: Partial<(typeof rows)[number]>) =>
     setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
@@ -65,7 +89,7 @@ export function SubmitForm({ submissionNumber, qaRequiredDefault, qaLocked, last
               <span className="font-medium text-destructive">QA said:</span> “{lastFailReason}”
             </p>
           )}
-          <Label htmlFor="fix">What was failing and how did you fix it?</Label>
+          <Label htmlFor="fix">What was failing and how did you fix it? <span className="text-destructive" aria-hidden>*</span></Label>
           <Textarea id="fix" value={fix} onChange={(e) => setFix(e.target.value)} placeholder="e.g. Null user caused a 500 — now returns 401" rows={Math.min(6, Math.max(2, fix.split("\n").length))} />
         </div>
       )}
@@ -78,7 +102,7 @@ export function SubmitForm({ submissionNumber, qaRequiredDefault, qaLocked, last
               <div className="flex items-center justify-between">
                 <Label htmlFor={`url-${i}`} className="flex items-center gap-1.5">
                   <GitCommitHorizontal className="size-4 text-muted-foreground" />
-                  <span>Commit link {i + 1}</span>
+                  <span>Commit link {i + 1} <span className="text-destructive" aria-hidden>*</span></span>
                 </Label>
                 {rows.length > 1 && (
                   <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove commit ${i + 1}`} onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))}>
@@ -104,7 +128,8 @@ export function SubmitForm({ submissionNumber, qaRequiredDefault, qaLocked, last
               )}
               <Input
                 aria-label={`What does commit ${i + 1} do?`}
-                placeholder="What does this commit do?"
+                aria-required="true"
+                placeholder="What does this commit do? *"
                 value={r.description}
                 onChange={(e) => update(i, { description: e.target.value })}
                 className="h-10"
@@ -142,9 +167,16 @@ export function SubmitForm({ submissionNumber, qaRequiredDefault, qaLocked, last
         <Textarea id="note" value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="Anything QA should know" />
       </div>
 
-      <Button type="submit" size="lg" className="h-11 w-full" disabled={!valid} loading={pending}>
+      {loggedMin === 0 && (
+        <p role="note" className="flex items-start gap-1.5 rounded-lg border border-warning/50 bg-warning/10 p-2 text-xs">
+          <AlertCircle className="mt-0.5 size-3.5 shrink-0" />No time is logged on this item. Submit anyway, or add the time first so reports stay right.
+        </p>
+      )}
+      <Button type="submit" size="lg" className="h-11 w-full" disabled={!valid} loading={pending} aria-describedby={!valid ? "submit-missing" : undefined}>
         {pending ? "Submitting…" : `Submit #${submissionNumber}`}
       </Button>
+      {/* BUG-14: say what's still missing instead of a silently disabled button. */}
+      {!valid && <p id="submit-missing" className="text-center text-xs text-muted-foreground">Still needed: {missing.join(" · ")}</p>}
     </form>
   );
 }

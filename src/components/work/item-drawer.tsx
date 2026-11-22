@@ -4,12 +4,12 @@ import { isFinished } from "@/lib/domain/workflow";
 import { useBusy } from "@/hooks/use-busy";
 import { ORIGIN_LABEL } from "@/lib/domain/origin";
 import { OriginTag } from "@/components/origin-tag";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { IssueSheet } from "./issue-sheet";
 import { createIssueAction, issueAction, issueCommentAction } from "@/app/actions/issues";
 import { issueCounts } from "@/lib/domain/issues";
 import { toast } from "sonner";
-import { CornerDownRight, ExternalLink, GitCommitHorizontal, Pencil, Plus, ShieldAlert, Clock, MessageSquare, CalendarClock, Link2, CheckCheck } from "lucide-react";
+import { CornerDownRight, ExternalLink, GitCommitHorizontal, Pencil, Plus, ShieldAlert, Clock, MessageSquare, CalendarClock, Link2, CheckCheck, Trash2 } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { TimeEntryDialog } from "./time-entry-dialog";
 import { setBlockedByAction } from "@/app/actions/planning";
@@ -27,12 +27,14 @@ import { Progress } from "@/components/ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { StatusBadge, PriorityBadge } from "@/components/badges";
 import { ItemActions } from "./item-actions";
+import { MissingHint } from "@/components/missing-hint";
 import { DependencyList } from "./dependency-list";
 import { useWork, ResponsiveDialog } from "./work-provider";
 import { ItemFormDialog } from "@/components/projects/item-form";
 import { getItemDetailAction, overrideStatusAction } from "@/app/actions/work";
-import { addCommentAction, approveProposalAction, proposeSubtaskAction } from "@/app/actions/items";
-import { formatDuration } from "@/lib/domain/time";
+import { addCommentAction, approveProposalAction, deleteCommentAction, editCommentAction, proposeSubtaskAction } from "@/app/actions/items";
+import { commentTokens } from "@/lib/domain/comment-text";
+import { formatDuration, formatSpan } from "@/lib/domain/time";
 import { shortSha } from "@/lib/domain/commits";
 import { STATUSES, STATUS_LABEL, type Status } from "@/lib/domain/workflow";
 import { fmtDate, fmtDateTime, fmtTime, hoursLabel, timeAgo } from "@/lib/format";
@@ -66,12 +68,13 @@ export function ItemDrawer({ me }: { me: string }) {
     const sp = new URLSearchParams(params.toString());
     sp.delete("item");
     sp.delete("tab");
+    sp.delete("new");
     window.history.pushState(null, "", sp.size ? `${pathname}?${sp}` : pathname);
   };
 
   return (
     <Sheet open={!!id} onOpenChange={(o) => !o && close()}>
-      <SheetContent className="w-full gap-0 overflow-y-auto p-0 sm:max-w-xl">
+      <SheetContent className="w-full gap-0 overflow-y-auto p-0 data-[side=right]:w-full sm:max-w-xl">
         {error ? (
           <div className="p-6"><SheetTitle>Can’t open this item</SheetTitle><p className="mt-2 text-sm text-muted-foreground">{error}</p></div>
         ) : !detail || detail.item.id !== id ? (
@@ -84,33 +87,41 @@ export function ItemDrawer({ me }: { me: string }) {
   );
 }
 
-function DrawerIssues({ d, me, onDone }: { d: Detail; me: string; onDone: () => void }) {
-  const router = useRouter();
+function DrawerIssues({ d, me, onDone, autoAdd }: { d: Detail; me: string; onDone: () => Promise<void>; autoAdd?: boolean }) {
   const { run, busy, isBusy } = useBusy();
   const key = ["create", ...d.issues.flatMap((i) => ["fix", "verify", "reopen", "notABug", "comment"].map((a) => `${a}:${i.id}`))].find(isBusy) ?? (busy ? "busy" : null);
-  const go = (k: string, fn: () => Promise<{ ok: boolean; error?: string }>, msg: string) =>
-    run(k, async () => {
-      const r = await fn();
-      if (!r.ok) return void toast.error(r.error);
-      toast.success(msg);
-      onDone();
-      router.refresh();
-    });
+  // BUG-12: keep the button busy until the list has reloaded, then toast — no "No issues logged" gap.
+  const go = <T,>(k: string, fn: () => Promise<{ ok: true; data: T } | { ok: false; error: string }>, msg: string | ((data: T) => string)) =>
+    new Promise<boolean>((resolve) =>
+      run(k, async () => {
+        const r = await fn();
+        if (!r.ok) {
+          toast.error(r.error);
+          return resolve(false);
+        }
+        await onDone();
+        toast.success(typeof msg === "function" ? msg(r.data) : msg);
+        resolve(true);
+      }),
+    );
   return (
     <IssueSheet
       issues={d.issues}
       me={me}
       can={{ fixIssues: d.can.fixIssues, qaIssues: d.can.qaIssues, logIssue: d.can.logIssue }}
       busy={key}
-      onCreate={(v) => go("create", () => createIssueAction(d.item.id, v), d.item.status === "ready_for_prod" ? "Issue logged — task sent back to the developer" : "Issue logged")}
+      autoAdd={autoAdd}
+      onCreate={(v) => go("create", () => createIssueAction(d.item.id, v), (n) => (d.item.status === "ready_for_prod" ? `Issue #${n} logged — task sent back to the developer` : `Issue #${n} logged`))}
       onAction={(id, a, c) => go(`${a}:${id}`, () => issueAction(id, a, c), { fix: "Marked fixed — QA will retest", verify: "Verified ✅", reopen: "Reopened", notABug: "Closed as not a bug" }[a])}
       onComment={(id, c) => go(`comment:${id}`, () => issueCommentAction(id, c), "Comment added")}
     />
   );
 }
 
-function DrawerBody({ d, me, reload }: { d: Detail; me: string; reload: () => void }) {
-  const tab = useSearchParams().get("tab");
+function DrawerBody({ d, me, reload }: { d: Detail; me: string; reload: () => Promise<void> }) {
+  const sp = useSearchParams();
+  const tab = sp.get("tab");
+  const autoAddIssue = sp.get("new") === "issue";
   const issueTotals = issueCounts(d.issues.map((i) => i.status));
   const w = useWork();
   const { item } = d;
@@ -133,7 +144,7 @@ function DrawerBody({ d, me, reload }: { d: Detail; me: string; reload: () => vo
           )}
           <span className="capitalize">· {item.type}</span>
         </div>
-        <SheetTitle className="text-lg leading-snug">{item.title}</SheetTitle>
+        <SheetTitle className="text-lg leading-snug [overflow-wrap:anywhere]">{item.title}</SheetTitle>
         <SheetDescription className="sr-only">Work item details</SheetDescription>
         <div className="flex flex-wrap items-center gap-2">
           <StatusBadge status={item.status} />
@@ -194,14 +205,15 @@ function DrawerBody({ d, me, reload }: { d: Detail; me: string; reload: () => vo
 
         {item.description && <p className="whitespace-pre-wrap rounded-lg bg-muted/50 p-3 text-sm">{item.description}</p>}
 
-        <Tabs defaultValue={tab ?? (issueTotals.total || ["in_qa", "qa_failed"].includes(item.status) ? "issues" : item.submissionCount ? "history" : item.type === "task" && (d.subtasks.length || d.can.admin) ? "subtasks" : "deps")}>
-          <TabsList className="w-full overflow-x-auto">
+        <DrawerTabs key={`${tab ?? ""}|${autoAddIssue}`} initial={tab ?? (issueTotals.total || ["in_qa", "qa_failed"].includes(item.status) ? "issues" : item.submissionCount ? "history" : item.type === "task" && (d.subtasks.length || d.can.admin) ? "subtasks" : "deps")}>
+          {/* BUG-21: tabs wrap instead of clipping behind a nested scrollbar; Comments has a label. */}
+          <TabsList className="h-auto w-full flex-wrap justify-start">
             {item.type === "task" && <TabsTrigger value="subtasks">Subtasks {d.subtasks.length > 0 && `(${d.subtasks.length})`}</TabsTrigger>}
             {!item.hasSubtasks && <TabsTrigger value="issues" className={cn(issueTotals.unresolved > 0 && "text-destructive")}>Issues {issueTotals.total > 0 && `(${issueTotals.unresolved ? `${issueTotals.unresolved} open` : issueTotals.total})`}</TabsTrigger>}
             <TabsTrigger value="history">QA history {item.submissionCount > 0 && `(${item.submissionCount})`}</TabsTrigger>
             <TabsTrigger value="deps">Needs {openDeps > 0 && `(${openDeps})`}</TabsTrigger>
             <TabsTrigger value="time">Time</TabsTrigger>
-            <TabsTrigger value="comments"><MessageSquare className="size-3.5" />{d.comments.length || ""}</TabsTrigger>
+            <TabsTrigger value="comments"><MessageSquare className="size-3.5" />Comments {d.comments.length > 0 && `(${d.comments.length})`}</TabsTrigger>
           </TabsList>
 
           {item.type === "task" && (
@@ -222,7 +234,7 @@ function DrawerBody({ d, me, reload }: { d: Detail; me: string; reload: () => vo
           )}
 
           {!item.hasSubtasks && (
-            <TabsContent value="issues" className="pt-3"><DrawerIssues d={d} me={me} onDone={reload} /></TabsContent>
+            <TabsContent value="issues" className="pt-3"><DrawerIssues d={d} me={me} onDone={reload} autoAdd={autoAddIssue} /></TabsContent>
           )}
           <TabsContent value="history" className="pt-3"><SubmissionHistory d={d} name={name} onDone={reload} /></TabsContent>
 
@@ -232,8 +244,8 @@ function DrawerBody({ d, me, reload }: { d: Detail; me: string; reload: () => vo
 
           <TabsContent value="time" className="pt-3"><TimeTab d={d} name={name} me={me} onDone={reload} /></TabsContent>
 
-          <TabsContent value="comments" className="pt-3"><Comments d={d} name={name} onDone={reload} /></TabsContent>
-        </Tabs>
+          <TabsContent value="comments" className="pt-3"><Comments d={d} name={name} me={me} onDone={reload} /></TabsContent>
+        </DrawerTabs>
 
         {d.can.admin && <OverrideStatus itemId={item.id} current={item.status} onDone={reload} />}
 
@@ -391,6 +403,17 @@ function TimeTab({ d, name, me, onDone }: { d: Detail; name: (id: string | null)
         {r.estimateMin > 0 && r.actualMin > 0 && ` · ${r.variancePct > 0 ? "+" : ""}${r.variancePct}%`}
         {r.calendarDays > 0 && ` · over ${r.calendarDays} day${r.calendarDays > 1 ? "s" : ""}`}
       </p>
+      {d.pendingTime.length > 0 && (
+        <ul className="space-y-1 rounded-lg border border-dashed p-2 text-sm" aria-label="Waiting for approval">
+          {d.pendingTime.map((p) => (
+            <li key={p.id} className="flex flex-wrap items-center gap-2">
+              <Badge variant="outline" className="text-warning-foreground dark:text-warning">Waiting for approval</Badge>
+              <span>{p.kind === "manual" ? "Manual time" : "Correction"} · {fmtDateTime(p.startedAt)}{p.endedAt ? ` – ${fmtTime(p.endedAt)}` : ""}</span>
+              <span className="text-xs text-muted-foreground">{name(p.userId)}{p.reason ? ` · “${p.reason}”` : ""}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       <ul className="divide-y rounded-lg border text-sm">
         {d.segments.map((s) => (
           <li key={s.id} className="flex items-center gap-2 px-3 py-2">
@@ -400,7 +423,7 @@ function TimeTab({ d, name, me, onDone }: { d: Detail; name: (id: string | null)
               <span className="text-xs text-muted-foreground">{name(s.userId)} · {s.kind}{s.pauseReason ? ` · ${s.pauseReason}` : ""}{s.source === "manual" ? " · manual" : ""}</span>
             </span>
             {s.needsReview && <Badge variant="outline" className="text-warning-foreground dark:text-warning"><ShieldAlert />Review</Badge>}
-            <span className="font-medium tabular-nums">{s.endedAt ? formatDuration(s.durationMin) : "running"}</span>
+            <span className="font-medium tabular-nums">{s.endedAt ? formatSpan(s.durationMin, s.startedAt, s.endedAt) : "running"}</span>
             {s.endedAt && d.can.admin && (
               <>
                 <Button variant="ghost" size="icon-xs" aria-label="Edit time entry" onClick={() => setDlg({ kind: "edit", logId: s.id, startedAt: s.startedAt, endedAt: s.endedAt! })}><Pencil /></Button>
@@ -425,7 +448,7 @@ function TimeTab({ d, name, me, onDone }: { d: Detail; name: (id: string | null)
   );
 }
 
-function Comments({ d, name, onDone }: { d: Detail; name: (id: string | null) => string; onDone: () => void }) {
+function Comments({ d, name, me, onDone }: { d: Detail; name: (id: string | null) => string; me: string; onDone: () => void }) {
   const [body, setBody] = useState("");
   const [pending, start] = useTransition();
   const send = () =>
@@ -435,16 +458,51 @@ function Comments({ d, name, onDone }: { d: Detail; name: (id: string | null) =>
       setBody("");
       onDone();
     });
+  // BUG-53: mentions highlighted, links clickable, and the author can edit / delete.
   const render = (text: string) =>
-    text.split(/(@[\w.-]+)/g).map((part, i) =>
-      part.startsWith("@") && d.users.some((u) => `@${u.username}`.toLowerCase() === part.toLowerCase()) ? <span key={i} className="rounded bg-primary/10 px-1 font-medium text-primary">{part}</span> : part,
+    commentTokens(text, d.users.map((u) => u.username)).map((t, i) =>
+      t.kind === "mention" ? <span key={i} className="rounded bg-primary/10 px-1 font-medium text-primary">{t.text}</span>
+      : t.kind === "link" ? <a key={i} href={t.text} target="_blank" rel="noopener noreferrer nofollow" className="text-primary underline underline-offset-2 [overflow-wrap:anywhere]">{t.text}</a>
+      : <span key={i}>{t.text}</span>,
     );
+  const [editing, setEditing] = useState<{ id: string; body: string } | null>(null);
+  const saveEdit = () =>
+    start(async () => {
+      if (!editing) return;
+      const r = await editCommentAction(editing.id, editing.body);
+      if (!r.ok) return void toast.error(r.error);
+      setEditing(null);
+      toast.success("Comment updated");
+      onDone();
+    });
+  const remove = (id: string) =>
+    start(async () => {
+      if (!window.confirm("Delete this comment?")) return;
+      const r = await deleteCommentAction(id);
+      if (!r.ok) return void toast.error(r.error);
+      toast.success("Comment deleted");
+      onDone();
+    });
   return (
     <div className="space-y-3">
       {d.comments.map((c) => (
         <div key={c.id} className="rounded-lg border p-3">
-          <p className="text-xs text-muted-foreground"><span className="font-medium text-foreground">{name(c.authorId)}</span> · {timeAgo(c.createdAt)}</p>
-          <p className="mt-1 whitespace-pre-wrap break-words text-sm">{render(c.body)}</p>
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <span className="min-w-0 flex-1 truncate"><span className="font-medium text-foreground">{name(c.authorId)}</span> · {timeAgo(c.createdAt)}{c.editedAt ? " · edited" : ""}</span>
+            {c.authorId === me && editing?.id !== c.id && <Button variant="ghost" size="icon-xs" aria-label="Edit comment" onClick={() => setEditing({ id: c.id, body: c.body })}><Pencil /></Button>}
+            {(c.authorId === me || d.can.admin) && editing?.id !== c.id && <Button variant="ghost" size="icon-xs" aria-label="Delete comment" disabled={pending} onClick={() => remove(c.id)}><Trash2 /></Button>}
+          </div>
+          {editing?.id === c.id ? (
+            <form className="mt-2 space-y-2" onSubmit={(e) => { e.preventDefault(); if (editing.body.trim()) saveEdit(); }}>
+              <Textarea rows={2} aria-label="Edit comment" value={editing.body} onChange={(e) => setEditing({ ...editing, body: e.target.value })} />
+              <div className="flex justify-end gap-2">
+                <Button type="button" size="sm" variant="ghost" onClick={() => setEditing(null)}>Cancel</Button>
+                <Button size="sm" disabled={!editing.body.trim()} loading={pending}>Save</Button>
+              </div>
+            </form>
+          ) : (
+            <p className="mt-1 whitespace-pre-wrap break-words text-sm">{render(c.body)}</p>
+          )}
         </div>
       ))}
       <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); if (body.trim()) send(); }}>
@@ -524,12 +582,19 @@ function OverrideStatus({ itemId, current, onDone }: { itemId: string; current: 
         });
       }}>
         <Select value={status} onValueChange={(v) => setStatus(v as Status)}>
-          <SelectTrigger className="h-9 w-40"><SelectValue /></SelectTrigger>
+          <SelectTrigger className="h-9 w-40" aria-label="New status"><SelectValue /></SelectTrigger>
           <SelectContent>{STATUSES.map((s) => <SelectItem key={s} value={s}>{STATUS_LABEL[s]}</SelectItem>)}</SelectContent>
         </Select>
-        <Input className="h-9 min-w-40 flex-1" placeholder="Reason (audited)" value={reason} onChange={(e) => setReason(e.target.value)} />
+        <Input className="h-9 min-w-40 flex-1" placeholder="Reason (required, audited)" aria-label="Reason" aria-required="true" value={reason} onChange={(e) => setReason(e.target.value)} />
         <Button size="sm" className="h-9" disabled={!reason.trim() || status === current} loading={pending}>Apply</Button>
+        <div className="w-full"><MissingHint missing={[status === current && "a different status", !reason.trim() && "a reason"]} /></div>
       </form>
     </details>
   );
+}
+
+/** BUG-11: re-mounted when ?tab= changes, so "Log issue" / links really switch the tab. */
+function DrawerTabs({ initial, children }: { initial: string; children: React.ReactNode }) {
+  const [value, setValue] = useState(initial);
+  return <Tabs value={value} onValueChange={setValue}>{children}</Tabs>;
 }

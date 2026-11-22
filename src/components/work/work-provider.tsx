@@ -1,8 +1,8 @@
 "use client";
-import { createContext, useCallback, useContext, useEffect, useState, useTransition, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { useBusy } from "@/hooks/use-busy";
-import { fixSummary, qaSkipGate, resubmitGate } from "@/lib/domain/issues";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { fixSummary, issueCounts, qaSkipGate, resubmitGate } from "@/lib/domain/issues";
+import { usePathname, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -24,6 +24,7 @@ import {
 } from "@/app/actions/work";
 import type { ActionResult } from "@/server/action";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { guardDiscard } from "@/lib/discard";
 import type { RunningTimer } from "@/server/queries";
 
 type Detail = Extract<Awaited<ReturnType<typeof getItemDetailAction>>, { ok: true }>["data"];
@@ -31,7 +32,8 @@ type Dlg =
   | null
   | { type: "complete"; detail: Detail }
   | { type: "dep"; detail: Detail; me: string }
-  | { type: "switch"; currentTitle: string; retry: () => void };
+  | { type: "switch"; currentTitle: string; retry: () => void }
+  | { type: "finish"; itemId: string; title: string; submission: number; open: number };
 
 type Ctx = {
   /** Any work action (or the refresh after it) is running. */
@@ -58,29 +60,22 @@ export const useWork = () => {
   return c;
 };
 
-export function WorkProvider({ children, userId, running }: { children: ReactNode; userId: string; running: RunningTimer }) {
-  const router = useRouter();
+export function WorkProvider({ children, userId, running: serverRunning }: { children: ReactNode; userId: string; running: RunningTimer }) {
+  // BUG-55 / BUG-07: the timer bar stops as soon as Pause succeeds, without waiting for the page refresh.
+  const [running, setRunning] = useState(serverRunning);
+  useEffect(() => setRunning(serverRunning), [serverRunning]);
   const pathname = usePathname();
   const params = useSearchParams();
   const busy = useBusy();
-  const [refreshing, startRefresh] = useTransition();
-  const [settleKey, setSettleKey] = useState<string | null>(null);
   const [dlg, setDlg] = useState<Dlg>(null);
+  const [submitDirty, setSubmitDirty] = useState(false);
   const [version, setVersion] = useState(0);
-  // Keep the clicked button spinning until the refreshed page data has arrived.
-  useEffect(() => {
-    if (!refreshing) setSettleKey(null);
-  }, [refreshing]);
-
-  const after = useCallback(
-    (key: string, msg?: string) => {
-      if (msg) toast.success(msg);
-      setVersion((v) => v + 1);
-      setSettleKey(key);
-      startRefresh(() => router.refresh());
-    },
-    [router],
-  );
+  // BUG-07: every work action revalidates on the server and its response already carries the
+  // refreshed page, so the UI updates with the toast. A second router.refresh() only delayed it.
+  const after = useCallback((_key: string, msg?: string) => {
+    if (msg) toast.success(msg);
+    setVersion((v) => v + 1);
+  }, []);
 
   const call = useCallback(
     <T,>(key: string, fn: () => Promise<ActionResult<T>>, onOk: (data: T) => void) => {
@@ -106,8 +101,8 @@ export function WorkProvider({ children, userId, running }: { children: ReactNod
   );
 
   const loadDetail = (key: string, itemId: string, then: (d: Detail) => void) => call(key, () => getItemDetailAction(itemId), then);
-  const pending = busy.busy || refreshing;
-  const isBusy = (key: string) => busy.isBusy(key) || settleKey === key;
+  const pending = busy.busy;
+  const isBusy = (key: string) => busy.isBusy(key);
 
   const ctx: Ctx = {
     pending,
@@ -116,7 +111,7 @@ export function WorkProvider({ children, userId, running }: { children: ReactNod
     running,
     start: (id) => withSwitch(`start:${id}`, (c) => startTimerAction(id, c), "Timer started"),
     startQa: (id) => withSwitch(`qa:${id}`, (c) => startQaAction(id, c), "QA started — timer running"),
-    pause: (reason) => call("pause", () => pauseTimerAction(reason), () => after("pause", reason ? `Paused · ${reason}` : "Paused")),
+    pause: (reason) => call("pause", () => pauseTimerAction(reason), () => { setRunning(null); after("pause", reason ? `Paused · ${reason}` : "Paused"); }),
     // BUG-13: say up front when open issues block a resubmission, before the form is filled in.
     complete: (id) =>
       loadDetail(`complete:${id}`, id, (detail) => {
@@ -124,12 +119,19 @@ export function WorkProvider({ children, userId, running }: { children: ReactNod
         if (!gate.ok) return void toast.error(gate.error);
         setDlg({ type: "complete", detail });
       }),
-    finishTesting: (id) => call(`finish:${id}`, () => finishTestingAction(id), (r) => after(`finish:${id}`, r.clean ? "Ready for prod ✅" : "Sent back to the developer with the open issues")),
+    // BUG-10: failing a submission is a big step — confirm when open issues will send it back.
+    finishTesting: (id) =>
+      loadDetail(`finish:${id}`, id, (detail) => {
+        const open = issueCounts(detail.issues.map((i) => i.status)).unresolved;
+        if (open) setDlg({ type: "finish", itemId: id, title: detail.item.title, submission: detail.item.submissionCount, open });
+        else finishNow(id);
+      }),
     // Issues live on the task's Issues tab.
     logIssue: (id) => {
       const sp = new URLSearchParams(params.toString());
       sp.set("item", id);
       sp.set("tab", "issues");
+      sp.set("new", "issue"); // BUG-11: open the new-issue form, not just the tab
       window.history.pushState(null, "", `${pathname}?${sp}`);
     },
     raiseDependency: (id) => loadDetail(`dep:${id}`, id, (detail) => setDlg({ type: "dep", detail, me: userId })),
@@ -141,14 +143,17 @@ export function WorkProvider({ children, userId, running }: { children: ReactNod
     },
   };
 
-  const close = () => setDlg(null);
+  const close = () => { setDlg(null); setSubmitDirty(false); };
+  function finishNow(id: string) {
+    call(`finish:${id}`, () => finishTestingAction(id), (r) => after(`finish:${id}`, r.clean ? "Ready for prod ✅" : "Sent back to the developer with the open issues"));
+  }
 
   return (
     <WorkCtx.Provider value={ctx}>
       {children}
 
       {dlg?.type === "complete" && (
-        <ResponsiveDialog open onOpenChange={close} title={`Mark complete · Submission #${dlg.detail.item.submissionCount + 1}`} description={dlg.detail.item.title}>
+        <ResponsiveDialog open onOpenChange={guardDiscard(submitDirty, close)} title={`Mark complete · Submission #${dlg.detail.item.submissionCount + 1}`} description={dlg.detail.item.title}>
           <SubmitForm
             submissionNumber={dlg.detail.item.submissionCount + 1}
             qaRequiredDefault={dlg.detail.item.qaRequired}
@@ -156,6 +161,9 @@ export function WorkProvider({ children, userId, running }: { children: ReactNod
             lastFailReason={dlg.detail.submissions[0]?.qa.result === "fail" ? dlg.detail.submissions[0].qa.reason : null}
             fixPrefill={fixSummary(dlg.detail.issues.map((i) => ({ number: i.number, title: i.title, status: i.status, lastFixComment: [...i.events].reverse().find((e) => e.status === "fixed")?.comment ?? undefined })))}
             pending={pending}
+            onDirtyChange={setSubmitDirty}
+            loggedMin={dlg.detail.item.loggedMin}
+            usedCommitIds={dlg.detail.submissions.flatMap((s) => s.commits.map((c) => c.commitId))}
             onSubmit={(p: SubmitPayload) =>
               call("submit", () => completeAction(dlg.detail.item.id, p), (r) => {
                 close();
@@ -176,6 +184,23 @@ export function WorkProvider({ children, userId, running }: { children: ReactNod
           onClose={close}
           onSubmit={(input) => call("dep-submit", () => raiseDependencyAction(dlg.detail.item.id, input), () => { close(); after("dep-submit", input.keepWorking ? "Dependency raised" : "Dependency raised — item is Blocked"); })}
         />
+      )}
+
+      {dlg?.type === "finish" && (
+        <Dialog open onOpenChange={close}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Fail submission #{dlg.submission}?</DialogTitle>
+              <DialogDescription>
+                “{dlg.title}” has {dlg.open} open issue{dlg.open === 1 ? "" : "s"}. Finishing now fails this submission and sends it back to the developer.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button variant="outline" onClick={close}>Keep testing</Button>
+              <Button variant="destructive" onClick={() => { const id = dlg.itemId; close(); finishNow(id); }}>Fail & send back</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       )}
 
       {dlg?.type === "switch" && (

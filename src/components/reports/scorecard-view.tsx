@@ -41,7 +41,7 @@ export function ScorecardView({ sc, from, to }: { sc: SC; from: string; to: stri
                     const v = m.value(r.current);
                     return (
                       <td key={m.label} className="whitespace-nowrap px-2 py-2 text-right tabular-nums">
-                        {v === null ? <span className="text-muted-foreground">—</span> : m.fmt(v)} <Trend cur={v} prev={m.value(r.previous)} def={m} />
+                        {v === null ? <span className="text-muted-foreground" title={m.empty}>—{m.empty && <span className="block text-[10px]">{m.empty}</span>}</span> : m.fmt(v)} <Trend cur={v} prev={m.value(r.previous)} def={m} />
                         {m.sample && v !== null && <span className="block text-[10px] text-muted-foreground">n={m.sample(r.current)}</span>}
                       </td>
                     );

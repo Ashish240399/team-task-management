@@ -2,7 +2,7 @@ import "server-only";
 import { FINISHED, isFinished } from "@/lib/domain/workflow";
 import { Types } from "mongoose";
 import { connectDb } from "./db";
-import { AuditLog, Baseline, ChangeRequest, Dependency, Leave, Project, Settings, Submission, TimeCorrection, TimeLog, User, WorkItem } from "./models";
+import { AuditLog, Baseline, ChangeRequest, Dependency, Issue, Leave, Project, Settings, Submission, TimeCorrection, TimeLog, User, WorkItem } from "./models";
 import { UserError, type CurrentUser } from "./auth";
 import { serialize } from "./serialize";
 import { calendars, getProjection } from "./planning";
@@ -10,6 +10,7 @@ import { getSettings, assertCanView } from "./work";
 import { itemMinutes, adminName, issueViews } from "./queries";
 import { lateSummary, originFor } from "@/lib/domain/origin";
 import { computeMetrics, type MetricItem, type Metrics } from "@/lib/domain/metrics";
+import { auditChanges } from "@/lib/domain/audit-view";
 import { buildTimesheet } from "@/lib/domain/timesheet";
 import { workload } from "@/lib/domain/workload";
 import { addDays, capacityBetween, daysBetween } from "@/lib/domain/capacity";
@@ -149,15 +150,16 @@ export async function scorecard(from: string, to: string) {
 }
 
 // ── timesheet (RPT-3) ──────────────────────────────────
-export async function timesheet(user: CurrentUser, from: string, to: string) {
+export async function timesheet(user: CurrentUser, from: string, to: string, onlyUserId?: string) {
   await connectDb();
   const { timezone } = await getSettings();
   const cal = await calendars();
-  const visible = cal.people.filter((p) => user.isAdmin || p.id === user.id);
+  // BUG-61: the profile's Timesheet link shows just that person.
+  const visible = cal.people.filter((p) => (user.isAdmin ? !onlyUserId || p.id === onlyUserId : p.id === user.id));
   const logs = await TimeLog.find({ userId: { $in: visible.map((p) => p.id) }, workDate: { $gte: from, $lte: to }, approvalStatus: "approved", endedAt: { $ne: null } }, { userId: 1, workDate: 1, durationMin: 1 }).lean();
   // BUG-04: admins are listed only when they logged time in the range.
   const logged = new Set(logs.map((l) => l.userId.toString()));
-  const people = visible.filter((p) => !user.isAdmin || !p.roles.includes("admin") || logged.has(p.id));
+  const people = visible.filter((p) => !user.isAdmin || onlyUserId || !p.roles.includes("admin") || logged.has(p.id));
   const created = new Map((await User.find({ _id: { $in: people.map((p) => p.id) } }, { createdAt: 1 }).lean()).map((u) => [u._id.toString(), u.createdAt as Date | undefined]));
   const withJoin = people.map((p) => {
     const c = created.get(p.id);
@@ -310,12 +312,36 @@ export async function auditLog(filter: { entity?: string; page?: number }) {
     AuditLog.countDocuments(q),
     AuditLog.distinct("entity"),
   ]);
-  const users = await User.find({ _id: { $in: rows.map((r) => r.actorId) } }, { name: 1 }).lean();
+  // BUG-17: name the record each row is about.
+  const idsOf = (kinds: string[]) => rows.filter((r) => kinds.includes(r.entity) && r.entityId && Types.ObjectId.isValid(r.entityId)).map((r) => new Types.ObjectId(r.entityId!));
+  const [users, items, projects, crs, issues] = await Promise.all([
+    User.find({ _id: { $in: [...rows.map((r) => r.actorId), ...idsOf(["user", "credential"])] } }, { name: 1 }).lean(),
+    WorkItem.find({ _id: { $in: idsOf(["workItem", "timer", "submission", "qa", "issue"]) } }, { title: 1 }).lean(),
+    Project.find({ _id: { $in: idsOf(["project"]) } }, { name: 1 }).lean(),
+    ChangeRequest.find({ _id: { $in: idsOf(["changeRequest"]) } }, { title: 1 }).lean(),
+    Issue.find({ _id: { $in: idsOf(["issue"]) } }, { number: 1, title: 1 }).lean(),
+  ]);
+  const names = new Map<string, string>([
+    ...users.map((u) => [u._id.toString(), u.name] as [string, string]),
+    ...items.map((i) => [i._id.toString(), i.title] as [string, string]),
+    ...projects.map((p) => [p._id.toString(), p.name] as [string, string]),
+    ...crs.map((c) => [c._id.toString(), c.title] as [string, string]),
+    ...issues.map((i) => [i._id.toString(), `#${i.number} ${i.title}`] as [string, string]),
+  ]);
   return {
     page,
     pages: Math.max(1, Math.ceil(total / size)),
     entities: entities.sort(),
-    rows: rows.map((r) => ({ id: r._id.toString(), actor: users.find((u) => u._id.equals(r.actorId))?.name ?? "", entity: r.entity, entityId: r.entityId, action: r.action, before: r.before ? JSON.stringify(r.before) : null, after: r.after ? JSON.stringify(r.after) : null, at: r.at.toISOString() })),
+    rows: rows.map((r) => ({
+      id: r._id.toString(),
+      actor: users.find((u) => u._id.equals(r.actorId))?.name ?? "",
+      entity: r.entity,
+      entityId: r.entityId,
+      target: r.entityId ? names.get(r.entityId) ?? null : null,
+      action: r.action,
+      changes: auditChanges(r.before, r.after),
+      at: r.at.toISOString(),
+    })),
   };
 }
 

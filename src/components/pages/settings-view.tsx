@@ -1,7 +1,6 @@
 "use client";
 import Link from "next/link";
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Download, Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -19,17 +18,51 @@ type D = Awaited<ReturnType<typeof settingsPage>>;
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 const FIELDS = [
-  { key: "autoPauseHours", label: "Timer auto-pause after (hours)", hint: "A timer running longer is paused at the cutoff and flagged for review.", step: 0.5 },
-  { key: "deadlineBufferDays", label: "Deadline buffer (working days)", hint: "Finishing inside the buffer shows the project as At risk.", step: 1 },
-  { key: "overEstimateRemainderPct", label: "Over-estimate remainder (%)", hint: "Assumed work left when an item is over its estimate but not done.", step: 5 },
-  { key: "withinEstimateTolerancePct", label: "Within-estimate tolerance (%)", hint: "Used by the within-estimate rate metric.", step: 5 },
-  { key: "defaultHoursPerDay", label: "Default hours per day", hint: "For new teammates. Each person can be changed on their profile.", step: 0.5 },
+  { key: "autoPauseHours", label: "Timer auto-pause after (hours)", hint: "A timer running longer is paused at the cutoff and flagged for review.", step: 0.5, min: 1, max: 24, unit: "hours" },
+  { key: "deadlineBufferDays", label: "Deadline buffer (working days)", hint: "Finishing inside the buffer shows the project as At risk.", step: 1, min: 0, max: 30, unit: "days" },
+  { key: "overEstimateRemainderPct", label: "Over-estimate remainder (%)", hint: "Assumed work left when an item is over its estimate but not done.", step: 5, min: 0, max: 200, unit: "%" },
+  { key: "withinEstimateTolerancePct", label: "Within-estimate tolerance (%)", hint: "Used by the within-estimate rate metric.", step: 5, min: 0, max: 100, unit: "%" },
+  { key: "defaultHoursPerDay", label: "Default hours per day", hint: "For new teammates. Each person can be changed on their profile.", step: 0.5, min: 1, max: 16, unit: "hours" },
 ] as const;
 
+/** BUG-62: the export takes a while — show "Preparing…" until the file is ready. */
+function ExportButton() {
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    setBusy(true);
+    try {
+      const res = await fetch("/api/export");
+      if (!res.ok) throw new Error(String(res.status));
+      const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "teamtrack-backup.json";
+      const url = URL.createObjectURL(await res.blob());
+      const a = Object.assign(document.createElement("a"), { href: url, download: name });
+      a.click();
+      URL.revokeObjectURL(url);
+      toast.success("Backup downloaded");
+    } catch {
+      toast.error("Couldn't prepare the export. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Button variant="outline" className="w-fit" loading={busy} onClick={go}>
+      <Download />{busy ? "Preparing export…" : "Export all data (JSON)"}
+    </Button>
+  );
+}
+
 export function SettingsView({ d }: { d: D }) {
-  const router = useRouter();
   const [pending, start] = useTransition();
   const [f, setF] = useState({ ...d.settings });
+  // BUG-18: range errors show on the field, before saving.
+  const errorOf = (x: (typeof FIELDS)[number]) => {
+    const raw = String(f[x.key] ?? "").trim();
+    const n = Number(raw);
+    if (raw === "" || !Number.isFinite(n) || n < x.min || n > x.max) return `Enter ${x.min}–${x.max}${x.unit === "%" ? "%" : ` ${x.unit}`}`;
+    return null;
+  };
+  const invalid = FIELDS.some((x) => errorOf(x));
   const save = () =>
     start(async () => {
       const r = await updateSettingsAction({
@@ -42,7 +75,6 @@ export function SettingsView({ d }: { d: D }) {
       });
       if (!r.ok) return void toast.error(r.error);
       toast.success("Settings saved");
-      router.refresh();
     });
 
   return (
@@ -53,7 +85,8 @@ export function SettingsView({ d }: { d: D }) {
           {FIELDS.map((x) => (
             <div key={x.key} className="space-y-1">
               <Label htmlFor={x.key}>{x.label}</Label>
-              <Input id={x.key} type="number" step={x.step} min={0} className="h-10 w-32" value={f[x.key]} onChange={(e) => setF({ ...f, [x.key]: e.target.value as unknown as number })} />
+              <Input id={x.key} type="number" step={x.step} min={x.min} max={x.max} className="h-10 w-32" aria-invalid={!!errorOf(x)} aria-describedby={`${x.key}-err`} value={f[x.key]} onChange={(e) => setF({ ...f, [x.key]: e.target.value as unknown as number })} />
+              {errorOf(x) && <p id={`${x.key}-err`} className="text-xs text-destructive">{errorOf(x)}</p>}
               <p className="text-xs text-muted-foreground">{x.hint}</p>
             </div>
           ))}
@@ -69,7 +102,7 @@ export function SettingsView({ d }: { d: D }) {
               })}
             </div>
           </div>
-          <Button className="w-fit" loading={pending} onClick={save}><Save />Save settings</Button>
+          <Button className="w-fit" disabled={invalid} loading={pending} onClick={save}><Save />Save settings</Button>
         </Card>
       </Section>
 
@@ -86,7 +119,7 @@ export function SettingsView({ d }: { d: D }) {
         <Section title="Backup & notifications">
           <Card className="gap-3 p-4">
             <p className="text-sm text-muted-foreground">Download everything (projects, items, time, submissions, dependencies, comments, audit log) as one JSON file. Passwords are not included.</p>
-            <Button asChild variant="outline" className="w-fit"><a href="/api/export" download><Download />Export all data (JSON)</a></Button>
+            <ExportButton />
             <PushToggle />
           </Card>
         </Section>

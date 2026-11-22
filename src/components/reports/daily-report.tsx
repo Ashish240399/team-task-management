@@ -13,7 +13,7 @@ import { formatDuration } from "@/lib/domain/time";
 import { fmtTime } from "@/lib/format";
 import type { dailyWorkReport, UserLite } from "@/server/queries";
 import { cn } from "@/lib/utils";
-import { dailyCsv } from "./daily-csv";
+import { dailyCsv, segmentTags } from "./daily-csv";
 
 type Data = Awaited<ReturnType<typeof dailyWorkReport>>;
 const COLORS = ["bg-indigo-500", "bg-emerald-500", "bg-amber-500", "bg-sky-500", "bg-rose-500", "bg-violet-500", "bg-teal-500", "bg-orange-500"];
@@ -140,6 +140,7 @@ export function DailyReportView({ data, people, today }: { data: Data; people: U
                   {s.running ? <Play className="size-3 text-success" /> : <Square className="size-3 text-muted-foreground" />}
                   <span className="tabular-nums text-muted-foreground">{fmtTime(s.startedAt)}–{s.running ? "now" : fmtTime(s.endedAt)}</span>
                   <span className="min-w-0 flex-1 truncate">{s.title}</span>
+                  {segmentTags(s).map((t) => <span key={t} className="rounded bg-muted px-1.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">{t}</span>)}
                   {s.pauseReason && <span className="text-xs text-muted-foreground">{s.pauseReason}</span>}
                 </li>
               ))}

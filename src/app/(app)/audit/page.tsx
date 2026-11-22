@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { fmtDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { entityLabel } from "@/lib/domain/audit-view";
 
 export const metadata = { title: "Audit log" };
 
@@ -26,23 +27,34 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
       <div className="mb-4 flex flex-wrap gap-1">
         <Button asChild size="sm" variant={!sp.entity ? "secondary" : "ghost"}><Link href={href({})}>All</Link></Button>
         {d.entities.map((e) => (
-          <Button key={e} asChild size="sm" variant={sp.entity === e ? "secondary" : "ghost"}><Link href={href({ entity: e })}>{e}</Link></Button>
+          <Button key={e} asChild size="sm" variant={sp.entity === e ? "secondary" : "ghost"}><Link href={href({ entity: e })}>{entityLabel(e)}</Link></Button>
         ))}
       </div>
       <Card className="gap-0 divide-y p-0">
         {d.rows.map((r) => (
           <details key={r.id} className="group px-4 py-3">
             <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 text-sm">
-              <Badge variant="outline" className={cn(r.entity === "credential" && "border-warning text-warning-foreground dark:text-warning")}>{r.entity}</Badge>
+              <Badge variant="outline" className={cn(r.entity === "credential" && "border-warning text-warning-foreground dark:text-warning")}>{entityLabel(r.entity)}</Badge>
               <span className="font-medium">{r.action.replace(/_/g, " ")}</span>
+              {r.target && <span className="min-w-0 truncate">“{r.target}”</span>}
               <span className="text-muted-foreground">by {r.actor || "system"}</span>
               <span className="ml-auto text-xs text-muted-foreground">{fmtDateTime(r.at)}</span>
             </summary>
-            {(r.before || r.after) && (
-              <div className="mt-2 grid gap-2 text-xs sm:grid-cols-2">
-                {r.before && <pre className="overflow-x-auto rounded bg-muted p-2"><b>Before</b>{"\n"}{r.before}</pre>}
-                {r.after && <pre className="overflow-x-auto rounded bg-muted p-2"><b>After</b>{"\n"}{r.after}</pre>}
-              </div>
+            {r.changes.length > 0 && (
+              <table className="mt-2 w-full table-fixed text-xs">
+                <thead className="text-left text-muted-foreground">
+                  <tr><th className="w-1/4 py-1 font-normal">Field</th><th className="py-1 font-normal">Before</th><th className="py-1 font-normal">After</th></tr>
+                </thead>
+                <tbody>
+                  {r.changes.map((c) => (
+                    <tr key={c.field} className="border-t align-top">
+                      <td className="py-1 pr-2 font-medium">{c.field}</td>
+                      <td className="break-words py-1 pr-2 text-muted-foreground [overflow-wrap:anywhere]">{c.before}</td>
+                      <td className="break-words py-1 [overflow-wrap:anywhere]">{c.after}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             )}
           </details>
         ))}

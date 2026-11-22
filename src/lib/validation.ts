@@ -59,7 +59,7 @@ export const dateChangeSchema = z.object({
 });
 
 export const itemSchema = z.object({
-  title: z.string().trim().min(1, "Enter a title"),
+  title: z.string().trim().min(1, "Enter a title").max(200, "Keep the title under 200 characters"),
   description: z.string().trim().default(""),
   priority: z.enum(PRIORITIES),
   assigneeId: objectId("Pick who will do this"),
@@ -72,7 +72,7 @@ export const itemSchema = z.object({
 }).merge(requestFields.partial());
 
 export const proposeSchema = z.object({
-  title: z.string().trim().min(1, "Enter a title"),
+  title: z.string().trim().min(1, "Enter a title").max(200, "Keep the title under 200 characters"),
   description: z.string().trim().default(""),
 });
 
@@ -114,11 +114,12 @@ export const leaveSchema = z
   .refine((l) => l.to >= l.from, { message: "The end date must be on or after the start date", path: ["to"] });
 
 export const settingsSchema = z.object({
-  autoPauseHours: z.coerce.number().min(1).max(24),
-  deadlineBufferDays: z.coerce.number().int().min(0).max(30),
-  overEstimateRemainderPct: z.coerce.number().min(0).max(200),
-  withinEstimateTolerancePct: z.coerce.number().min(0).max(100),
-  defaultHoursPerDay: z.coerce.number().min(1).max(16),
+  // BUG-18: messages name the field and the allowed range.
+  autoPauseHours: z.coerce.number().min(1, "Auto-pause must be 1–24 hours").max(24, "Auto-pause must be 1–24 hours"),
+  deadlineBufferDays: z.coerce.number().int("Deadline buffer must be whole days").min(0, "Deadline buffer must be 0–30 days").max(30, "Deadline buffer must be 0–30 days"),
+  overEstimateRemainderPct: z.coerce.number().min(0, "Over-estimate remainder must be 0–200%").max(200, "Over-estimate remainder must be 0–200%"),
+  withinEstimateTolerancePct: z.coerce.number().min(0, "Tolerance must be 0–100%").max(100, "Tolerance must be 0–100%"),
+  defaultHoursPerDay: z.coerce.number().min(1, "Default hours per day must be 1–16").max(16, "Default hours per day must be 1–16"),
   defaultWorkDays: z.array(z.number().int().min(0).max(6)).min(1, "Pick at least one working day"),
 });
 
@@ -126,7 +127,7 @@ const change = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("add"),
     tempId: z.string().min(1),
-    title: z.string().trim().min(1, "Every new item needs a title"),
+    title: z.string().trim().min(1, "Every new item needs a title").max(200, "Keep titles under 200 characters"),
     description: z.string().trim().optional(),
     assigneeId: objectId("Pick who will do each new item"),
     estimateHours: hours(),

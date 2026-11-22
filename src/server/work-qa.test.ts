@@ -3,10 +3,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Types } from "mongoose";
 
 const lean = <T,>(v: T) => ({ lean: async () => v, sort: () => ({ lean: async () => v }) });
-const m = vi.hoisted(() => ({ notify: vi.fn(), activity: vi.fn(), userFind: vi.fn(), item: vi.fn(), issues: vi.fn(), subs: vi.fn(), project: vi.fn(), waiting: vi.fn(), subCreate: vi.fn() }));
+const m = vi.hoisted(() => ({ notify: vi.fn(), activity: vi.fn(), userFind: vi.fn(), item: vi.fn(), issues: vi.fn(), subs: vi.fn(), project: vi.fn(), waiting: vi.fn(), subCreate: vi.fn(), audit: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("./auth", () => ({ UserError: class extends Error {} }));
-vi.mock("./audit", () => ({ activity: m.activity, audit: vi.fn(), notify: m.notify }));
+vi.mock("./audit", () => ({ activity: m.activity, audit: m.audit, notify: m.notify }));
 vi.mock("./models", () => ({
   User: { find: m.userFind },
   WorkItem: { findById: m.item, find: m.waiting, exists: async () => null },
@@ -46,11 +46,21 @@ describe("BUG-41: items sent to QA with no QA tester on the project", () => {
     expect(adminCall?.[1].text).toMatch(/has no QA tester/);
   });
 
+  it("still notifies the admin when the admin is the one submitting", async () => {
+    m.item.mockResolvedValue(item());
+    m.userFind.mockImplementation((q: { roles: string }) => lean(q.roles === "admin" ? [{ _id: adminId }] : []));
+    const admin = { id: adminId, name: "Admin", roles: ["admin"], isAdmin: true, isQa: false };
+    await completeWork(admin as never, new Types.ObjectId().toString(), { commits: [commit], qaReady: true });
+    expect(m.notify.mock.calls.some((c) => c[0].includes(adminId) && /no QA tester/.test(c[1].text) && c[2] === undefined)).toBe(true);
+  });
+
   it("notifies the project's QA tester normally", async () => {
     m.item.mockResolvedValue(item());
     m.userFind.mockImplementation((q: { roles: string }) => lean(q.roles === "qa" ? [{ _id: qaId }] : [{ _id: adminId }]));
     const r = await completeWork(dev as never, new Types.ObjectId().toString(), { commits: [commit], qaReady: true });
     expect(r).toEqual({ noQaTester: false });
+    // BUG-16: submissions are in the audit log.
+    expect(m.audit).toHaveBeenCalledWith(dev.id, "submission", "w", "submit", { status: "in_progress" }, expect.objectContaining({ status: "ready_for_qa", number: 1, qaRequired: true }));
     expect(m.notify.mock.calls.some((c) => c[0].includes(qaId) && c[1].type === "ready_for_qa")).toBe(true);
   });
 

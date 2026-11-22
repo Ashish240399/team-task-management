@@ -19,7 +19,10 @@ type Props = {
   busy?: string | null;
   onAction: (issueId: string, action: IssueAction, comment?: string) => void;
   onComment: (issueId: string, comment: string) => void;
-  onCreate: (input: { title: string; description: string; severity: Severity }) => void;
+  /** Resolves true when saved; the form stays open (with its text) if saving failed. */
+  onCreate: (input: { title: string; description: string; severity: Severity }) => void | Promise<boolean>;
+  /** BUG-11: open the new-issue form straight away (the "Log issue" button). */
+  autoAdd?: boolean;
   /** Current user — hides Verify on a fix they made themselves. */
   me?: string;
 };
@@ -39,8 +42,8 @@ export function countsLine(statuses: IssueStatus[]) {
 }
 
 /** The task's bug sheet: who logged what and when, the developer's fix, QA's retest, and every comment. */
-export function IssueSheet({ issues, can, busy, onAction, onComment, onCreate, me }: Props) {
-  const [adding, setAdding] = useState(false);
+export function IssueSheet({ issues, can, busy, onAction, onComment, onCreate, me, autoAdd }: Props) {
+  const [adding, setAdding] = useState(!!autoAdd && can.logIssue);
   const c = issueCounts(issues.map((i) => i.status));
   return (
     <div className="space-y-3">
@@ -50,7 +53,7 @@ export function IssueSheet({ issues, can, busy, onAction, onComment, onCreate, m
           <Button size="sm" variant="outline" onClick={() => setAdding(true)}><Bug />Log issue</Button>
         )}
       </div>
-      {adding && <NewIssue onCancel={() => setAdding(false)} onSave={(v) => { onCreate(v); setAdding(false); }} busy={busy === "create"} />}
+      {adding && <NewIssue onCancel={() => setAdding(false)} onSave={async (v) => { if ((await onCreate(v)) !== false) setAdding(false); }} busy={busy === "create"} />}
       <ul className="space-y-2">
         {issues.map((i) => <IssueRow key={i.id} i={i} can={can} me={me} busy={busy} onAction={onAction} onComment={onComment} />)}
       </ul>

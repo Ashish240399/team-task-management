@@ -1,9 +1,8 @@
 "use client";
 import { useEffect, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { DndContext, PointerSensor, TouchSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
-import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { DndContext, KeyboardSensor, PointerSensor, TouchSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
+import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { GripVertical } from "lucide-react";
 import { Card } from "@/components/ui/card";
@@ -48,11 +47,10 @@ function PersonQueue({ q }: { q: Q }) {
 }
 
 function PriorityGroup({ priority, items: initial }: { priority: string; items: QItem[] }) {
-  const router = useRouter();
   const [items, setItems] = useState(initial);
   const [pending, start] = useTransition();
   useEffect(() => setItems(initial), [initial]);
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }), useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 6 } }));
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }), useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 6 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
 
   const onDragEnd = (e: DragEndEvent) => {
     if (!e.over || e.active.id === e.over.id) return;
@@ -65,7 +63,6 @@ function PriorityGroup({ priority, items: initial }: { priority: string; items: 
         setItems(initial);
       } else {
         toast.success("Queue updated — timeline recalculated");
-        router.refresh();
       }
     });
   };

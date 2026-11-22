@@ -37,6 +37,10 @@ describe("itemSchema (TSK-1)", () => {
     expect(itemSchema.parse({ ...base, estimateHours: 1.75 }).estimateHours).toBe(1.75);
     expect(itemSchema.safeParse({ ...base, estimateHours: 1.3 }).success).toBe(false);
   });
+  it("BUG-23 caps titles at 200 characters", () => {
+    expect(itemSchema.safeParse({ ...base, title: "x".repeat(200) }).success).toBe(true);
+    expect(itemSchema.safeParse({ ...base, title: "x".repeat(201) }).success).toBe(false);
+  });
   it("requires an assignee and a positive estimate", () => {
     expect(itemSchema.safeParse({ ...base, assigneeId: "" }).success).toBe(false);
     expect(itemSchema.safeParse({ ...base, estimateHours: 0 }).success).toBe(false);
@@ -55,5 +59,14 @@ describe("dependencySchema (DEP-1)", () => {
     expect(dependencySchema.safeParse({ providerId: "", description: "API", keepWorking: false }).success).toBe(false);
     expect(dependencySchema.safeParse({ providerId: "64b7f0c2a1b2c3d4e5f60718", description: "", keepWorking: false }).success).toBe(false);
     expect(dependencySchema.safeParse({ providerId: "64b7f0c2a1b2c3d4e5f60718", description: "API spec", neededBy: "", keepWorking: false }).success).toBe(true);
+  });
+});
+
+describe("settingsSchema messages (BUG-18)", () => {
+  it("names the field and range instead of raw validator text", async () => {
+    const { settingsSchema } = await import("./validation");
+    const r = settingsSchema.safeParse({ autoPauseHours: 10, deadlineBufferDays: 1, overEstimateRemainderPct: 25, withinEstimateTolerancePct: 500, defaultHoursPerDay: 8, defaultWorkDays: [1] });
+    expect(r.success).toBe(false);
+    expect(r.error?.issues[0].message).toBe("Tolerance must be 0–100%");
   });
 });

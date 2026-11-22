@@ -1,6 +1,7 @@
 "use client";
 import { Clock, CornerDownRight } from "lucide-react";
 import { Card } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { StatusBadge, PriorityBadge } from "@/components/badges";
 import { ItemActions } from "./item-actions";
@@ -12,7 +13,8 @@ import { cn } from "@/lib/utils";
 import { OriginTag } from "@/components/origin-tag";
 import { IssueBadge } from "./issue-sheet";
 
-export function ItemCard({ item, can, extra }: { item: ItemRow; can: { work: boolean; qa: boolean; recordQa: boolean }; extra?: React.ReactNode }) {
+/** summary: a past-activity card (BUG-38) — current status only, no progress bar or issue counts. */
+export function ItemCard({ item, can, extra, summary }: { item: ItemRow; can: { work: boolean; qa: boolean; recordQa: boolean }; extra?: React.ReactNode; summary?: boolean }) {
   const w = useWork();
   const pct = item.estimateHours ? Math.min(100, Math.round((item.loggedMin / (item.estimateHours * 60)) * 100)) : 0;
   const over = item.estimateHours > 0 && item.loggedMin > item.estimateHours * 60;
@@ -28,20 +30,21 @@ export function ItemCard({ item, can, extra }: { item: ItemRow; can: { work: boo
         </div>
         <p className="font-medium leading-snug">{item.title}</p>
         <div className="flex flex-wrap items-center gap-2">
-          <StatusBadge status={item.status} />
+          {/* BUG-54: an unapproved proposal isn't normal To Do work yet. */}
+          {item.isProposed ? <Badge variant="outline" className="border-warning text-warning-foreground dark:text-warning">Proposed — awaiting approval</Badge> : <StatusBadge status={item.status} />}
           {(item.priority === "high" || item.priority === "critical") && <PriorityBadge priority={item.priority} />}
           <OriginTag origin={item.origin} requestedBy={item.requestedBy} />
-          <IssueBadge issues={item.issues} />
+          {!summary && <IssueBadge issues={item.issues} />}
           {item.qaCycles > 0 && <span className="text-xs text-muted-foreground">QA round {item.qaCycles + 1}</span>}
         </div>
       </button>
-      <div className="space-y-1">
+      {!item.isProposed && !summary && <div className="space-y-1">
         <div className="flex justify-between text-xs text-muted-foreground">
           <span className="flex items-center gap-1"><Clock className="size-3" />{formatDuration(item.loggedMin)} of {hoursLabel(item.estimateHours)}</span>
           <span className={cn(over && "font-medium text-destructive")}>{over ? "Over estimate" : `${pct}%`}</span>
         </div>
         <Progress value={pct} className={cn("h-1.5", over && "[&>div]:bg-destructive")} />
-      </div>
+      </div>}
       {extra}
       <ItemActions item={item} can={can} />
     </Card>

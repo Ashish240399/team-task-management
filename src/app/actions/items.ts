@@ -128,16 +128,18 @@ export async function proposeSubtaskAction(parentId: string, input: z.input<type
   });
 }
 
-export async function approveProposalAction(itemId: string, estimateHours: number, approve: boolean) {
+export async function approveProposalAction(itemId: string, estimateHours: number, approve: boolean, note?: string) {
   return run(async () => {
     await connectDb();
     const admin = await adminActor();
     const item = await loadItem(itemId);
     if (!item.isProposed) throw new UserError("This subtask was already handled.");
     if (!approve) {
+      // BUG-46: the person hears why.
+      if (!note?.trim()) throw new UserError("Say why you're rejecting it — the person will see this.");
       await WorkItem.deleteOne({ _id: item._id });
-      await notify([item.proposedBy?.toString()], { type: "proposal_rejected", text: `Your proposed subtask "${item.title}" was not approved.` });
-      await audit(admin.id, "workItem", item.id, "reject_proposal");
+      await notify([item.proposedBy?.toString()], { type: "proposal_rejected", text: `Your proposed subtask "${item.title}" was not approved: ${note.trim()}` });
+      await audit(admin.id, "workItem", item.id, "reject_proposal", { title: item.title }, { reason: note.trim() });
       refresh();
       return;
     }
@@ -163,6 +165,38 @@ export async function addCommentAction(itemId: string, body: string) {
     const mentions = extractMentions(v.body, members.map((m) => ({ id: m._id.toString(), username: m.username })));
     await Comment.create({ workItemId: item._id, authorId: user.id, body: v.body, mentions });
     await notify(mentions, { type: "mention", text: `${user.name} mentioned you on "${item.title}": ${v.body.slice(0, 80)}`, href: href(item.projectId, item._id) }, user.id);
+    refresh();
+  });
+}
+
+/** BUG-53: the author can fix a comment they posted. */
+export async function editCommentAction(commentId: string, body: string) {
+  return run(async () => {
+    await connectDb();
+    const user = await actor();
+    const v = commentSchema.parse({ body });
+    if (!Types.ObjectId.isValid(commentId)) throw new UserError("Comment not found.");
+    const c = await Comment.findById(commentId);
+    if (!c) throw new UserError("That comment no longer exists.");
+    if (!c.authorId.equals(user.id)) throw new UserError("You can only edit your own comments.");
+    c.body = v.body;
+    c.editedAt = new Date();
+    await c.save();
+    refresh();
+  });
+}
+
+/** BUG-53: the author (or the admin) can delete a comment. */
+export async function deleteCommentAction(commentId: string) {
+  return run(async () => {
+    await connectDb();
+    const user = await actor();
+    if (!Types.ObjectId.isValid(commentId)) throw new UserError("Comment not found.");
+    const c = await Comment.findById(commentId);
+    if (!c) throw new UserError("That comment no longer exists.");
+    if (!c.authorId.equals(user.id) && !user.isAdmin) throw new UserError("You can only delete your own comments.");
+    await Comment.deleteOne({ _id: c._id });
+    if (!c.authorId.equals(user.id)) await audit(user.id, "comment", c.id, "delete", { body: c.body }, null);
     refresh();
   });
 }

@@ -52,3 +52,12 @@ describe("minutesBetween", () => {
     expect(minutesBetween(new Date(0), new Date(91_000))).toBe(2);
   });
 });
+
+describe("formatSpan (BUG-55)", () => {
+  it("shows <1 m for a seconds-long run and normal durations otherwise", async () => {
+    const { formatSpan } = await import("./time");
+    expect(formatSpan(0, "2026-11-21T15:39:00Z", "2026-11-21T15:39:23Z")).toBe("<1 m");
+    expect(formatSpan(0, "2026-11-21T15:39:00Z", "2026-11-21T15:39:00Z")).toBe("0 m");
+    expect(formatSpan(61, "2026-11-21T15:00:00Z", "2026-11-21T16:01:00Z")).toBe("1 h 1 m");
+  });
+});

@@ -47,10 +47,10 @@ export function LoginForm({ next = "/" }: { next?: string }) {
               </Button>
             </div>
           </div>
-          <Label className="flex items-center gap-2 font-normal">
-            <Checkbox checked={remember} onCheckedChange={(v) => setRemember(v === true)} />
-            Keep me signed in on this device (7 days)
-          </Label>
+          <div className="flex items-center gap-2">
+            <Checkbox id="remember" checked={remember} onCheckedChange={(v) => setRemember(v === true)} />
+            <Label htmlFor="remember" className="font-normal">Keep me signed in on this device (7 days)</Label>
+          </div>
           <Button type="submit" size="lg" className="h-11 w-full" loading={pending}>
             Sign in
           </Button>

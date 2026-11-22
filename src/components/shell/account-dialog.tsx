@@ -1,6 +1,5 @@
 "use client";
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,7 +8,6 @@ import { ResponsiveDialog } from "@/components/work/work-provider";
 import { changeOwnCredentialsAction } from "@/app/actions/users";
 
 export function AccountDialog({ username, onClose }: { username: string; onClose: () => void }) {
-  const router = useRouter();
   const [u, setU] = useState(username);
   const [cur, setCur] = useState("");
   const [next, setNext] = useState("");
@@ -23,7 +21,6 @@ export function AccountDialog({ username, onClose }: { username: string; onClose
           if (!r.ok) return void toast.error(r.error);
           toast.success("Login details saved");
           onClose();
-          router.refresh();
         });
       }}>
         <div className="space-y-2"><Label htmlFor="acc-u">Username</Label><Input id="acc-u" className="h-10" autoCapitalize="none" value={u} onChange={(e) => setU(e.target.value)} /></div>

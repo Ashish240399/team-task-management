@@ -15,8 +15,13 @@ export function parseCommitLink(raw: string): ParseResult {
   } catch {
     return fail;
   }
-  if (u.protocol !== "https:") return fail;
+  // BUG-20: say what's actually wrong.
+  if (u.protocol !== "https:") return { ok: false, error: "Use an https:// link" };
   const parts = u.pathname.split("/").filter(Boolean);
+  const shaPart = parts[parts.indexOf("commit") + 1] ?? (parts[parts.indexOf("commits") + 1] || "");
+  if ((parts.includes("commit") || parts.includes("commits")) && shaPart && /^[0-9a-f]+$/i.test(shaPart) && shaPart.length < 7) {
+    return { ok: false, error: "That commit ID looks too short — copy the full link" };
+  }
   const url = `https://${u.host}/${parts.join("/")}`;
 
   if (u.hostname === "github.com") {

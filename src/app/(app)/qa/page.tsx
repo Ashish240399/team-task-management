@@ -23,7 +23,9 @@ export default async function QaPage() {
         </Section>
         {d.recentlyFailed.length > 0 && (
           <Section title="Recently failed by me" count={d.recentlyFailed.length}>
-            <ItemList items={d.recentlyFailed} me={me.id} mode="testing" />
+            {/* BUG-38: past activity — shows each item's status now and why you failed it. */}
+            <p className="-mt-1 mb-2 text-xs text-muted-foreground">Status shown is where each item is now.</p>
+            <ItemList items={d.recentlyFailed} me={me.id} mode="history" />
           </Section>
         )}
       </div>

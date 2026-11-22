@@ -1,6 +1,9 @@
 "use client";
 import { Bug, CheckCheck, CheckCircle2, CirclePause, Hand, Play, RotateCcw, TestTube2, ChevronDown } from "lucide-react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { availableActions, type ItemActionKind } from "./item-actions-logic";
 import { useWork } from "./work-provider";
@@ -10,7 +13,7 @@ import { cn } from "@/lib/utils";
 
 type Props = {
   item: { id: string; title: string; status: Status; hasSubtasks?: boolean; isProposed?: boolean };
-  can: { work: boolean; qa: boolean; recordQa: boolean };
+  can: { work: boolean; qa: boolean; recordQa: boolean; raise?: boolean };
   size?: "sm" | "lg";
   className?: string;
 };
@@ -58,7 +61,26 @@ export function ItemActions({ item, can, size = "sm", className }: Props) {
 /** TMR-2: pause with an optional one-tap reason. */
 export function PauseButton({ className, variant = "default" }: { className?: string; variant?: "default" | "outline" | "secondary" }) {
   const w = useWork();
+  // BUG-55: "Other" asks for a short note so the break means something in reports.
+  const [other, setOther] = useState(false);
+  const [note, setNote] = useState("");
   return (
+    <>
+    <Dialog open={other} onOpenChange={setOther}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Pause — other reason</DialogTitle>
+          <DialogDescription>A few words, so the break makes sense in the daily report.</DialogDescription>
+        </DialogHeader>
+        <form onSubmit={(e) => { e.preventDefault(); if (!note.trim()) return; setOther(false); w.pause(`Other: ${note.trim().slice(0, 80)}`); }} className="space-y-3">
+          <Input autoFocus aria-label="Reason for pausing" maxLength={80} placeholder="e.g. Doctor's appointment" value={note} onChange={(e) => setNote(e.target.value)} />
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setOther(false)}>Cancel</Button>
+            <Button type="submit" disabled={!note.trim()}>Pause</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button variant={variant} className={className} disabled={w.pending && !w.isBusy("pause")} loading={w.isBusy("pause")}>
@@ -68,11 +90,12 @@ export function PauseButton({ className, variant = "default" }: { className?: st
       <DropdownMenuContent align="end" className="w-52">
         <DropdownMenuLabel>Why are you pausing?</DropdownMenuLabel>
         {PAUSE_REASONS.map((r) => (
-          <DropdownMenuItem key={r} className="py-2" onSelect={() => w.pause(r)}>{r}</DropdownMenuItem>
+          <DropdownMenuItem key={r} className="py-2" onSelect={() => (r === "Other" ? (setNote(""), setOther(true)) : w.pause(r))}>{r === "Other" ? "Other…" : r}</DropdownMenuItem>
         ))}
         <DropdownMenuSeparator />
         <DropdownMenuItem className="py-2 text-muted-foreground" onSelect={() => w.pause()}>Just pause</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+    </>
   );
 }

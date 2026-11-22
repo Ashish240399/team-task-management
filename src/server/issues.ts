@@ -35,6 +35,7 @@ export async function createIssue(user: CurrentUser, itemId: string, input: { ti
   const now = new Date();
   await Issue.create({ workItemId: item._id, projectId: item.projectId, number, ...input, createdBy: user.id, events: [{ kind: "status", status: "open", by: user.id, at: now }] });
   await activity(item.id, user.id, `logged issue #${number}: “${input.title}”`);
+  await audit(user.id, "issue", item.id, "create", null, { number, title: input.title, severity: input.severity });
 
   if (status === "ready_for_prod") {
     const r = transition(status, { type: "regression" });
@@ -69,7 +70,7 @@ export async function actOnIssue(user: CurrentUser, issueId: string, action: Iss
     }
     await notify([item.assigneeId?.toString()], { type: "issue_reopened", text: `#${issue.number} “${issue.title}” was reopened: ${comment?.trim()}`, href: href(item) }, user.id);
   }
-  if (action === "notABug") await audit(user.id, "issue", issue.id, "not_a_bug", { status: before }, { comment });
+  await audit(user.id, "issue", issue.id, ({ fix: "fixed", verify: "verified", reopen: "reopened", notABug: "not_a_bug" } as const)[action], { status: before }, { status: r.status, comment: comment?.trim() || null });
 }
 
 export async function commentOnIssue(user: CurrentUser, issueId: string, comment: string) {

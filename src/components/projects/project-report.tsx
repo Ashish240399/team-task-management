@@ -12,7 +12,7 @@ import { shortSha } from "@/lib/domain/commits";
 import { STATUS_LABEL, type Status } from "@/lib/domain/workflow";
 import { ORIGIN_LABEL } from "@/lib/domain/origin";
 import { OriginTag } from "@/components/origin-tag";
-import { fmtDate, fmtDateTime } from "@/lib/format";
+import { csvDateTime, fmtDate, fmtDateTime, labelOf } from "@/lib/format";
 import type { projectReport } from "@/server/insights";
 import type { Health } from "@/lib/domain/projection";
 import { cn } from "@/lib/utils";
@@ -27,7 +27,7 @@ export function ProjectReport({ r, health, finish, deadline }: { r: R; health: H
   const act = r.rows.reduce((s, x) => s + x.actualMin, 0);
   const fails = r.loop.filter((l) => l.qaResult === "fail").length;
   const csvItems = [["Item", "Assignee", "Status", "Type", "Requested by", "Requested on", "Estimate (h)", "Dev (h)", "Rework (h)", "QA (h)", "Actual (h)", "Variance %", "QA fails"], ...r.rows.map((x) => [x.title, x.assignee, STATUS_LABEL[x.status as Status], ORIGIN_LABEL[x.origin], x.requestedBy, x.requestedAt, x.estimateMin / 60, +(x.devMin / 60).toFixed(2), +(x.reworkMin / 60).toFixed(2), +(x.qaMin / 60).toFixed(2), +(x.actualMin / 60).toFixed(2), x.variancePct, x.qaFails])];
-  const csvLoop = [["Item", "Submission", "Developer", "Submitted", "Commits", "Fix description", "QA result", "QA reason", "QA by"], ...r.loop.map((l) => [l.itemTitle, l.number, l.developer, l.submittedAt, l.commits.map((c) => `${c.url} (${c.description})`).join(" | "), l.fixDescription, l.qaResult, l.qaReason, l.qaBy])];
+  const csvLoop = [["Item", "Submission", "Developer", "Submitted", "Commits", "Fix description", "QA result", "QA reason", "QA by"], ...r.loop.map((l) => [l.itemTitle, l.number, l.developer, csvDateTime(l.submittedAt), l.commits.map((c) => `${c.url} (${c.description})`).join(" | "), l.fixDescription, labelOf(l.qaResult), l.qaReason, l.qaBy])];
 
   return (
     <div className="space-y-6">

@@ -193,6 +193,7 @@ const commentSchema = new Schema(
     authorId: { type: ObjectId, ref: "User", required: true },
     body: { type: String, required: true },
     mentions: [{ type: ObjectId, ref: "User" }],
+    editedAt: { type: Date, default: null },
   },
   { timestamps: { createdAt: true, updatedAt: false } },
 );
