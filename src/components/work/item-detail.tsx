@@ -147,9 +147,9 @@ function ItemBody({ d, me, reload }: { d: Detail; me: string; reload: () => Prom
         {item.isProposed && d.can.admin && <ApproveProposal itemId={item.id} onDone={reload} />}
       </header>
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
-        {/* Side panel: facts first on phones, on the right on desktop */}
-        <aside className="space-y-4 lg:order-2">
+      {/* Phones: facts → content → admin/activity. Desktop: content left, all side cards right. */}
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:grid-rows-[auto_1fr]">
+        <aside className="space-y-4 lg:col-start-2 lg:row-start-1">
           <Card className="gap-4 p-4">
             <h2 className="text-sm font-semibold">Details</h2>
             <dl className="grid grid-cols-2 gap-3 text-sm">
@@ -192,6 +192,9 @@ function ItemBody({ d, me, reload }: { d: Detail; me: string; reload: () => Prom
             </Card>
           )}
 
+        </aside>
+
+        <aside className="space-y-4 self-start lg:col-start-2 lg:row-start-2">
           {d.can.admin && <OverrideStatus itemId={item.id} current={item.status} onDone={reload} />}
 
           <Card className="gap-0 p-0">
@@ -211,7 +214,7 @@ function ItemBody({ d, me, reload }: { d: Detail; me: string; reload: () => Prom
         </aside>
 
         {/* Main column */}
-        <div className="min-w-0 space-y-6 lg:order-1">
+        <div className="row-start-2 min-w-0 space-y-6 lg:col-start-1 lg:row-span-2 lg:row-start-1">
           <section className="space-y-2">
             <h2 className="text-sm font-semibold">Description</h2>
             {item.description ? (
