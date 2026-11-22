@@ -2,7 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { useBusy } from "@/hooks/use-busy";
 import { fixSummary, issueCounts, qaSkipGate, resubmitGate } from "@/lib/domain/issues";
-import { usePathname, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -64,8 +64,7 @@ export function WorkProvider({ children, userId, running: serverRunning }: { chi
   // BUG-55 / BUG-07: the timer bar stops as soon as Pause succeeds, without waiting for the page refresh.
   const [running, setRunning] = useState(serverRunning);
   useEffect(() => setRunning(serverRunning), [serverRunning]);
-  const pathname = usePathname();
-  const params = useSearchParams();
+  const router = useRouter();
   const busy = useBusy();
   const [dlg, setDlg] = useState<Dlg>(null);
   const [submitDirty, setSubmitDirty] = useState(false);
@@ -127,20 +126,11 @@ export function WorkProvider({ children, userId, running: serverRunning }: { chi
         else finishNow(id);
       }),
     // Issues live on the task's Issues tab.
-    logIssue: (id) => {
-      const sp = new URLSearchParams(params.toString());
-      sp.set("item", id);
-      sp.set("tab", "issues");
-      sp.set("new", "issue"); // BUG-11: open the new-issue form, not just the tab
-      window.history.pushState(null, "", `${pathname}?${sp}`);
-    },
+    // BUG-11: open the item's Issues tab with the new-issue form ready.
+    logIssue: (id) => router.push(`/items/${id}?tab=issues&new=issue`),
     raiseDependency: (id) => loadDetail(`dep:${id}`, id, (detail) => setDlg({ type: "dep", detail, me: userId })),
-    // Shallow URL update: the drawer opens instantly without re-rendering the page on the server.
-    openItem: (id) => {
-      const sp = new URLSearchParams(params.toString());
-      sp.set("item", id);
-      window.history.pushState(null, "", `${pathname}?${sp}`);
-    },
+    // Items open on their own page (they used to open in a side drawer).
+    openItem: (id) => router.push(`/items/${id}`),
   };
 
   const close = () => { setDlg(null); setSubmitDirty(false); };

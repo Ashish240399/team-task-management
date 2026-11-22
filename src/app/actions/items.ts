@@ -15,7 +15,7 @@ import type { z } from "zod";
 
 type ItemInput = z.input<typeof itemSchema>;
 const refresh = () => revalidatePath("/", "layout");
-const href = (projectId: unknown, id: unknown) => `/projects/${projectId}?item=${id}`;
+const href = (projectId: unknown, id: unknown) => `/items/${id}`;
 
 async function assertMember(projectId: string | Types.ObjectId, userId: string) {
   const p = await Project.findById(projectId, { memberIds: 1 }).lean();

@@ -1,5 +1,6 @@
 import "server-only";
 import { Types } from "mongoose";
+import { cache } from "react";
 import { Dependency, Issue, Project, Settings, Submission, TimeLog, User, WorkItem, type WorkItemDoc } from "./models";
 import { UserError, type CurrentUser } from "./auth";
 import { activity, audit, notify } from "./audit";
@@ -18,7 +19,8 @@ const oid = (id: string) => {
   return new Types.ObjectId(id);
 };
 
-export async function getSettings() {
+/** Perf: cached per request — many helpers ask for settings while rendering one page. */
+export const getSettings = cache(async () => {
   const s = await Settings.findOne({ key: "global" }).lean();
   return {
     timezone: process.env.APP_TIMEZONE || s?.timezone || "Asia/Kolkata",
@@ -29,7 +31,7 @@ export async function getSettings() {
     defaultHoursPerDay: s?.defaultHoursPerDay ?? 8,
     defaultWorkDays: s?.defaultWorkDays?.length ? s.defaultWorkDays : [1, 2, 3, 4, 5],
   };
-}
+});
 
 export async function loadItem(id: string) {
   const item = await WorkItem.findById(oid(id));
@@ -60,7 +62,7 @@ export async function qaSubject(item: { _id: Types.ObjectId; assigneeId?: Types.
   return { assigneeId: item.assigneeId?.toString(), developerIds: (await developerIdsOf([item._id])).get(item._id.toString()) ?? [] };
 }
 
-const itemHref = (item: { projectId: unknown; _id: unknown }) => `/projects/${item.projectId}?item=${item._id}`;
+const itemHref = (item: { projectId: unknown; _id: unknown }) => `/items/${item._id}`;
 
 function apply(item: { status: string }, action: Action) {
   const r = transition(item.status as Status, action);

@@ -126,7 +126,7 @@ export async function convertDependencyAction(depId: string, input: { title: str
     await dep.save();
     await activity(task.id, admin.id, `created from a dependency (est ${input.estimateHours} h)`);
     await audit(admin.id, "dependency", depId, "convert_to_task", null, { taskId: task.id });
-    await notify([dep.providerId.toString()], { type: "assigned", text: `You were assigned “${task.title}” (${input.estimateHours} h) — from a dependency.`, href: `/projects/${dep.projectId}?item=${task.id}` }, admin.id);
+    await notify([dep.providerId.toString()], { type: "assigned", text: `You were assigned “${task.title}” (${input.estimateHours} h) — from a dependency.`, href: `/items/${task.id}` }, admin.id);
     refresh();
     return { id: task.id as string };
   });

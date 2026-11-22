@@ -41,14 +41,18 @@ export async function calendars() {
 /** Inputs for the scheduler: every unfinished leaf item in live projects. */
 export async function planningInput() {
   await connectDb();
-  const settings = await getSettings();
-  const projects = await Project.find({ status: { $in: LIVE }, archived: false }, { startDate: 1, deadline: 1, name: 1, code: 1, status: 1 }).lean();
+  // Perf: settings, projects and calendars don't depend on each other.
+  const [settings, projects, cal] = await Promise.all([
+    getSettings(),
+    Project.find({ status: { $in: LIVE }, archived: false }, { startDate: 1, deadline: 1, name: 1, code: 1, status: 1 }).lean(),
+    calendars(),
+  ]);
   const all = await WorkItem.find({ projectId: { $in: projects.map((p) => p._id) }, isProposed: false }).lean();
   const parentIds = new Set(all.filter((i) => i.parentId).map((i) => i.parentId!.toString()));
   const childrenOf = (id: string) => all.filter((i) => i.parentId?.toString() === id).map((i) => i._id.toString());
   const leaves = all.filter((i) => !parentIds.has(i._id.toString()));
   const actual = await actualHours(leaves.map((l) => l._id));
-  const { people, holidays } = await calendars();
+  const { people, holidays } = cal;
 
   const items: PItem[] = leaves.map((i) => ({
     id: i._id.toString(),

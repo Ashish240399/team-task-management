@@ -8,7 +8,7 @@ import { canQaItem } from "@/lib/domain/permissions";
 import { issueTransition, lastFixedBy, ISSUE_LABEL, type IssueAction, type IssueStatus, type Severity } from "@/lib/domain/issues";
 import { isFinished, transition, type Status } from "@/lib/domain/workflow";
 
-const href = (item: { projectId: unknown; _id: unknown }) => `/projects/${item.projectId}?item=${item._id}`;
+const href = (item: { projectId: unknown; _id: unknown }) => `/items/${item._id}`;
 
 async function loadIssue(id: string) {
   if (!Types.ObjectId.isValid(id)) throw new UserError("Issue not found.");

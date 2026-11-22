@@ -137,8 +137,11 @@ async function projectIdsFor(user: CurrentUser) {
 }
 
 async function withProjectInfo(rows: ItemRow[]) {
-  const projects = await Project.find({ _id: { $in: [...new Set(rows.map((r) => r.projectId))] } }, { code: 1, name: 1 }).lean();
-  const parents = await WorkItem.find({ _id: { $in: rows.map((r) => r.parentId).filter(Boolean) } }, { title: 1 }).lean();
+  if (!rows.length) return rows;
+  const [projects, parents] = await Promise.all([
+    Project.find({ _id: { $in: [...new Set(rows.map((r) => r.projectId))] } }, { code: 1, name: 1 }).lean(),
+    WorkItem.find({ _id: { $in: rows.map((r) => r.parentId).filter(Boolean) } }, { title: 1 }).lean(),
+  ]);
   const pm = new Map(projects.map((p) => [p._id.toString(), p]));
   const parm = new Map(parents.map((p) => [p._id.toString(), p.title]));
   return rows.map((r) => ({ ...r, projectCode: pm.get(r.projectId)?.code, projectName: pm.get(r.projectId)?.name, parentTitle: r.parentId ? parm.get(r.parentId) ?? null : null }));
@@ -184,22 +187,28 @@ function weekStart(today: string) {
 // ── My Work ────────────────────────────────────────────
 export async function myWork(user: CurrentUser) {
   await connectDb();
-  const { timezone } = await getSettings();
-  const today = workDateOf(new Date(), timezone);
-  const projectIds = await projectIdsFor(user);
-  const items = await WorkItem.find({ assigneeId: user.id, projectId: { $in: projectIds }, status: { $nin: FINISHED } }).sort({ createdAt: 1 }).lean();
-  const rank = { critical: 0, high: 1, medium: 2, low: 3 } as const;
-  const rows = (await withProjectInfo(await toRows(items))).filter((r) => !r.hasSubtasks).sort((a, b) => rank[a.priority] - rank[b.priority]);
-  const [waitingOn, requestedFromMe] = await Promise.all([
+  // Perf: independent lookups run together.
+  const [{ timezone }, projectIds, waitingOn, requestedFromMe] = await Promise.all([
+    getSettings(),
+    projectIdsFor(user),
     depRows({ requesterId: user.id, status: { $ne: "resolved" } }),
     depRows({ providerId: user.id, status: { $ne: "resolved" } }),
   ]);
+  const today = workDateOf(new Date(), timezone);
+  const items = await WorkItem.find({ assigneeId: user.id, projectId: { $in: projectIds }, status: { $nin: FINISHED } }).sort({ createdAt: 1 }).lean();
+  const rank = { critical: 0, high: 1, medium: 2, low: 3 } as const;
+  const [rowsAll, todayMin, weekMin] = await Promise.all([
+    (async () => withProjectInfo(await toRows(items)))(),
+    minutesFor(user.id, today, today),
+    minutesFor(user.id, weekStart(today), today),
+  ]);
+  const rows = rowsAll.filter((r) => !r.hasSubtasks).sort((a, b) => rank[a.priority] - rank[b.priority]);
   return {
     items: rows,
     waitingOn,
     requestedFromMe,
-    todayMin: await minutesFor(user.id, today, today),
-    weekMin: await minutesFor(user.id, weekStart(today), today),
+    todayMin,
+    weekMin,
     capacityMin: user.capacityHoursPerDay * 60,
     today,
   };
@@ -243,17 +252,23 @@ export async function depRows(filter: Record<string, unknown>): Promise<DepRow[]
 // ── QA home ────────────────────────────────────────────
 export async function qaHome(user: CurrentUser) {
   await connectDb();
-  const projectIds = await projectIdsFor(user);
-  const ready = await WorkItem.find({ projectId: { $in: projectIds }, status: "ready_for_qa" }).sort({ updatedAt: 1 }).lean();
-  const inQa = await WorkItem.find({ projectId: { $in: projectIds }, status: "in_qa", ...(user.isAdmin ? {} : { qaUserId: user.id }) }).lean();
-  const failedSubs = await Submission.find({ "qa.userId": new Types.ObjectId(user.id), "qa.result": "fail" }).sort({ "qa.at": -1 }).limit(10).lean();
-  const failedItems = await WorkItem.find({ _id: { $in: failedSubs.map((s) => s.workItemId) } }).lean();
-  const devs = await developerIdsOf(ready.map((r) => r._id));
-  const queue = (await withProjectInfo(await toRows(ready))).filter((r) => canQaItem(user, { ...r, developerIds: devs.get(r.id) ?? [] }));
+  // Perf: independent lookups run together.
+  const [projectIds, failedSubs] = await Promise.all([
+    projectIdsFor(user),
+    Submission.find({ "qa.userId": new Types.ObjectId(user.id), "qa.result": "fail" }).sort({ "qa.at": -1 }).limit(10).lean(),
+  ]);
+  const [ready, inQa, failedItems] = await Promise.all([
+    WorkItem.find({ projectId: { $in: projectIds }, status: "ready_for_qa" }).sort({ updatedAt: 1 }).lean(),
+    WorkItem.find({ projectId: { $in: projectIds }, status: "in_qa", ...(user.isAdmin ? {} : { qaUserId: user.id }) }).lean(),
+    WorkItem.find({ _id: { $in: failedSubs.map((s) => s.workItemId) } }).lean(),
+  ]);
+  const rowsOf = async (docs: Record<string, unknown>[]) => withProjectInfo(await toRows(docs));
+  const [devs, readyRows, inQaRows, failedRows] = await Promise.all([developerIdsOf(ready.map((r) => r._id)), rowsOf(ready), rowsOf(inQa), rowsOf(failedItems)]);
+  const queue = readyRows.filter((r) => canQaItem(user, { ...r, developerIds: devs.get(r.id) ?? [] }));
   return {
     queue,
-    inQa: await withProjectInfo(await toRows(inQa)),
-    recentlyFailed: (await withProjectInfo(await toRows(failedItems))).map((r) => ({
+    inQa: inQaRows,
+    recentlyFailed: failedRows.map((r) => ({
       ...r,
       reason: failedSubs.find((s) => s.workItemId.toString() === r.id)?.qa?.reason ?? "",
     })),
@@ -281,20 +296,23 @@ export type ProjectCard = {
   projectedFinish: string | null;
 };
 
-export async function projectCards(user: CurrentUser): Promise<ProjectCard[]> {
+/** Perf: cached per request (the project page and dashboard both ask), and independent queries run together. */
+export const projectCards = cache(async (user: CurrentUser): Promise<ProjectCard[]> => {
   await connectDb();
   const filter = user.isAdmin ? { archived: false } : { memberIds: new Types.ObjectId(user.id), archived: false };
-  const projects = await Project.find(filter).sort({ deadline: 1 }).lean();
+  const [projects, proj] = await Promise.all([Project.find(filter).sort({ deadline: 1 }).lean(), getProjection()]);
   const ids = projects.map((p) => p._id);
-  const items = await WorkItem.find({ projectId: { $in: ids }, isProposed: false }, { projectId: 1, parentId: 1, estimateHours: 1, status: 1 }).lean();
+  const [items, deps] = await Promise.all([
+    WorkItem.find({ projectId: { $in: ids }, isProposed: false }, { projectId: 1, parentId: 1, estimateHours: 1, status: 1 }).lean(),
+    Dependency.aggregate<{ _id: Types.ObjectId; n: number }>([
+      { $match: { projectId: { $in: ids }, status: { $ne: "resolved" } } },
+      { $group: { _id: "$projectId", n: { $sum: 1 } } },
+    ]),
+  ]);
   const parentIds = new Set(items.filter((i) => i.parentId).map((i) => i.parentId!.toString()));
   const leaves = items.filter((i) => !parentIds.has(i._id.toString()));
   const mins = await itemMinutes(leaves.map((l) => l._id));
-  const health = (await getProjection()).projects;
-  const deps = await Dependency.aggregate<{ _id: Types.ObjectId; n: number }>([
-    { $match: { projectId: { $in: ids }, status: { $ne: "resolved" } } },
-    { $group: { _id: "$projectId", n: { $sum: 1 } } },
-  ]);
+  const health = proj.projects;
   return projects.map((p) => {
     const mine = leaves.filter((l) => l.projectId.equals(p._id));
     const m = (i: (typeof mine)[number]) => mins.get(i._id.toString());
@@ -310,17 +328,20 @@ export async function projectCards(user: CurrentUser): Promise<ProjectCard[]> {
       projectedFinish: health[p._id.toString()]?.finish ?? null,
     };
   });
-}
+});
 
 export async function projectDetail(user: CurrentUser, id: string) {
   await connectDb();
   if (!Types.ObjectId.isValid(id)) throw new UserError("Not found.");
   const p = await assertCanView(user, id);
-  const items = await WorkItem.find({ projectId: p._id }).sort({ queueOrder: 1, createdAt: 1 }).lean();
+  const [items, members, cards, admin] = await Promise.all([
+    WorkItem.find({ projectId: p._id }).sort({ queueOrder: 1, createdAt: 1 }).lean(),
+    User.find({ _id: { $in: p.memberIds ?? [] } }, { name: 1, username: 1, roles: 1 }).sort({ name: 1 }).lean(),
+    projectCards(user),
+    adminName(),
+  ]);
   const rows = await toRows(items);
-  const members = await User.find({ _id: { $in: p.memberIds ?? [] } }, { name: 1, username: 1, roles: 1 }).sort({ name: 1 }).lean();
-  const card = (await projectCards(user)).find((c) => c.id === id);
-  const admin = await adminName();
+  const card = cards.find((c) => c.id === id);
   return {
     project: {
       ...serialize<ProjectCard & { dateHistory: { field: string; from: string; to: string; reason: string; by: string; at: string }[] }>(p),
@@ -444,9 +465,19 @@ export async function adminDashboard(user: CurrentUser) {
   await connectDb();
   const { timezone } = await getSettings();
   const today = workDateOf(new Date(), timezone);
-  const users = await User.find({ isActive: true }, { name: 1, username: 1, roles: 1, capacityHoursPerDay: 1 }).sort({ name: 1 }).lean();
-  const running = await TimeLog.find({ endedAt: null, source: "timer" }).lean();
-  const todayLogs = await TimeLog.find({ workDate: today, approvalStatus: "approved" }).lean();
+  // Perf: everything below is independent of each other — one round of queries, not ten.
+  const [users, running, todayLogs, staleDeps, reviewLogs, proposedItems, retestIds, blockedOrRetest, openDeps, cards] = await Promise.all([
+    User.find({ isActive: true }, { name: 1, username: 1, roles: 1, capacityHoursPerDay: 1 }).sort({ name: 1 }).lean(),
+    TimeLog.find({ endedAt: null, source: "timer" }).lean(),
+    TimeLog.find({ workDate: today, approvalStatus: "approved" }).lean(),
+    depRows({ status: { $ne: "resolved" }, createdAt: { $lt: new Date(Date.now() - 2 * 86_400_000) } }),
+    TimeLog.find({ needsReview: true }).sort({ startedAt: -1 }).limit(20).lean(),
+    WorkItem.find({ isProposed: true }).lean(),
+    Issue.distinct("workItemId", { status: "fixed" }),
+    WorkItem.find({ isProposed: false, status: "blocked" }).lean(),
+    depRows({ status: { $ne: "resolved" } }),
+    projectCards(user),
+  ]);
   const runItems = await WorkItem.find({ _id: { $in: running.map((r) => r.workItemId) } }, { title: 1, projectId: 1 }).lean();
   const now = Date.now();
 
@@ -467,36 +498,44 @@ export async function adminDashboard(user: CurrentUser) {
       };
     });
 
-  // Needs attention
-  const leaves = await WorkItem.find({ status: { $nin: FINISHED }, isProposed: false, estimateHours: { $gt: 0 } }).lean();
-  const mins = await itemMinutes(leaves.map((l) => l._id));
-  const overEstimate = (await withProjectInfo(await toRows(leaves)))
-    .filter((r) => !r.hasSubtasks && r.loggedMin > r.estimateHours * 60)
-    .map((r) => ({ ...r, loggedMin: (mins.get(r.id)?.dev ?? 0) + (mins.get(r.id)?.rework ?? 0) }));
-  const staleDeps = await depRows({ status: { $ne: "resolved" }, createdAt: { $lt: new Date(now - 2 * 86_400_000) } });
-  // BUG-48: blocked work and fixes waiting for a retest also need someone to act.
-  const retestIds = await Issue.distinct("workItemId", { status: "fixed" });
-  const stuck = await withProjectInfo(await toRows(await WorkItem.find({ isProposed: false, $or: [{ status: "blocked" }, { _id: { $in: retestIds }, status: { $nin: FINISHED } }] }).lean()));
+  // Needs attention. Perf: only build full rows for items that actually need attention.
+  const [leaves, retestItems, reviewItems] = await Promise.all([
+    WorkItem.find({ status: { $nin: FINISHED }, isProposed: false, estimateHours: { $gt: 0 } }, { _id: 1, estimateHours: 1 }).lean(),
+    WorkItem.find({ _id: { $in: retestIds }, isProposed: false, status: { $nin: FINISHED } }).lean(),
+    WorkItem.find({ _id: { $in: reviewLogs.map((l) => l.workItemId) } }, { title: 1, projectId: 1 }).lean(),
+  ]);
+  const [mins, parentRows] = await Promise.all([
+    itemMinutes(leaves.map((l) => l._id)),
+    WorkItem.find({ parentId: { $in: leaves.map((l) => l._id) }, isProposed: false }, { parentId: 1 }).lean(),
+  ]);
+  const parents = new Set(parentRows.map((p) => p.parentId!.toString()));
+  const overIds = leaves.filter((l) => !parents.has(l._id.toString()) && ((mins.get(l._id.toString())?.dev ?? 0) + (mins.get(l._id.toString())?.rework ?? 0)) > (l.estimateHours ?? 0) * 60).map((l) => l._id);
+  const overDocs = overIds.length ? await WorkItem.find({ _id: { $in: overIds } }).lean() : [];
+  const rowsOf = async (docs: Record<string, unknown>[]) => withProjectInfo(await toRows(docs));
+  const [overRows, stuck, proposed] = await Promise.all([
+    rowsOf(overDocs),
+    // BUG-48: blocked work and fixes waiting for a retest also need someone to act.
+    rowsOf([...blockedOrRetest, ...retestItems.filter((r) => !blockedOrRetest.some((b) => b._id.equals(r._id)))]),
+    rowsOf(proposedItems),
+  ]);
+  const overEstimate = overRows.map((r) => ({ ...r, loggedMin: (mins.get(r.id)?.dev ?? 0) + (mins.get(r.id)?.rework ?? 0) }));
   const blocked = stuck.filter((r) => r.status === "blocked");
   const retest = stuck.filter((r) => r.status !== "blocked" && r.issues.awaitingRetest > 0);
-  const reviewLogs = await TimeLog.find({ needsReview: true }).sort({ startedAt: -1 }).limit(20).lean();
-  const proposed = await withProjectInfo(await toRows(await WorkItem.find({ isProposed: true }).lean()));
   const userName = new Map(users.map((u) => [u._id.toString(), u.name]));
-  const reviewItems = await WorkItem.find({ _id: { $in: reviewLogs.map((l) => l.workItemId) } }, { title: 1, projectId: 1 }).lean();
 
   return {
-    projects: await projectCards(user),
+    projects: cards,
     people,
     overEstimate,
     staleDeps,
     blocked,
     retest,
-    openDeps: await depRows({ status: { $ne: "resolved" } }),
+    openDeps,
     needsReview: reviewLogs.map((l) => ({
       id: l._id.toString(),
       userName: userName.get(l.userId.toString()) ?? "",
       itemTitle: reviewItems.find((i) => i._id.equals(l.workItemId))?.title ?? "",
-      href: `/projects/${l.projectId}?item=${l.workItemId}`,
+      href: `/items/${l.workItemId}`,
       durationMin: l.durationMin,
       workDate: l.workDate,
     })),

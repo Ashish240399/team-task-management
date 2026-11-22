@@ -4,22 +4,22 @@ import { isFinished } from "@/lib/domain/workflow";
 import { useBusy } from "@/hooks/use-busy";
 import { ORIGIN_LABEL } from "@/lib/domain/origin";
 import { OriginTag } from "@/components/origin-tag";
-import { usePathname, useSearchParams } from "next/navigation";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { IssueSheet } from "./issue-sheet";
 import { createIssueAction, issueAction, issueCommentAction } from "@/app/actions/issues";
 import { issueCounts } from "@/lib/domain/issues";
 import { toast } from "sonner";
-import { CornerDownRight, ExternalLink, GitCommitHorizontal, Pencil, Plus, ShieldAlert, Clock, MessageSquare, CalendarClock, Link2, CheckCheck, Trash2 } from "lucide-react";
+import { ChevronRight, ExternalLink, GitCommitHorizontal, Pencil, Plus, ShieldAlert, Clock, MessageSquare, CalendarClock, Link2, CheckCheck, Trash2 } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { TimeEntryDialog } from "./time-entry-dialog";
 import { setBlockedByAction } from "@/app/actions/planning";
 import { fixCommitLinkAction } from "@/app/actions/admin";
 import { markReviewedAction } from "@/app/actions/time";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Card } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -42,49 +42,22 @@ import { cn } from "@/lib/utils";
 
 type Detail = Extract<Awaited<ReturnType<typeof getItemDetailAction>>, { ok: true }>["data"];
 
-export function ItemDrawer({ me }: { me: string }) {
-  const params = useSearchParams();
-  const pathname = usePathname();
-  const id = params.get("item");
+/** The full item page (/items/[id]). Starts from server data; reloads after work actions. */
+export function ItemPage({ initial, me }: { initial: Detail; me: string }) {
   const w = useWork();
-  const [detail, setDetail] = useState<Detail | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [detail, setDetail] = useState<Detail>(initial);
+  useEffect(() => setDetail(initial), [initial]);
 
   const load = useCallback(async () => {
-    if (!id) return;
-    const r = await getItemDetailAction(id);
-    if (r.ok) { setDetail(r.data); setError(null); } else setError(r.error);
-  }, [id]);
-
-  useEffect(() => {
-    setDetail(null);
-    load();
-  }, [load]);
+    const r = await getItemDetailAction(initial.item.id);
+    if (r.ok) setDetail(r.data);
+    else toast.error(r.error);
+  }, [initial.item.id]);
   useEffect(() => {
     if (w.version) load();
   }, [w.version, load]);
 
-  const close = () => {
-    const sp = new URLSearchParams(params.toString());
-    sp.delete("item");
-    sp.delete("tab");
-    sp.delete("new");
-    window.history.pushState(null, "", sp.size ? `${pathname}?${sp}` : pathname);
-  };
-
-  return (
-    <Sheet open={!!id} onOpenChange={(o) => !o && close()}>
-      <SheetContent className="w-full gap-0 overflow-y-auto p-0 data-[side=right]:w-full sm:max-w-xl">
-        {error ? (
-          <div className="p-6"><SheetTitle>Can’t open this item</SheetTitle><p className="mt-2 text-sm text-muted-foreground">{error}</p></div>
-        ) : !detail || detail.item.id !== id ? (
-          <div className="space-y-4 p-6"><SheetTitle className="sr-only">Loading</SheetTitle><Skeleton className="h-6 w-2/3" /><Skeleton className="h-4 w-1/3" /><Skeleton className="h-24 w-full" /></div>
-        ) : (
-          <DrawerBody d={detail} me={me} reload={load} />
-        )}
-      </SheetContent>
-    </Sheet>
-  );
+  return <ItemBody d={detail} me={me} reload={load} />;
 }
 
 function DrawerIssues({ d, me, onDone, autoAdd }: { d: Detail; me: string; onDone: () => Promise<void>; autoAdd?: boolean }) {
@@ -118,7 +91,7 @@ function DrawerIssues({ d, me, onDone, autoAdd }: { d: Detail; me: string; onDon
   );
 }
 
-function DrawerBody({ d, me, reload }: { d: Detail; me: string; reload: () => Promise<void> }) {
+function ItemBody({ d, me, reload }: { d: Detail; me: string; reload: () => Promise<void> }) {
   const sp = useSearchParams();
   const tab = sp.get("tab");
   const autoAddIssue = sp.get("new") === "issue";
@@ -130,147 +103,169 @@ function DrawerBody({ d, me, reload }: { d: Detail; me: string; reload: () => Pr
   const name = (id: string | null) => d.users.find((u) => u.id === id)?.name ?? "—";
   const assignee = name(item.assigneeId);
   const actual = d.report.actualMin;
-  const pct = item.estimateHours ? Math.min(100, Math.round((actual / (item.estimateHours * 60)) * 100)) : 0;
+  const estimateHours = item.hasSubtasks ? d.subtasks.reduce((s, x) => s + x.estimateHours, 0) : item.estimateHours;
+  const pct = estimateHours ? Math.min(100, Math.round((actual / (estimateHours * 60)) * 100)) : 0;
   const over = d.report.estimateMin > 0 && actual > d.report.estimateMin;
   const openDeps = d.dependencies.filter((x) => x.status !== "resolved").length;
+  const defaultTab = tab ?? (issueTotals.total || ["in_qa", "qa_failed"].includes(item.status) ? "issues" : item.submissionCount ? "history" : item.type === "task" && (d.subtasks.length || d.can.admin) ? "subtasks" : "deps");
 
   return (
-    <>
-      <SheetHeader className="space-y-2 border-b p-5 pr-12">
-        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <span className="font-semibold text-foreground/70">{item.projectCode}</span>
-          {item.parentId && (
-            <button className="flex items-center gap-1 hover:underline" onClick={() => w.openItem(item.parentId!)}><CornerDownRight className="size-3" />{item.parentTitle}</button>
-          )}
-          <span className="capitalize">· {item.type}</span>
-        </div>
-        <SheetTitle className="text-lg leading-snug [overflow-wrap:anywhere]">{item.title}</SheetTitle>
-        <SheetDescription className="sr-only">Work item details</SheetDescription>
-        <div className="flex flex-wrap items-center gap-2">
-          <StatusBadge status={item.status} />
-          <PriorityBadge priority={item.priority} />
-          {item.isProposed && <Badge variant="outline">Proposed — awaiting approval</Badge>}
-          {!item.qaRequired && <Badge variant="outline">No QA</Badge>}
-          <OriginTag origin={item.origin} requestedBy={item.requestedBy} />
-          {d.can.admin && (
-            <Button variant="ghost" size="sm" className="ml-auto" onClick={() => setEdit(true)}><Pencil />Edit</Button>
-          )}
-        </div>
-        <p className="text-xs text-muted-foreground first-letter:uppercase">
-          {item.type === "subtask" && "Task "}requested by <b className="font-medium text-foreground">{item.requestedBy}</b> · {fmtDateTime(item.requestedAt)} · {ORIGIN_LABEL[item.origin]}
-        </p>
-      </SheetHeader>
+    <div className="space-y-6">
+      {/* Breadcrumb */}
+      <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1 text-sm text-muted-foreground">
+        <Link href="/projects" className="hover:text-foreground hover:underline">Projects</Link>
+        <ChevronRight className="size-3.5" />
+        <Link href={`/projects/${item.projectId}`} className="max-w-[16rem] truncate hover:text-foreground hover:underline"><span className="font-semibold text-foreground/70">{item.projectCode}</span> {item.projectName}</Link>
+        {item.parentId && (
+          <>
+            <ChevronRight className="size-3.5" />
+            <button className="max-w-[16rem] truncate hover:text-foreground hover:underline" onClick={() => w.openItem(item.parentId!)}>{item.parentTitle}</button>
+          </>
+        )}
+      </nav>
 
-      <div className="space-y-5 p-5">
+      {/* Header */}
+      <header className="space-y-3 border-b pb-5">
+        <div className="flex flex-wrap items-start gap-3">
+          <div className="min-w-0 flex-1 space-y-2">
+            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{item.type}</p>
+            <h1 className="text-2xl font-semibold leading-tight tracking-tight [overflow-wrap:anywhere]">{item.title}</h1>
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusBadge status={item.status} />
+              <PriorityBadge priority={item.priority} />
+              {item.isProposed && <Badge variant="outline">Proposed — awaiting approval</Badge>}
+              {!item.qaRequired && <Badge variant="outline">No QA</Badge>}
+              <OriginTag origin={item.origin} requestedBy={item.requestedBy} />
+            </div>
+            <p className="text-sm text-muted-foreground first-letter:uppercase">
+              {item.type === "subtask" && "Task "}requested by <b className="font-medium text-foreground">{item.requestedBy}</b> · {fmtDateTime(item.requestedAt)} · {ORIGIN_LABEL[item.origin]}
+            </p>
+          </div>
+          {d.can.admin && <Button variant="outline" size="sm" onClick={() => setEdit(true)}><Pencil />Edit</Button>}
+        </div>
         <ItemActions item={item} can={d.can} size="lg" />
         {item.isProposed && d.can.admin && <ApproveProposal itemId={item.id} onDone={reload} />}
+      </header>
 
-        <div className="grid grid-cols-2 gap-3 text-sm">
-          <Stat label="Assignee" value={assignee} />
-          <Stat label="Estimate" value={item.hasSubtasks ? `${hoursLabel(d.subtasks.reduce((s, x) => s + x.estimateHours, 0))} (subtasks)` : hoursLabel(item.estimateHours)} />
-          <div className="col-span-2 space-y-1.5">
-            <div className="flex justify-between text-xs text-muted-foreground">
-              <span>Actual {formatDuration(actual)}{d.report.reworkMin > 0 && ` · rework ${formatDuration(d.report.reworkMin)}`}</span>
-              <span className={cn(over && "font-medium text-destructive")}>{d.report.estimateMin && d.report.actualMin > 0 ? `${d.report.variancePct > 0 ? "+" : ""}${d.report.variancePct}%` : ""}</span>
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        {/* Side panel: facts first on phones, on the right on desktop */}
+        <aside className="space-y-4 lg:order-2">
+          <Card className="gap-4 p-4">
+            <h2 className="text-sm font-semibold">Details</h2>
+            <dl className="grid grid-cols-2 gap-3 text-sm">
+              <div><dt className="text-xs text-muted-foreground">Assignee</dt><dd className="truncate font-medium">{assignee}</dd></div>
+              <div><dt className="text-xs text-muted-foreground">Estimate</dt><dd className="font-medium">{hoursLabel(estimateHours)}{item.hasSubtasks && <span className="text-xs font-normal text-muted-foreground"> (subtasks)</span>}</dd></div>
+              <div><dt className="text-xs text-muted-foreground">Actual</dt><dd className="font-medium">{formatDuration(actual)}</dd></div>
+              <div><dt className="text-xs text-muted-foreground">Rework</dt><dd className="font-medium">{formatDuration(d.report.reworkMin)}</dd></div>
+            </dl>
+            <div className="space-y-1.5">
+              <div className="flex justify-between text-xs text-muted-foreground">
+                <span>{pct}% of estimate</span>
+                <span className={cn(over && "font-medium text-destructive")}>{d.report.estimateMin && d.report.actualMin > 0 ? `${d.report.variancePct > 0 ? "+" : ""}${d.report.variancePct}% vs estimate` : ""}</span>
+              </div>
+              <Progress value={pct} className={cn("h-2", over && "[&>div]:bg-destructive")} />
             </div>
-            <Progress value={pct} className={cn("h-2", over && "[&>div]:bg-destructive")} />
-          </div>
-        </div>
+          </Card>
 
-        {(d.plan || d.blockedBy.length > 0 || d.can.admin) && (
-          <div className="space-y-2 rounded-lg border p-3 text-sm">
-            {d.plan && !isFinished(item.status) && (
-              <p className="flex flex-wrap items-center gap-2">
-                <CalendarClock className="size-4 text-muted-foreground" />
-                <span>Projected <b>{d.plan.start ? fmtDate(d.plan.start, { day: "numeric", month: "short" }) : "—"}</b> → <b>{d.plan.finish ? fmtDate(d.plan.finish, { day: "numeric", month: "short" }) : "—"}</b></span>
-                <span className="text-muted-foreground">· {hoursLabel(d.plan.remainingHours)} left</span>
-                {d.plan.overEstimate && <Badge variant="outline" className="text-destructive">Over estimate</Badge>}
-              </p>
+          {(d.plan || d.blockedBy.length > 0 || d.can.admin) && (
+            <Card className="gap-3 p-4 text-sm">
+              <h2 className="text-sm font-semibold">Schedule</h2>
+              {d.plan && !isFinished(item.status) && (
+                <div className="space-y-1">
+                  <p className="flex items-center gap-2"><CalendarClock className="size-4 text-muted-foreground" />Projected <b>{d.plan.start ? fmtDate(d.plan.start, { day: "numeric", month: "short" }) : "—"}</b> → <b>{d.plan.finish ? fmtDate(d.plan.finish, { day: "numeric", month: "short" }) : "—"}</b></p>
+                  <p className="pl-6 text-muted-foreground">{hoursLabel(d.plan.remainingHours)} left{d.plan.overEstimate && <Badge variant="outline" className="ml-2 text-destructive">Over estimate</Badge>}</p>
+                </div>
+              )}
+              {(d.blockedBy.length > 0 || d.can.admin) && (
+                <div className="space-y-1.5">
+                  <p className="flex items-center gap-2 text-muted-foreground"><Link2 className="size-4" />Can&rsquo;t start until{d.can.admin && <span className="ml-auto"><BlockedByEditor d={d} onDone={reload} /></span>}</p>
+                  <div className="flex flex-wrap gap-1.5 pl-6">
+                    {d.blockedBy.map((b) => (
+                      <button key={b.id} onClick={() => w.openItem(b.id)} className="rounded-md bg-muted px-2 py-0.5 text-xs hover:underline">
+                        {b.title} {isFinished(b.status) ? "✓" : ""}
+                      </button>
+                    ))}
+                    {!d.blockedBy.length && <span className="text-xs text-muted-foreground">Nothing — can start any time</span>}
+                  </div>
+                </div>
+              )}
+            </Card>
+          )}
+
+          {d.can.admin && <OverrideStatus itemId={item.id} current={item.status} onDone={reload} />}
+
+          <Card className="gap-0 p-0">
+            <details className="group">
+              <summary className="flex cursor-pointer items-center justify-between px-4 py-3 text-sm font-semibold">Activity <span className="text-xs font-normal text-muted-foreground">{d.activity.length}</span></summary>
+              <ul className="max-h-96 space-y-2 overflow-y-auto px-4 pb-4 text-sm">
+                {d.activity.map((a) => (
+                  <li key={a.id} className="space-y-0.5 border-t pt-2 first:border-0 first:pt-0">
+                    <p><span className="font-medium">{name(a.actorId)}</span> <span className="text-muted-foreground">{a.text}</span></p>
+                    <p className="text-xs text-muted-foreground">{timeAgo(a.createdAt)}</p>
+                  </li>
+                ))}
+                {!d.activity.length && <li className="text-muted-foreground">No activity yet.</li>}
+              </ul>
+            </details>
+          </Card>
+        </aside>
+
+        {/* Main column */}
+        <div className="min-w-0 space-y-6 lg:order-1">
+          <section className="space-y-2">
+            <h2 className="text-sm font-semibold">Description</h2>
+            {item.description ? (
+              <p className="whitespace-pre-wrap rounded-lg border bg-card p-4 text-sm leading-relaxed">{item.description}</p>
+            ) : (
+              <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">No description.</p>
             )}
-            {(d.blockedBy.length > 0 || d.can.admin) && (
-              <div className="flex flex-wrap items-center gap-2">
-                <Link2 className="size-4 text-muted-foreground" />
-                <span className="text-muted-foreground">Waits for:</span>
-                {d.blockedBy.map((b) => (
-                  <button key={b.id} onClick={() => w.openItem(b.id)} className="rounded-md bg-muted px-2 py-0.5 text-xs hover:underline">
-                    {b.title} {isFinished(b.status) ? "✓" : ""}
+          </section>
+
+          <ItemTabs key={`${tab ?? ""}|${autoAddIssue}`} initial={defaultTab}>
+            <TabsList className="h-auto w-full flex-wrap justify-start">
+              {item.type === "task" && <TabsTrigger value="subtasks">Subtasks {d.subtasks.length > 0 && `(${d.subtasks.length})`}</TabsTrigger>}
+              {!item.hasSubtasks && <TabsTrigger value="issues" className={cn(issueTotals.unresolved > 0 && "text-destructive")}>Issues {issueTotals.total > 0 && `(${issueTotals.unresolved ? `${issueTotals.unresolved} open` : issueTotals.total})`}</TabsTrigger>}
+              <TabsTrigger value="history">QA history {item.submissionCount > 0 && `(${item.submissionCount})`}</TabsTrigger>
+              <TabsTrigger value="deps">Needs {openDeps > 0 && `(${openDeps})`}</TabsTrigger>
+              <TabsTrigger value="time">Time</TabsTrigger>
+              <TabsTrigger value="comments"><MessageSquare className="size-3.5" />Comments {d.comments.length > 0 && `(${d.comments.length})`}</TabsTrigger>
+            </TabsList>
+
+            {item.type === "task" && (
+              <TabsContent value="subtasks" className="space-y-2 pt-3">
+                {d.subtasks.map((s) => (
+                  <button key={s.id} onClick={() => w.openItem(s.id)} className="flex w-full items-center gap-3 rounded-lg border bg-card p-3 text-left hover:bg-muted/50">
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium">{s.title}</span>
+                      <span className="text-xs text-muted-foreground">{name(s.assigneeId)} · {hoursLabel(s.estimateHours)}{s.isProposed && " · proposed"}</span>
+                    </span>
+                    <StatusBadge status={s.status} />
                   </button>
                 ))}
-                {!d.blockedBy.length && <span className="text-xs text-muted-foreground">nothing</span>}
-                {d.can.admin && <BlockedByEditor d={d} onDone={reload} />}
-              </div>
+                {!d.subtasks.length && <p className="py-4 text-center text-sm text-muted-foreground">No subtasks.</p>}
+                {d.can.admin && <Button variant="outline" className="w-full" onClick={() => setAddSub(true)}><Plus />Add subtask</Button>}
+                {d.can.propose && <ProposeSubtask parentId={item.id} onDone={reload} />}
+              </TabsContent>
             )}
-          </div>
-        )}
 
-        {item.description && <p className="whitespace-pre-wrap rounded-lg bg-muted/50 p-3 text-sm">{item.description}</p>}
+            {!item.hasSubtasks && (
+              <TabsContent value="issues" className="pt-3"><DrawerIssues d={d} me={me} onDone={reload} autoAdd={autoAddIssue} /></TabsContent>
+            )}
+            <TabsContent value="history" className="pt-3"><SubmissionHistory d={d} name={name} onDone={reload} /></TabsContent>
 
-        <DrawerTabs key={`${tab ?? ""}|${autoAddIssue}`} initial={tab ?? (issueTotals.total || ["in_qa", "qa_failed"].includes(item.status) ? "issues" : item.submissionCount ? "history" : item.type === "task" && (d.subtasks.length || d.can.admin) ? "subtasks" : "deps")}>
-          {/* BUG-21: tabs wrap instead of clipping behind a nested scrollbar; Comments has a label. */}
-          <TabsList className="h-auto w-full flex-wrap justify-start">
-            {item.type === "task" && <TabsTrigger value="subtasks">Subtasks {d.subtasks.length > 0 && `(${d.subtasks.length})`}</TabsTrigger>}
-            {!item.hasSubtasks && <TabsTrigger value="issues" className={cn(issueTotals.unresolved > 0 && "text-destructive")}>Issues {issueTotals.total > 0 && `(${issueTotals.unresolved ? `${issueTotals.unresolved} open` : issueTotals.total})`}</TabsTrigger>}
-            <TabsTrigger value="history">QA history {item.submissionCount > 0 && `(${item.submissionCount})`}</TabsTrigger>
-            <TabsTrigger value="deps">Needs {openDeps > 0 && `(${openDeps})`}</TabsTrigger>
-            <TabsTrigger value="time">Time</TabsTrigger>
-            <TabsTrigger value="comments"><MessageSquare className="size-3.5" />Comments {d.comments.length > 0 && `(${d.comments.length})`}</TabsTrigger>
-          </TabsList>
-
-          {item.type === "task" && (
-            <TabsContent value="subtasks" className="space-y-2 pt-3">
-              {d.subtasks.map((s) => (
-                <button key={s.id} onClick={() => w.openItem(s.id)} className="flex w-full items-center gap-3 rounded-lg border p-3 text-left hover:bg-muted/50">
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium">{s.title}</span>
-                    <span className="text-xs text-muted-foreground">{name(s.assigneeId)} · {hoursLabel(s.estimateHours)}{s.isProposed && " · proposed"}</span>
-                  </span>
-                  <StatusBadge status={s.status} />
-                </button>
-              ))}
-              {!d.subtasks.length && <p className="py-4 text-center text-sm text-muted-foreground">No subtasks.</p>}
-              {d.can.admin && <Button variant="outline" className="w-full" onClick={() => setAddSub(true)}><Plus />Add subtask</Button>}
-              {d.can.propose && <ProposeSubtask parentId={item.id} onDone={reload} />}
+            <TabsContent value="deps" className="space-y-3 pt-3">
+              <DependencyList deps={d.dependencies} me={me} isAdmin={d.can.admin} showItem={false} empty="No dependencies on this item." />
             </TabsContent>
-          )}
 
-          {!item.hasSubtasks && (
-            <TabsContent value="issues" className="pt-3"><DrawerIssues d={d} me={me} onDone={reload} autoAdd={autoAddIssue} /></TabsContent>
-          )}
-          <TabsContent value="history" className="pt-3"><SubmissionHistory d={d} name={name} onDone={reload} /></TabsContent>
+            <TabsContent value="time" className="pt-3"><TimeTab d={d} name={name} me={me} onDone={reload} /></TabsContent>
 
-          <TabsContent value="deps" className="space-y-3 pt-3">
-            <DependencyList deps={d.dependencies} me={me} isAdmin={d.can.admin} showItem={false} empty="No dependencies on this item." />
-          </TabsContent>
-
-          <TabsContent value="time" className="pt-3"><TimeTab d={d} name={name} me={me} onDone={reload} /></TabsContent>
-
-          <TabsContent value="comments" className="pt-3"><Comments d={d} name={name} me={me} onDone={reload} /></TabsContent>
-        </DrawerTabs>
-
-        {d.can.admin && <OverrideStatus itemId={item.id} current={item.status} onDone={reload} />}
-
-        <details className="group rounded-lg border">
-          <summary className="cursor-pointer px-3 py-2 text-sm font-medium">Activity</summary>
-          <ul className="space-y-2 px-3 pb-3 text-sm">
-            {d.activity.map((a) => (
-              <li key={a.id} className="flex gap-2"><span className="font-medium">{name(a.actorId)}</span><span className="flex-1 text-muted-foreground">{a.text}</span><span className="shrink-0 text-xs text-muted-foreground">{timeAgo(a.createdAt)}</span></li>
-            ))}
-            {!d.activity.length && <li className="text-muted-foreground">No activity yet.</li>}
-          </ul>
-        </details>
+            <TabsContent value="comments" className="pt-3"><Comments d={d} name={name} me={me} onDone={reload} /></TabsContent>
+          </ItemTabs>
+        </div>
       </div>
 
       {edit && <ItemFormDialog open onOpenChange={(o) => { setEdit(o); if (!o) reload(); }} projectId={item.projectId} members={d.members} initial={item} lockEstimate={d.projectStatus === "active" && !item.isProposed && item.type === "task"} requesters={d.requesters} adminName={d.adminName} projectStatus={d.projectStatus} isSubtask={item.type === "subtask"} />}
       {addSub && <ItemFormDialog open onOpenChange={(o) => { setAddSub(o); if (!o) reload(); }} projectId={item.projectId} parentId={item.id} parentTitle={item.title} members={d.members} initial={{ assigneeId: item.assigneeId, qaRequired: item.qaRequired, priority: item.priority }} requesters={d.requesters} adminName={d.adminName} projectStatus={d.projectStatus} isSubtask />}
-    </>
-  );
-}
-
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-lg border p-3">
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <p className="truncate font-medium">{value}</p>
     </div>
   );
 }
@@ -594,7 +589,7 @@ function OverrideStatus({ itemId, current, onDone }: { itemId: string; current: 
 }
 
 /** BUG-11: re-mounted when ?tab= changes, so "Log issue" / links really switch the tab. */
-function DrawerTabs({ initial, children }: { initial: string; children: React.ReactNode }) {
+function ItemTabs({ initial, children }: { initial: string; children: React.ReactNode }) {
   const [value, setValue] = useState(initial);
   return <Tabs value={value} onValueChange={setValue}>{children}</Tabs>;
 }

@@ -3,6 +3,7 @@ import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import bcrypt from "bcryptjs";
+import type { Types } from "mongoose";
 import { connectDb } from "./db";
 import { Session, User } from "./models";
 import { SESSION_COOKIE, hashToken, newSessionToken, sessionExpiry } from "@/lib/domain/session";
@@ -93,9 +94,14 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token) return null;
   await connectDb();
-  const session = await Session.findOne({ tokenHash: hashToken(token), expiresAt: { $gt: new Date() } }).lean();
-  if (!session) return null;
-  const u = await User.findById(session.userId).lean();
+  // Perf: session and user in one round trip (this runs on every page and action).
+  const [row] = await Session.aggregate<{ user: { _id: Types.ObjectId; name: string; username: string; roles?: string[]; isActive: boolean; capacityHoursPerDay?: number } | undefined }>([
+    { $match: { tokenHash: hashToken(token), expiresAt: { $gt: new Date() } } },
+    { $limit: 1 },
+    { $lookup: { from: User.collection.name, localField: "userId", foreignField: "_id", as: "user", pipeline: [{ $project: { name: 1, username: 1, roles: 1, isActive: 1, capacityHoursPerDay: 1 } }] } },
+    { $project: { user: { $first: "$user" } } },
+  ]);
+  const u = row?.user;
   if (!u || !u.isActive) return null;
   const roles = u.roles ?? [];
   const actor = { id: u._id.toString(), roles };
