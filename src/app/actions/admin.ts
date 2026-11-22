@@ -4,8 +4,10 @@ import { connectDb } from "@/server/db";
 import { actor, adminActor, UserError } from "@/server/auth";
 import { run } from "@/server/action";
 import { activity, audit, notify } from "@/server/audit";
-import { Dependency, Leave, PushSubscription, Settings, Submission, User, WorkItem } from "@/server/models";
+import { ChangeRequest, Dependency, Leave, Project, PushSubscription, Settings, Submission, User, WorkItem } from "@/server/models";
 import { loadItem } from "@/server/work";
+import { previewProjectChanges } from "@/server/planning";
+import { saveBaseline } from "@/server/baseline";
 import { parseCommitLink } from "@/lib/domain/commits";
 import { leaveSchema, settingsSchema } from "@/lib/validation";
 import { dayRangeLabel } from "@/lib/format";
@@ -73,6 +75,30 @@ export async function convertDependencyAction(depId: string, input: { title: str
     if (!input.title.trim()) throw new UserError("Give the task a title.");
     if (!(input.estimateHours > 0) || !Number.isInteger(input.estimateHours * 4)) throw new UserError("Set an estimate in 0.25 h steps.");
     const requesterItem = await loadItem(dep.workItemId.toString());
+    // BUG-57: on an Active project new work goes through a change request (recorded, baselined, previewed).
+    const project = await Project.findById(dep.projectId, { status: 1, name: 1, baselineVersion: 1 });
+    const requester = await User.findById(dep.requesterId, { name: 1 }).lean();
+    let crId: unknown = null;
+    if (project?.status === "active") {
+      const change = { kind: "add" as const, tempId: "dep", title: input.title.trim(), assigneeId: dep.providerId.toString(), estimateHours: input.estimateHours, priority: requesterItem.priority };
+      const pv = await previewProjectChanges(dep.projectId.toString(), [change]);
+      const cr = await ChangeRequest.create({
+        projectId: dep.projectId,
+        title: `Dependency → task: ${input.title.trim()}`.slice(0, 200),
+        reason: `Raised by ${requester?.name ?? "a teammate"} on “${requesterItem.title}”: ${dep.description}`,
+        changes: [change],
+        appliedBy: admin.id,
+        origin: "late_missed",
+        requestedBy: requester?.name ?? admin.name,
+        requestedAt: dep.createdAt ?? new Date(),
+        baselineFrom: project.baselineVersion ?? 0,
+        finishBefore: pv.before.finish,
+        finishAfter: pv.after.finish,
+        hoursBefore: pv.before.totalHours,
+        hoursAfter: pv.after.totalHours,
+      });
+      crId = cr._id;
+    }
     const task = await WorkItem.create({
       projectId: dep.projectId,
       title: input.title.trim(),
@@ -83,10 +109,17 @@ export async function convertDependencyAction(depId: string, input: { title: str
       fromDependencyId: dep._id,
       tags: ["From dependency"],
       origin: "late_missed",
-      requestedBy: admin.name,
-      requestedAt: new Date(),
+      requestedBy: requester?.name ?? admin.name,
+      requestedAt: dep.createdAt ?? new Date(),
       blockedByItemIds: [],
+      ...(crId ? { addedViaCrId: crId } : {}),
     });
+    if (crId) {
+      const pv = await previewProjectChanges(dep.projectId.toString(), []);
+      const to = await saveBaseline(dep.projectId, pv.before.finish);
+      await ChangeRequest.updateOne({ _id: crId }, { baselineTo: to ?? project?.baselineVersion ?? 0 });
+      await audit(admin.id, "changeRequest", String(crId), "apply", null, { title: `Dependency → task: ${input.title.trim()}`, hours: input.estimateHours });
+    }
     requesterItem.blockedByItemIds = [...(requesterItem.blockedByItemIds ?? []), task._id];
     await requesterItem.save();
     dep.providerItemId = task._id;

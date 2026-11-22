@@ -7,6 +7,7 @@ import { getSettings } from "./work";
 import { project, type PItem, type PPerson } from "@/lib/domain/projection";
 import { workDateOf } from "@/lib/domain/time";
 import type { DateRange } from "@/lib/domain/capacity";
+import { previewChanges, type Change } from "@/lib/domain/change-request";
 
 const LIVE = ["planning", "active", "on_hold"];
 
@@ -93,3 +94,19 @@ export const getProjection = cache(async () => {
   });
   return { ...r, input };
 });
+
+/** What a set of scope changes does to a project's plan (used by change requests and dependency conversion). */
+export async function previewProjectChanges(projectId: string, changes: Change[]) {
+  const input = await planningInput();
+  return previewChanges({
+    items: input.items,
+    people: input.people,
+    projects: input.projects,
+    today: input.today,
+    holidays: input.holidays,
+    overRemainderPct: input.settings.overEstimateRemainderPct,
+    bufferDays: input.settings.deadlineBufferDays,
+    projectId,
+    changes,
+  });
+}

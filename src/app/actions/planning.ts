@@ -6,30 +6,15 @@ import { adminActor, UserError } from "@/server/auth";
 import { run } from "@/server/action";
 import { activity, audit, notify } from "@/server/audit";
 import { ChangeRequest, Project, TimeLog, User, WorkItem } from "@/server/models";
-import { planningInput } from "@/server/planning";
+import { previewProjectChanges as preview } from "@/server/planning";
 import { saveBaseline } from "@/server/baseline";
 import { recomputeParent, loadItem } from "@/server/work";
-import { previewChanges, type Change } from "@/lib/domain/change-request";
+import { type Change } from "@/lib/domain/change-request";
 import { blockedByError } from "@/lib/domain/blocking";
 import { changeRequestSchema } from "@/lib/validation";
 import type { z } from "zod";
 
 const refresh = () => revalidatePath("/", "layout");
-
-async function preview(projectId: string, changes: Change[]) {
-  const input = await planningInput();
-  return previewChanges({
-    items: input.items,
-    people: input.people,
-    projects: input.projects,
-    today: input.today,
-    holidays: input.holidays,
-    overRemainderPct: input.settings.overEstimateRemainderPct,
-    bufferDays: input.settings.deadlineBufferDays,
-    projectId,
-    changes,
-  });
-}
 
 export async function previewChangeRequestAction(projectId: string, changes: Change[]) {
   return run(async () => {

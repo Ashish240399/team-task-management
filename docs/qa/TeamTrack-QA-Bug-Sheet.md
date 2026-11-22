@@ -4,7 +4,7 @@ Tested 21 Nov 2026 on `teamtrack-inky-three.vercel.app` as admin, member (`testu
 
 Live, editable version (with Status dropdowns): https://claude.ai/artifact/Mrr6oT8wM9Hq3QMdyA6zAX
 
-**Status, 22 Nov 2026 (after fix pass 2):** 14 **Verified on dev** (checked live on the dev preview), 55 **Fixed** (code and automated tests, not yet retested live), 2 **Partly fixed** (BUG-08, BUG-57) and 0 Open. See [Fix pass · 22 Nov 2026](#fix-pass--22-nov-2026) and [Dev retest and fix pass 2](#dev-retest-and-fix-pass-2--22-nov-2026). The Claude-hosted artifact above has not been synced.
+**Status, 22 Nov 2026 (after fix pass 2):** 14 **Verified on dev** (checked live on the dev preview), 56 **Fixed** (code and automated tests, not yet retested live), 1 **Partly fixed** (BUG-08) and 0 Open. See [Fix pass · 22 Nov 2026](#fix-pass--22-nov-2026) and [Dev retest and fix pass 2](#dev-retest-and-fix-pass-2--22-nov-2026). The Claude-hosted artifact above has not been synced.
 
 | High | Medium | Low | Total |
 | ---: | ---: | ---: | ---: |
@@ -73,7 +73,7 @@ Live, editable version (with Status dropdowns): https://claude.ai/artifact/Mrr6o
 | BUG-54 | Low | My work | Unapproved proposed subtask looks like normal To Do work | UX | Fixed |
 | BUG-55 | Low | Timer | Timer: "Other" pause needs no detail; bar lags; short runs show 0 m | UX | Fixed |
 | BUG-56 | Low | Time | Task Time tab hides pending manual entries and corrections | UX | Fixed |
-| BUG-57 | Low | Dependencies | A dependency can't be withdrawn, and conversions don't link up | UX | Partly fixed |
+| BUG-57 | Low | Dependencies | A dependency can't be withdrawn, and conversions don't link up | UX | Fixed |
 | BUG-58 | Low | Submissions | Work can be submitted with zero time logged | UX | Fixed |
 | BUG-59 | Low | Whole app | Durations shown in three formats | UI | Fixed |
 | BUG-60 | Low | Login | Login forgets where you were going | UX | Verified on dev |
@@ -985,3 +985,10 @@ Not retested live: BUG-49 (it would reveal and log a real password; its unit tes
 | BUG-41 (follow-up) | The submitting admin also gets the "no QA tester" notification. | `server/work-qa.test.ts` |
 
 **Verification (local):** `npm test` **364 passed in 62 files**. `npm run typecheck`, `npm run lint` and `next build` passed. None of the pass-2 fixes has been checked live yet: they need a push to `dev` and a retest on the new preview.
+
+## Fix pass 3 · 22 Nov 2026
+
+- **BUG-57 now Fixed.** When "Make it a task" is used on an **Active** project, it records a change request: title "Dependency → task: …", origin Late — missed, requested by the person who raised the dependency. It also previews the impact and saves a new baseline, and the task is linked to that change request. On a Planning project it still just adds the task. Tests: `actions/convert-dependency.test.ts`.
+- **BUG-08 stays Partly fixed.** The dev deployment runs its functions in **iad1 (US East)**. The database region couldn't be checked without decrypting `MONGODB_URI`, which wasn't done. If the Atlas cluster isn't in US East (for example Mumbai, given the IST user base), every query crosses continents. That matches the 1–4.5 s server times. **Recommended:** set the Vercel function region to match the Atlas region (for example `"regions": ["bom1"]` in `vercel.json` for Mumbai), or move the cluster next to iad1. Then measure again.
+- **Verification (local):** `npm test` **366 passed in 63 files**. Typecheck, lint and `next build` passed.
+
