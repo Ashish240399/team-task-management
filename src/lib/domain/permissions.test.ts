@@ -29,4 +29,10 @@ describe("permissions", () => {
     expect(canQaItem(dev, { assigneeId: "x" })).toBe(false);
     expect(canQaItem(admin, { assigneeId: "x" })).toBe(true);
   });
+  it("BUG-01 whoever submitted the work can't QA it, admin included", () => {
+    expect(canQaItem(admin, { assigneeId: "x", developerIds: ["a"] })).toBe(false);
+    expect(canQaItem(qa, { assigneeId: "d", developerIds: ["q"] })).toBe(false);
+    expect(canQaItem(qa, { assigneeId: "d", developerIds: ["d"] })).toBe(true);
+    expect(canQaItem(admin, { assigneeId: "x", developerIds: ["d"] })).toBe(true);
+  });
 });

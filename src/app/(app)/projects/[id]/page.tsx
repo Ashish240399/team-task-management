@@ -1,8 +1,14 @@
 import { notFound } from "next/navigation";
 import { requireUser, UserError } from "@/server/auth";
-import { allUsersLite, projectDetail } from "@/server/queries";
+import { allUsersLite, pageTitleFor, projectDetail } from "@/server/queries";
 import { projectPlan, projectReport } from "@/server/insights";
 import { ProjectView } from "@/components/projects/project-view";
+
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
+  const me = await requireUser();
+  const title = await pageTitleFor(me, "project", (await params).id);
+  return title ? { title } : {};
+}
 
 export default async function ProjectPage({ params }: { params: Promise<{ id: string }> }) {
   const me = await requireUser();

@@ -6,7 +6,8 @@ export function buildTimesheet(input: {
   to: string;
   today: string;
   holidays: DateRange[];
-  people: (WorkCalendar & { id: string; name: string })[];
+  /** joinedOn (YYYY-MM-DD): days before the account existed have no capacity (BUG-29). */
+  people: (WorkCalendar & { id: string; name: string; joinedOn?: string })[];
   logs: { userId: string; workDate: string; durationMin: number }[];
 }) {
   const days: string[] = [];
@@ -17,7 +18,7 @@ export function buildTimesheet(input: {
   const rows = input.people.map((p) => {
     const cells = days.map((date) => {
       const minutes = sums.get(`${p.id}|${date}`) ?? 0;
-      const capacityMin = capacityOn(date, p, input.holidays) * 60;
+      const capacityMin = p.joinedOn && date < p.joinedOn ? 0 : capacityOn(date, p, input.holidays) * 60;
       return { date, minutes, capacityMin, short: capacityMin > 0 && date < input.today && minutes < capacityMin };
     });
     return {

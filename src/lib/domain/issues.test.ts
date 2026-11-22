@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { issueTransition, issueCounts, finishTestingGate, resubmitGate, fixSummary, failSummary, ISSUE_LABEL, SEVERITIES } from "./issues";
+import { issueTransition, issueCounts, finishTestingGate, resubmitGate, fixSummary, failSummary, lastFixedBy, qaSkipGate, ISSUE_LABEL, SEVERITIES } from "./issues";
 
 const dev = { isDev: true, isQa: false };
 const qa = { isDev: false, isQa: true };
@@ -59,6 +59,16 @@ describe("summaries", () => {
   });
   it("lists unresolved issues as the fail reason", () => {
     expect(failSummary(issues)).toBe("1 open issue: #2 Toast missing");
+  });
+  it("BUG-03 an item that failed QA, or has fixes to retest, can't skip QA", () => {
+    expect(qaSkipGate({ qaCycles: 0 }, []).ok).toBe(true);
+    expect(qaSkipGate({ qaCycles: 0 }, ["verified", "not_a_bug"]).ok).toBe(true);
+    expect(qaSkipGate({ qaCycles: 1 }, []).ok).toBe(false);
+    expect(qaSkipGate({ qaCycles: 0 }, ["fixed"]).ok).toBe(false);
+  });
+  it("BUG-39 knows who last marked an issue fixed", () => {
+    expect(lastFixedBy([{ status: "open", by: "q" }])).toBeNull();
+    expect(lastFixedBy([{ status: "open", by: "q" }, { status: "fixed", by: "d" }, { status: "reopened", by: "q" }, { status: "fixed", by: "a" }])).toBe("a");
   });
   it("has labels and severities", () => {
     expect(ISSUE_LABEL).toEqual({ open: "Open", fixed: "Fixed — retest", verified: "Verified", reopened: "Reopened", not_a_bug: "Not a bug" });

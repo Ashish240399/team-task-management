@@ -12,7 +12,9 @@ export function canWorkOnItem(u: Actor, item: { assigneeId?: string | null }) {
   return isAdmin(u) || (!!item.assigneeId && item.assigneeId === u.id);
 }
 
-export function canQaItem(u: Actor, item: { assigneeId?: string | null }) {
+/** WF-3 / D5: nobody — admin included — may QA work they submitted. */
+export function canQaItem(u: Actor, item: { assigneeId?: string | null; developerIds?: readonly string[] }) {
+  if (item.developerIds?.includes(u.id)) return false;
   if (isAdmin(u)) return true;
   return isQa(u) && item.assigneeId !== u.id;
 }

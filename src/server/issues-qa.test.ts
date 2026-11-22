@@ -1,0 +1,48 @@
+// @vitest-environment node
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const m = vi.hoisted(() => ({ issue: vi.fn(), item: vi.fn(), setStatus: vi.fn(), subject: vi.fn(), notify: vi.fn(), activity: vi.fn() }));
+vi.mock("server-only", () => ({}));
+vi.mock("./models", () => ({ Issue: { findById: m.issue }, User: {} }));
+vi.mock("./auth", () => ({ UserError: class extends Error {} }));
+vi.mock("./audit", () => ({ activity: m.activity, audit: vi.fn(), notify: m.notify }));
+vi.mock("./work", () => ({ assertCanView: vi.fn(), loadItem: m.item, qaSubject: m.subject, setItemStatus: m.setStatus }));
+
+import { Types } from "mongoose";
+import { actOnIssue } from "./issues";
+
+const ISSUE = new Types.ObjectId().toString();
+const ids = { qa: new Types.ObjectId().toString(), admin: new Types.ObjectId().toString(), dev: new Types.ObjectId() };
+const qa = { id: ids.qa, name: "QA", roles: ["qa"], isAdmin: false, isQa: true };
+const admin = { id: ids.admin, name: "Admin", roles: ["admin"], isAdmin: true, isQa: false };
+
+function setup(itemStatus: string, events: { status: string; by: string }[]) {
+  const issue = { _id: new Types.ObjectId(), id: "i", number: 1, title: "Bug", status: "fixed", createdBy: new Types.ObjectId(ids.qa), workItemId: new Types.ObjectId(), events: events.map((e) => ({ kind: "status", ...e })), save: vi.fn() };
+  const item = { id: "w", _id: new Types.ObjectId(), projectId: new Types.ObjectId(), title: "Task", status: itemStatus, assigneeId: ids.dev };
+  m.issue.mockResolvedValue(issue);
+  m.item.mockResolvedValue(item);
+  m.subject.mockResolvedValue({ assigneeId: ids.dev.toString(), developerIds: [ids.dev.toString()] });
+  return { issue, item };
+}
+
+beforeEach(() => vi.clearAllMocks());
+
+describe("issue actions (QA bug sheet)", () => {
+  it("BUG-44: reopening an issue on a Done task sends it back to QA Failed", async () => {
+    const { item } = setup("done", [{ status: "open", by: ids.qa }, { status: "fixed", by: ids.dev.toString() }]);
+    await actOnIssue(qa as never, ISSUE, "reopen", "still broken");
+    expect(m.setStatus).toHaveBeenCalledWith(item, "qa_failed");
+  });
+
+  it("BUG-44: reopening while still in QA leaves the task status alone", async () => {
+    setup("in_qa", [{ status: "open", by: ids.qa }, { status: "fixed", by: ids.dev.toString() }]);
+    await actOnIssue(qa as never, ISSUE, "reopen", "still broken");
+    expect(m.setStatus).not.toHaveBeenCalled();
+  });
+
+  it("BUG-39: whoever marked the issue fixed can't verify it", async () => {
+    setup("in_qa", [{ status: "open", by: ids.qa }, { status: "fixed", by: ids.admin }]);
+    await expect(actOnIssue(admin as never, ISSUE, "verify")).rejects.toThrow(/Someone else/);
+    await expect(actOnIssue(qa as never, ISSUE, "verify")).resolves.toBeUndefined();
+  });
+});

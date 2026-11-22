@@ -7,6 +7,7 @@ import { audit, notify } from "@/server/audit";
 import { Project } from "@/server/models";
 import { saveBaseline } from "@/server/baseline";
 import { getProjection } from "@/server/planning";
+import { notifyWaitingQa } from "@/server/work";
 import { dateChangeSchema, projectEditSchema, projectSchema } from "@/lib/validation";
 import type { z } from "zod";
 
@@ -44,6 +45,7 @@ export async function updateProjectAction(id: string, input: z.input<typeof proj
       await saveBaseline(p._id, proj.projects[id]?.finish ?? null);
     }
     await notify(added, { type: "added_to_project", text: `You were added to ${p.name}`, href: `/projects/${id}` }, admin.id);
+    await notifyWaitingQa(p._id, added);
     revalidatePath("/", "layout");
   });
 }
@@ -59,10 +61,12 @@ export async function changeProjectDateAction(id: string, input: z.input<typeof 
     const to = day(v.to);
     const start = v.field === "startDate" ? to : p.startDate;
     const deadline = v.field === "deadline" ? to : p.deadline;
-    if (deadline < start) throw new UserError("The deadline must be on or after the start date.");
+    if (deadline < start) throw new UserError(v.field === "startDate" ? "The start must be on or before the deadline." : "The deadline must be on or after the start date.");
     const from = p[v.field];
     p.dateHistory.push({ field: v.field, from, to, reason: v.reason, by: admin.id, at: new Date() });
     p[v.field] = to;
+    // BUG-69: a new deadline deserves its own reminder; dedupe applies per deadline, not per project.
+    if (v.field === "deadline" && from?.getTime() !== to.getTime()) p.deadlineNotified = false;
     await p.save();
     await audit(admin.id, "project", id, "date_change", { [v.field]: from }, { [v.field]: to, reason: v.reason });
     const label = v.field === "deadline" ? "deadline" : "start date";

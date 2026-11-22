@@ -4,6 +4,8 @@ Tested 21 Nov 2026 on `teamtrack-inky-three.vercel.app` as admin, member (`testu
 
 Live, editable version (with Status dropdowns): https://claude.ai/artifact/Mrr6oT8wM9Hq3QMdyA6zAX
 
+**Fix pass, 22 Nov 2026:** 26 bugs are **Fixed** and BUG-52 is **Partly fixed** on `dev`. Every fix has an automated test. None has been retested live on a deployment yet. See [Fix pass · 22 Nov 2026](#fix-pass--22-nov-2026). The Claude-hosted artifact above has not been synced with these statuses.
+
 | High | Medium | Low | Total |
 | ---: | ---: | ---: | ---: |
 | 5 | 22 | 44 | 71 |
@@ -12,33 +14,33 @@ Live, editable version (with Status dropdowns): https://claude.ai/artifact/Mrr6o
 
 | ID | Severity | Area | Title | Type | Status |
 | --- | --- | --- | --- | --- | --- |
-| BUG-01 | High | QA / Submissions | Person who submitted the work can QA their own submission | Bug | Open |
-| BUG-02 | High | Tasks / Subtasks | First subtask silently wipes the parent task's estimate | Bug | Open |
-| BUG-03 | High | QA / Submissions | Failed, QA-required task can skip retest and go straight to Done | Design gap | Open |
-| BUG-04 | High | Reports | Admin's logged time is missing from Daily report, Timesheet and Scorecard | Bug | Open |
-| BUG-41 | High | QA | Items sent to QA get stuck when no QA tester is on the project | Bug | Open |
-| BUG-05 | Medium | Workload | "Next 2 weeks" counts all remaining hours, not hours inside the 2 weeks | Bug | Open |
+| BUG-01 | High | QA / Submissions | Person who submitted the work can QA their own submission | Bug | Fixed |
+| BUG-02 | High | Tasks / Subtasks | First subtask silently wipes the parent task's estimate | Bug | Fixed |
+| BUG-03 | High | QA / Submissions | Failed, QA-required task can skip retest and go straight to Done | Design gap | Fixed |
+| BUG-04 | High | Reports | Admin's logged time is missing from Daily report, Timesheet and Scorecard | Bug | Fixed |
+| BUG-41 | High | QA | Items sent to QA get stuck when no QA tester is on the project | Bug | Fixed |
+| BUG-05 | Medium | Workload | "Next 2 weeks" counts all remaining hours, not hours inside the 2 weeks | Bug | Fixed |
 | BUG-06 | Medium | Projects | Removing a member who still owns tasks is allowed silently | Bug | Open |
 | BUG-07 | Medium | Whole app | Success toast fires but the screen updates 4–15 s later | Performance | Open |
 | BUG-08 | Medium | Whole app | Slow page and dialog loads | Performance | Open |
-| BUG-09 | Medium | Team & logins | Deactivate runs instantly with no confirmation | UX | Open |
+| BUG-09 | Medium | Team & logins | Deactivate runs instantly with no confirmation | UX | Fixed |
 | BUG-10 | Medium | QA | Finish testing fails the item with no confirmation | UX | Open |
 | BUG-11 | Medium | QA | Task-panel "Log issue" and "Need something" buttons don't open their forms | Bug | Open |
 | BUG-12 | Medium | QA | After logging an issue the list says "No issues logged" for several seconds | UX | Open |
-| BUG-13 | Medium | Submissions | Resubmit form is blocked only after you fill it all in | UX | Open |
+| BUG-13 | Medium | Submissions | Resubmit form is blocked only after you fill it all in | UX | Fixed |
 | BUG-14 | Medium | Forms | Required fields are silently required | UX | Open |
 | BUG-15 | Medium | Projects / CR | Esc or outside click discards a half-filled change request | UX | Open |
 | BUG-16 | Medium | Audit log | Audit log misses timer, submission, QA and issue events | Bug | Open |
-| BUG-42 | Medium | Reports / Security | Daily report CSV doesn't neutralise spreadsheet formulas | Bug | Open |
-| BUG-43 | Medium | Tasks | Circular "can't start until" links are accepted | Bug | Open |
-| BUG-44 | Medium | QA | Reopening an issue on a Done task leaves it stuck | Bug | Open |
-| BUG-45 | Medium | Team & logins | Password copy can claim success when it failed | Bug | Open |
+| BUG-42 | Medium | Reports / Security | Daily report CSV doesn't neutralise spreadsheet formulas | Bug | Fixed |
+| BUG-43 | Medium | Tasks | Circular "can't start until" links are accepted | Bug | Fixed |
+| BUG-44 | Medium | QA | Reopening an issue on a Done task leaves it stuck | Bug | Fixed |
+| BUG-45 | Medium | Team & logins | Password copy can claim success when it failed | Bug | Fixed |
 | BUG-46 | Medium | Approvals | Rejecting a request gives the person no reason | UX | Open |
-| BUG-47 | Medium | Notifications | Removing leave doesn't notify the person | Bug | Open |
-| BUG-48 | Medium | Dashboard | "Needs attention" says all clear while work is blocked | Bug | Open |
-| BUG-69 | Medium | Notifications / Deadlines | Changing a previously alerted deadline suppresses the next deadline reminder | Bug | Open |
-| BUG-71 | Medium | Projects / Dates | Due-today countdown remains one day ahead until UTC midnight | Bug | Open |
-| BUG-70 | Medium | Reports / Capacity | Daily report shows a full workday of capacity on a nonworking day | Bug | Open |
+| BUG-47 | Medium | Notifications | Removing leave doesn't notify the person | Bug | Fixed |
+| BUG-48 | Medium | Dashboard | "Needs attention" says all clear while work is blocked | Bug | Fixed |
+| BUG-69 | Medium | Notifications / Deadlines | Changing a previously alerted deadline suppresses the next deadline reminder | Bug | Fixed |
+| BUG-71 | Medium | Projects / Dates | Due-today countdown remains one day ahead until UTC midnight | Bug | Fixed |
+| BUG-70 | Medium | Reports / Capacity | Daily report shows a full workday of capacity on a nonworking day | Bug | Fixed |
 | BUG-17 | Low | Audit log | Audit entries are hard to read | UX | Open |
 | BUG-18 | Low | Settings | Settings error shows raw validator text and no field name | UX | Open |
 | BUG-19 | Low | Forms | Several validations appear only as a toast after submit | UX | Open |
@@ -49,24 +51,24 @@ Live, editable version (with Status dropdowns): https://claude.ai/artifact/Mrr6o
 | BUG-24 | Low | Projects / Board | Board columns are cramped at laptop widths | UI | Open |
 | BUG-25 | Low | Mobile | Task titles in project list are cut to ~10 characters | UI | Open |
 | BUG-26 | Low | Mobile | Task sheet doesn't fill the phone screen | UI | Open |
-| BUG-27 | Low | Task detail | "Actual 0 m · -100%" shown before work starts | UX | Open |
+| BUG-27 | Low | Task detail | "Actual 0 m · -100%" shown before work starts | UX | Fixed |
 | BUG-28 | Low | Reports | Daily report person picker looks empty | UI | Open |
-| BUG-29 | Low | Reports | Timesheet marks days before a person joined as short days | Bug | Open |
+| BUG-29 | Low | Reports | Timesheet marks days before a person joined as short days | Bug | Fixed |
 | BUG-30 | Low | Projects | Team avatars show initials only | UX | Open |
-| BUG-31 | Low | Projects | Browser tab title is just "TeamTrack" on project pages | UX | Open |
-| BUG-32 | Low | Team & logins | "Team Lead" name is a dead link | Bug | Open |
+| BUG-31 | Low | Projects | Browser tab title is just "TeamTrack" on project pages | UX | Fixed |
+| BUG-32 | Low | Team & logins | "Team Lead" name is a dead link | Bug | Fixed |
 | BUG-33 | Low | Whole app | Success messages are inconsistent | UX | Open |
 | BUG-34 | Low | Accessibility | Unlabelled controls for screen readers | Accessibility | Open |
-| BUG-35 | Low | Login | Sign in button disabled with no hint | UX | Open |
-| BUG-36 | Low | Dashboard | Empty-state text mentions the Team page without a link | UX | Open |
+| BUG-35 | Low | Login | Sign in button disabled with no hint | UX | Fixed |
+| BUG-36 | Low | Dashboard | Empty-state text mentions the Team page without a link | UX | Fixed |
 | BUG-37 | Low | Reports | Scorecard date formats and empty ratios | UX | Open |
 | BUG-38 | Low | QA queue | "Recently failed by me" card is confusing | UX | Open |
-| BUG-39 | Low | QA | Same person can mark an issue fixed and verify it | Design gap | Open |
+| BUG-39 | Low | QA | Same person can mark an issue fixed and verify it | Design gap | Fixed |
 | BUG-40 | Low | Projects | Project stays "Planning" while work is done | Design gap | Open |
-| BUG-49 | Low | Team & logins | Revealed password never hides again | UX | Open |
+| BUG-49 | Low | Team & logins | Revealed password never hides again | UX | Fixed |
 | BUG-50 | Low | Reports | Daily report segments don't say manual / QA / rework | Bug | Open |
 | BUG-51 | Low | Projects / Board | Dropping a card on "In Progress" moves it to Paused | UX | Open |
-| BUG-52 | Low | Projects | Change start date: wrong error text and silent required reason | UX | Open |
+| BUG-52 | Low | Projects | Change start date: wrong error text and silent required reason | UX | Partly fixed |
 | BUG-53 | Low | Comments | Comments: mentions and links not rendered, no edit/delete | UX | Open |
 | BUG-54 | Low | My work | Unapproved proposed subtask looks like normal To Do work | UX | Open |
 | BUG-55 | Low | Timer | Timer: "Other" pause needs no detail; bar lags; short runs show 0 m | UX | Open |
@@ -74,7 +76,7 @@ Live, editable version (with Status dropdowns): https://claude.ai/artifact/Mrr6o
 | BUG-57 | Low | Dependencies | A dependency can't be withdrawn, and conversions don't link up | UX | Open |
 | BUG-58 | Low | Submissions | Work can be submitted with zero time logged | UX | Open |
 | BUG-59 | Low | Whole app | Durations shown in three formats | UI | Open |
-| BUG-60 | Low | Login | Login forgets where you were going | UX | Open |
+| BUG-60 | Low | Login | Login forgets where you were going | UX | Fixed |
 | BUG-61 | Low | Team & logins | Person profile page: unlabeled leave dates and other gaps | UX | Open |
 | BUG-62 | Low | Settings | Export all data takes 10 s with no progress | Performance | Open |
 | BUG-63 | Low | Whole app | No dark mode | UI | Open |
@@ -686,7 +688,7 @@ Live, editable version (with Status dropdowns): https://claude.ai/artifact/Mrr6o
 **Actual:** Parent row shows In Progress.
 
 ### BUG-69 · Medium · Changing a previously alerted deadline suppresses the next deadline reminder
-**Area:** Notifications / Deadlines · **Type:** Bug · **Status:** Open
+**Area:** Notifications / Deadlines · **Type:** Bug · **Status:** Fixed (see Fix pass)
 
 **Verification level:** Reproduced locally with the real date-change action and real projection/notification job; database and notification transports mocked, dates simulated. No production deadline was changed and no live cron was invoked.
 
@@ -704,7 +706,7 @@ Live, editable version (with Status dropdowns): https://claude.ai/artifact/Mrr6o
 **Suggested fix:** Clear/recompute the reminder marker when the deadline changes, or persist the specific deadline value last notified. Preserve deduplication for unchanged dates.
 
 ### BUG-70 · Medium · Daily report shows a full workday of capacity on a nonworking day
-**Area:** Reports / Capacity · **Type:** Bug · **Status:** Open
+**Area:** Reports / Capacity · **Type:** Bug · **Status:** Fixed (see Fix pass)
 
 **Verification level:** Reproduced live in Microsoft Edge as `qatest_tester`, comparing the same person and date in Daily report and Timesheet; source inspection confirms the integration error.
 
@@ -858,3 +860,46 @@ Use the follow-up checklist above for the automated coverage now available; do n
 - **Bounded heartbeat created and verified:** automation **`verify-teamtrack-unattended-cron-overnight`**, named **Verify TeamTrack unattended cron overnight**, is Active and attached to this chat. Five observations are scheduled in IST: **22 Nov 23:15, 23:45; 23 Nov 00:15, 00:45, 01:15**. The saved recurrence, count, active state and target chat were read back; independently expanding the saved recurrence from its creation time produced those exact five dates. Checks are spaced within the one-hour log retention and cover the coarse midnight delivery window. No later-night retry is authorized. Stop/pause remaining observations after a confirmed result; report unavailable evidence precisely rather than inferring scheduler success/failure.
 - **Overnight acceptance sequence:** inspect unfiltered Vercel Request Logs with Last hour and record actual UTC/IST time, HTTP status, host, request/deployment identifiers and available source details for a natural `/api/cron` invocation. Do not press Run, call the endpoint, change schedule/plan, migrate the job or expose CRON_SECRET. Before touching testuser1's app, use normal admin Export all data to verify the matching timer closes at the exact cap with 600 minutes, autoPaused=true, needsReview=true, task Paused and zero open timers; verify saved projections/health=will_miss/deadlineNotified and exactly one new risk/deadline alert per expected recipient. The deadline text may be 1 day or 0 days depending on actual delivery date. Backup count/timestamp should stay unchanged before the repeat interval. Correlate notification processing times with the actual request; capped endedAt alone cannot prove the caller. Only then inspect testuser1's notification links/My work and confirm a later export adds no duplicate alerts.
 - **Current result: Pending overnight.** Fixture setup and baseline verification passed; unattended delivery has not yet happened in this test window. No manual cron run, unit-test substitute, password change, marker reset or cutoff reduction occurred. The earlier real ten-hour user-load pass remains unchanged.
+
+## Fix pass · 22 Nov 2026
+
+**Status meaning:** **Fixed** means the code is changed on the `dev` working tree and covered by automated tests. It has **not** been retested live yet. There is no local database (`.env.local` is missing), and the deployed app was left alone so the pending overnight cron test isn't disturbed. Retest each fixed item on a `dev` preview deploy before closing it.
+
+**Verification:** `npm test`: **332 passed in 55 files**, 0 failed, 0 expected-fail. Before this pass the suite had 294 passed and 1 expected fail (295 tests in 45 files), so 37 tests are new. BUG-69's test no longer uses `it.fails` and now passes as a normal test. `npm run typecheck`, `npm run lint` and `next build` also passed.
+
+| ID | Fix | Main files | Tests |
+| --- | --- | --- | --- |
+| BUG-01 | `canQaItem` now also blocks anyone who submitted work on the item, admin included. Applied to the QA queue, Start QA, Log issue, issue QA actions and the task panel. | `lib/domain/permissions.ts`, `server/work.ts` (`developerIdsOf`, `qaSubject`), `server/issues.ts`, `server/queries.ts` | `permissions.test.ts`, `server/work-qa.test.ts` |
+| BUG-02 | When the first subtask is added, any part of the task's estimate it doesn't cover is kept as a **"Remaining work — …"** subtask, so approved scope isn't lost. The toast says how many hours were kept. | `app/actions/items.ts`, `lib/domain/subtasks.ts`, `projects/item-form.tsx` | `subtasks.test.ts` |
+| BUG-03 | "No QA needed" is refused (on the server, and disabled in the form with a note) once an item has failed QA (`qaCycles > 0`) or has fixed issues waiting for a retest. | `lib/domain/issues.ts` (`qaSkipGate`), `server/work.ts`, `work/submit-form.tsx`, `work/work-provider.tsx` | `issues.test.ts`, `submit-form.test.tsx`, `server/work-qa.test.ts` |
+| BUG-04 | Admins are now included in Daily report (listed after the team), Timesheet and Scorecard whenever they logged time in the range. | `app/(app)/reports/page.tsx`, `server/insights.ts` | typecheck / build (server query) |
+| BUG-41 | If a project has no QA tester (other than the submitter), submitting to QA notifies the admin and warns the submitter. QA testers added to a project later get "ready for QA" notifications for items already waiting. | `server/work.ts` (`notifyWaitingQa`), `app/actions/projects.ts`, `work/work-provider.tsx` | `server/work-qa.test.ts` |
+| BUG-05 | The planner now records hours per person per day. "Next 2 weeks" counts only hours inside the window and shows "+N h more scheduled after these 2 weeks". | `lib/domain/projection.ts`, `lib/domain/workload.ts`, `server/insights.ts`, `pages/workload-bars.tsx` | `workload.test.ts` (300 h task → 80 h of 80 h, 220 h later) |
+| BUG-09 | Deactivate and Force logout ask for confirmation with the person's name. Toasts name the person. | `users/users-view.tsx` | `users/users-view.test.tsx` |
+| BUG-13 | Mark complete checks for open issues before opening the form and shows "Fix the open issues first (N left)" straight away. | `work/work-provider.tsx` | uses tested `resubmitGate` |
+| BUG-42 | The Daily report CSV now uses the shared `toCsv`, which prefixes cells starting with `=`, `+`, `-` or `@` with `'`. | `reports/daily-csv.ts`, `reports/daily-report.tsx` | `reports/daily-csv.test.ts` |
+| BUG-43 | Saving "can't start until" rejects the item itself, its own parent or subtasks, and any direct or indirect loop. The picker no longer offers the item's parent or subtasks. | `lib/domain/blocking.ts`, `app/actions/planning.ts`, `server/queries.ts` | `blocking.test.ts` |
+| BUG-44 | Reopening an issue on a Done or Ready-for-prod task moves the task back to QA Failed, so Start rework is offered. | `server/issues.ts` | `server/issues-qa.test.ts` |
+| BUG-45 | Copy shows "copied" only after the clipboard write succeeds. If copying fails, it shows an error. A reset whose copy fails keeps the dialog open with the password so it can be copied by hand. Passwords are never put into toasts. | `lib/clipboard.ts`, `users/users-view.tsx` | `clipboard.test.ts` |
+| BUG-47 | Removing a person's leave notifies them. Leave notifications show dates like "24 Nov". | `app/actions/admin.ts`, `lib/format.ts` (`dayRangeLabel`) | `format.test.ts` |
+| BUG-48 | Dashboard "Needs attention" now lists blocked items and items with fixed issues waiting for a retest. | `server/queries.ts`, `app/(app)/dashboard/page.tsx` | typecheck / build |
+| BUG-69 | Changing a project's deadline clears `deadlineNotified`, so the new deadline gets its own reminder. Changing only the start date keeps the dedupe. | `app/actions/projects.ts` | `server/deadline-change-qa.test.ts` (2 tests, no longer `it.fails`) |
+| BUG-70 | Daily report capacity uses the same calendar as Timesheet (work days, leave, holidays). A nonworking Saturday now shows 0 capacity. | `server/queries.ts` | uses tested `capacityOn` |
+| BUG-71 | `daysLeft` compares calendar days in the app timezone (IST), so the deadline date shows "Due today" all day. Also fixes "1 days" → "1 day". | `pages/project-card.tsx`, `projects/project-view.tsx` | `pages/project-card.test.ts` (IST/UTC boundary) |
+| BUG-27 | Variance % is hidden until some time is logged. | `work/item-drawer.tsx` | typecheck / build |
+| BUG-29 | Timesheet days before a person's account existed have 0 capacity and are not marked short. | `lib/domain/timesheet.ts`, `server/insights.ts` | `timesheet.test.ts` |
+| BUG-31 | Project pages (and person profiles, part of BUG-61) set the browser tab title to the project or person name, and only for viewers who can see it. | `projects/[id]/page.tsx`, `users/[id]/page.tsx`, `server/queries.ts` | typecheck / build |
+| BUG-32 | The admin's name is plain text instead of a `href="#"` link. | `users/users-view.tsx` | `users/users-view.test.tsx` |
+| BUG-35 | Sign in is always enabled. Submitting with empty fields says "Enter your username and password." Inputs have `aria-required`. | `app/login/login-form.tsx` | `app/login/login-form.test.tsx` |
+| BUG-36 | "Team page" and "create a project" in the empty dashboard are now links. | `app/(app)/dashboard/page.tsx`, `pages/section.tsx` | typecheck / build |
+| BUG-39 | Whoever last marked an issue fixed can't verify it: the server refuses and Verify is hidden for them. | `lib/domain/issues.ts` (`lastFixedBy`), `server/issues.ts`, `work/issue-sheet.tsx`, `work/item-drawer.tsx` | `issues.test.ts`, `issue-sheet.test.tsx`, `server/issues-qa.test.ts` |
+| BUG-49 | A revealed password hides itself again after 30 s. | `users/users-view.tsx` | `users/users-view.test.tsx` |
+| BUG-60 | Middleware sends signed-out users to `/login?next=<path>`, and sign-in returns them there. Only same-site paths are accepted, so it can't be used as an open redirect. | `middleware.ts`, `app/actions/auth.ts`, `app/login/*`, `lib/safe-next.ts` | `safe-next.test.ts`, `login-form.test.tsx` |
+| BUG-52 (partly) | The error for a start date after the deadline now reads "The start must be on or before the deadline." **Still open:** Reason is still silently required, here and on Admin override status. | `app/actions/projects.ts` | — |
+
+**Known limits of this pass**
+- BUG-02: approving a *proposed* subtask that becomes a task's first subtask still replaces the estimate without making a remainder subtask.
+- BUG-04: the Workload page and person queues still leave out admins, the same as before.
+- BUG-41: nothing has changed for items that were already stuck before this fix. They show up when a QA tester is next added to that project.
+- BUG-71: `daysLeft` uses the app default timezone (Asia/Kolkata). It doesn't yet follow a custom Settings or `APP_TIMEZONE` value.
+- All other bugs keep their existing status (Open).

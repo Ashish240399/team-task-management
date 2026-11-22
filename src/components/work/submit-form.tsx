@@ -19,6 +19,8 @@ export type SubmitPayload = {
 type Props = {
   submissionNumber: number;
   qaRequiredDefault: boolean;
+  /** BUG-03: item failed QA before — "No QA needed" isn't allowed. */
+  qaLocked?: boolean;
   lastFailReason?: string | null;
   /** Prefill for the fix description, built from the issues the developer marked fixed. */
   fixPrefill?: string;
@@ -28,11 +30,11 @@ type Props = {
 
 const PROVIDER = { github: "GitHub", gitlab: "GitLab" } as const;
 
-export function SubmitForm({ submissionNumber, qaRequiredDefault, lastFailReason, fixPrefill, pending, onSubmit }: Props) {
+export function SubmitForm({ submissionNumber, qaRequiredDefault, qaLocked, lastFailReason, fixPrefill, pending, onSubmit }: Props) {
   const [rows, setRows] = useState([{ url: "", description: "" }]);
   const [fix, setFix] = useState(fixPrefill ?? "");
   const [note, setNote] = useState("");
-  const [qa, setQa] = useState(qaRequiredDefault ? "yes" : "no");
+  const [qa, setQa] = useState(qaRequiredDefault || qaLocked ? "yes" : "no");
   const needsFix = submissionNumber >= 2;
 
   const parsed = rows.map((r) => (r.url.trim() ? parseCommitLink(r.url) : null));
@@ -52,7 +54,7 @@ export function SubmitForm({ submissionNumber, qaRequiredDefault, lastFailReason
           commits: rows.map((r) => ({ url: r.url.trim(), description: r.description.trim() })),
           fixDescription: needsFix ? fix.trim() : undefined,
           note: note.trim() || undefined,
-          qaReady: qa === "yes",
+          qaReady: qaLocked || qa === "yes",
         });
       }}
     >
@@ -117,7 +119,7 @@ export function SubmitForm({ submissionNumber, qaRequiredDefault, lastFailReason
 
       <div className="space-y-2">
         <Label>Ready for QA?</Label>
-        <RadioGroup value={qa} onValueChange={setQa} className="grid grid-cols-2 gap-2">
+        <RadioGroup value={qaLocked ? "yes" : qa} onValueChange={setQa} className="grid grid-cols-2 gap-2">
           {[
             { v: "yes", label: "Yes, QA can start" },
             { v: "no", label: "No QA needed" },
@@ -125,13 +127,14 @@ export function SubmitForm({ submissionNumber, qaRequiredDefault, lastFailReason
             <Label
               key={o.v}
               htmlFor={`qa-${o.v}`}
-              className="flex cursor-pointer items-center gap-2 rounded-lg border p-3 font-normal has-[[data-state=checked]]:border-primary has-[[data-state=checked]]:bg-accent"
+              className="flex cursor-pointer items-center gap-2 rounded-lg border p-3 font-normal has-[[data-state=checked]]:border-primary has-[[data-state=checked]]:bg-accent has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50"
             >
-              <RadioGroupItem id={`qa-${o.v}`} value={o.v} aria-label={o.label} />
+              <RadioGroupItem id={`qa-${o.v}`} value={o.v} aria-label={o.label} disabled={qaLocked && o.v === "no"} />
               {o.label}
             </Label>
           ))}
         </RadioGroup>
+        {qaLocked && <p className="text-xs text-muted-foreground">This item failed QA, so it goes back to QA for a retest.</p>}
       </div>
 
       <div className="space-y-2">

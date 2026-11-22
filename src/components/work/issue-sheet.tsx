@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { ISSUE_LABEL, SEVERITIES, issueCounts, type IssueAction, type IssueStatus, type Severity } from "@/lib/domain/issues";
+import { ISSUE_LABEL, SEVERITIES, issueCounts, lastFixedBy, type IssueAction, type IssueStatus, type Severity } from "@/lib/domain/issues";
 import { fmtDateTime } from "@/lib/format";
 import type { IssueView } from "@/server/queries";
 import { cn } from "@/lib/utils";
@@ -20,6 +20,8 @@ type Props = {
   onAction: (issueId: string, action: IssueAction, comment?: string) => void;
   onComment: (issueId: string, comment: string) => void;
   onCreate: (input: { title: string; description: string; severity: Severity }) => void;
+  /** Current user — hides Verify on a fix they made themselves. */
+  me?: string;
 };
 
 export const ISSUE_STYLE: Record<IssueStatus, string> = {
@@ -37,7 +39,7 @@ export function countsLine(statuses: IssueStatus[]) {
 }
 
 /** The task's bug sheet: who logged what and when, the developer's fix, QA's retest, and every comment. */
-export function IssueSheet({ issues, can, busy, onAction, onComment, onCreate }: Props) {
+export function IssueSheet({ issues, can, busy, onAction, onComment, onCreate, me }: Props) {
   const [adding, setAdding] = useState(false);
   const c = issueCounts(issues.map((i) => i.status));
   return (
@@ -50,7 +52,7 @@ export function IssueSheet({ issues, can, busy, onAction, onComment, onCreate }:
       </div>
       {adding && <NewIssue onCancel={() => setAdding(false)} onSave={(v) => { onCreate(v); setAdding(false); }} busy={busy === "create"} />}
       <ul className="space-y-2">
-        {issues.map((i) => <IssueRow key={i.id} i={i} can={can} busy={busy} onAction={onAction} onComment={onComment} />)}
+        {issues.map((i) => <IssueRow key={i.id} i={i} can={can} me={me} busy={busy} onAction={onAction} onComment={onComment} />)}
       </ul>
     </div>
   );
@@ -83,7 +85,8 @@ function NewIssue({ onSave, onCancel, busy }: { onSave: (v: { title: string; des
 
 type Pending = { kind: IssueAction | "comment"; label: string; prompt: string } | null;
 
-function IssueRow({ i, can, busy, onAction, onComment }: { i: IssueView; can: Can; busy?: string | null; onAction: Props["onAction"]; onComment: Props["onComment"] }) {
+function IssueRow({ i, can, me, busy, onAction, onComment }: { i: IssueView; can: Can; me?: string; busy?: string | null; onAction: Props["onAction"]; onComment: Props["onComment"] }) {
+  const ownFix = !!me && lastFixedBy(i.events) === me;
   const unresolved = i.status === "open" || i.status === "reopened";
   // Start expanded when the issue is waiting on you.
   const [open, setOpen] = useState((unresolved && (can.fixIssues || !can.qaIssues)) || (i.status === "fixed" && can.qaIssues));
@@ -140,7 +143,7 @@ function IssueRow({ i, can, busy, onAction, onComment }: { i: IssueView; can: Ca
           ) : (
             <div className="flex flex-wrap gap-2">
               {can.fixIssues && unresolved && <Button size="sm" onClick={() => ask({ kind: "fix", label: "Mark fixed", prompt: "What did you change?" })}><Wrench />Mark fixed</Button>}
-              {can.qaIssues && i.status === "fixed" && (
+              {can.qaIssues && i.status === "fixed" && !ownFix && (
                 <Button size="sm" className="bg-success text-success-foreground hover:bg-success/90" loading={busy === key("verify")} onClick={() => onAction(i.id, "verify", undefined)}><CheckCircle2 />Verify</Button>
               )}
               {can.qaIssues && (i.status === "fixed" || i.status === "verified") && (

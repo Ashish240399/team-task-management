@@ -10,6 +10,7 @@ import { planningInput } from "@/server/planning";
 import { saveBaseline } from "@/server/baseline";
 import { recomputeParent, loadItem } from "@/server/work";
 import { previewChanges, type Change } from "@/lib/domain/change-request";
+import { blockedByError } from "@/lib/domain/blocking";
 import { changeRequestSchema } from "@/lib/validation";
 import type { z } from "zod";
 
@@ -120,7 +121,13 @@ export async function setBlockedByAction(itemId: string, blockerIds: string[]) {
     const admin = await adminActor();
     const item = await loadItem(itemId);
     const blockers = await WorkItem.find({ _id: { $in: blockerIds }, projectId: item.projectId }, { title: 1 }).lean();
-    if (blockers.some((b) => b._id.equals(item._id))) throw new UserError("An item can't be blocked by itself.");
+    const all = await WorkItem.find({ projectId: item.projectId }, { parentId: 1, blockedByItemIds: 1 }).lean();
+    const err = blockedByError(
+      item.id,
+      blockers.map((b) => b._id.toString()),
+      all.map((x) => ({ id: x._id.toString(), parentId: x.parentId?.toString() ?? null, blockedBy: (x.blockedByItemIds ?? []).map(String) })),
+    );
+    if (err) throw new UserError(err);
     item.blockedByItemIds = blockers.map((b) => b._id);
     await item.save();
     await activity(item.id, admin.id, blockers.length ? `set “blocked by” ${blockers.map((b) => `“${b.title}”`).join(", ")}` : "cleared “blocked by”");

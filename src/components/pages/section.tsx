@@ -26,7 +26,7 @@ export function Section({ title, count, children, className, action }: { title: 
   );
 }
 
-export function Empty({ icon, title, hint }: { icon?: ReactNode; title: string; hint?: string }) {
+export function Empty({ icon, title, hint }: { icon?: ReactNode; title: string; hint?: ReactNode }) {
   return (
     <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed p-8 text-center">
       {icon && <div className="text-muted-foreground">{icon}</div>}

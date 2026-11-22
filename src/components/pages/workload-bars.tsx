@@ -1,7 +1,7 @@
 import { hoursLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-type Row = { id: string; name: string; remainingHours: number; capacityHours: number; pct: number; over: boolean };
+type Row = { id: string; name: string; remainingHours: number; capacityHours: number; pct: number; over: boolean; laterHours?: number };
 
 /** Dashboard: remaining assigned hours vs capacity for the next 2 weeks; over-allocation in red. */
 export function WorkloadBars({ rows }: { rows: Row[] }) {
@@ -20,6 +20,7 @@ export function WorkloadBars({ rows }: { rows: Row[] }) {
             <div className={cn("h-full rounded-full", r.over ? "bg-destructive" : r.pct > 80 ? "bg-warning" : "bg-primary")} style={{ width: `${Math.min(100, r.pct)}%` }} />
           </div>
           {r.over && <p className="text-xs text-destructive">Over-allocated by {hoursLabel(r.remainingHours - r.capacityHours)}</p>}
+          {!!r.laterHours && <p className="text-xs text-muted-foreground">+{hoursLabel(r.laterHours)} more scheduled after these 2 weeks</p>}
         </li>
       ))}
     </ul>

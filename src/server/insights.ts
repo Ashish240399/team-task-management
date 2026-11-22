@@ -55,6 +55,7 @@ export async function workloadNext2Weeks() {
     holidays: input.holidays,
     people,
     remaining: input.items.filter((i) => i.assigneeId && !isFinished(i.status)).map((i) => ({ assigneeId: i.assigneeId!, hours: proj.items[i.id]?.remainingHours ?? 0 })),
+    allocation: proj.allocation,
   });
 }
 
@@ -139,7 +140,9 @@ export async function scorecard(from: string, to: string) {
   const len = daysBetween(from, to) + 1;
   const prevTo = addDays(from, -1);
   const prevFrom = addDays(prevTo, -(len - 1));
-  const users = await User.find({ isActive: true, roles: { $ne: "admin" } }, { name: 1, roles: 1 }).sort({ name: 1 }).lean();
+  // BUG-04: admins appear when they logged time in either period.
+  const adminIds = (await TimeLog.distinct("userId", { workDate: { $gte: prevFrom, $lte: to }, approvalStatus: "approved", endedAt: { $ne: null } })) as Types.ObjectId[];
+  const users = await User.find({ isActive: true, $or: [{ roles: { $ne: "admin" } }, { _id: { $in: adminIds } }] }, { name: 1, roles: 1 }).sort({ name: 1 }).lean();
   const ids = users.map((u) => u._id.toString());
   const [cur, prev] = await Promise.all([metricsForUsers(ids, from, to), metricsForUsers(ids, prevFrom, prevTo)]);
   return { prevFrom, prevTo, rows: users.map((u) => ({ id: u._id.toString(), name: u.name, roles: u.roles, current: cur.get(u._id.toString())!, previous: prev.get(u._id.toString())! })) };
@@ -150,9 +153,17 @@ export async function timesheet(user: CurrentUser, from: string, to: string) {
   await connectDb();
   const { timezone } = await getSettings();
   const cal = await calendars();
-  const people = cal.people.filter((p) => (user.isAdmin ? !p.roles.includes("admin") : p.id === user.id));
-  const logs = await TimeLog.find({ userId: { $in: people.map((p) => p.id) }, workDate: { $gte: from, $lte: to }, approvalStatus: "approved", endedAt: { $ne: null } }, { userId: 1, workDate: 1, durationMin: 1 }).lean();
-  return buildTimesheet({ from, to, today: workDateOf(new Date(), timezone), holidays: cal.holidays, people, logs: logs.map((l) => ({ userId: l.userId.toString(), workDate: l.workDate, durationMin: l.durationMin })) });
+  const visible = cal.people.filter((p) => user.isAdmin || p.id === user.id);
+  const logs = await TimeLog.find({ userId: { $in: visible.map((p) => p.id) }, workDate: { $gte: from, $lte: to }, approvalStatus: "approved", endedAt: { $ne: null } }, { userId: 1, workDate: 1, durationMin: 1 }).lean();
+  // BUG-04: admins are listed only when they logged time in the range.
+  const logged = new Set(logs.map((l) => l.userId.toString()));
+  const people = visible.filter((p) => !user.isAdmin || !p.roles.includes("admin") || logged.has(p.id));
+  const created = new Map((await User.find({ _id: { $in: people.map((p) => p.id) } }, { createdAt: 1 }).lean()).map((u) => [u._id.toString(), u.createdAt as Date | undefined]));
+  const withJoin = people.map((p) => {
+    const c = created.get(p.id);
+    return { ...p, joinedOn: c ? workDateOf(c, timezone) : undefined };
+  });
+  return buildTimesheet({ from, to, today: workDateOf(new Date(), timezone), holidays: cal.holidays, people: withJoin, logs: logs.map((l) => ({ userId: l.userId.toString(), workDate: l.workDate, durationMin: l.durationMin })) });
 }
 
 // ── project & QA-loop report (RPT-5, RPT-6) ────────────

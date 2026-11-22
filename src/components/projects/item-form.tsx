@@ -70,7 +70,8 @@ export function ItemFormDialog({
       const input = { ...f, priority: f.priority as (typeof PRIORITIES)[number], estimateHours: Number(f.estimateHours), ...(askRequest ? req : {}) };
       const r = editing ? await updateItemAction(initial!.id!, input) : await createItemAction(projectId, parentId, input);
       if (!r.ok) return void toast.error(r.error);
-      toast.success(editing ? "Saved" : `${parentId ? "Subtask" : "Task"} added`);
+      const kept = !editing && r.data && "remainderHours" in r.data ? r.data.remainderHours : 0;
+      toast.success(editing ? "Saved" : kept ? `Subtask added — the other ${kept} h of the task's estimate is kept as a "Remaining work" subtask` : `${parentId ? "Subtask" : "Task"} added`);
       onOpenChange(false);
       router.refresh();
     });

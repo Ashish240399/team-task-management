@@ -9,9 +9,12 @@ import { formatDuration } from "@/lib/domain/time";
 import { fmtDate, hoursLabel } from "@/lib/format";
 import type { ProjectCard as P } from "@/server/queries";
 import { cn } from "@/lib/utils";
+import { daysBetween } from "@/lib/domain/capacity";
+import { DEFAULT_TZ, workDateOf } from "@/lib/domain/time";
 
-export function daysLeft(deadline: string) {
-  return Math.ceil((new Date(deadline).getTime() - Date.now()) / 86_400_000);
+/** BUG-71: whole calendar days from today (in the app timezone) to the deadline date. */
+export function daysLeft(deadline: string, now = new Date(), tz = DEFAULT_TZ) {
+  return daysBetween(workDateOf(now, tz), deadline.slice(0, 10));
 }
 
 export function ProjectCard({ p }: { p: P }) {

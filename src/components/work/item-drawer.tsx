@@ -84,7 +84,7 @@ export function ItemDrawer({ me }: { me: string }) {
   );
 }
 
-function DrawerIssues({ d, onDone }: { d: Detail; onDone: () => void }) {
+function DrawerIssues({ d, me, onDone }: { d: Detail; me: string; onDone: () => void }) {
   const router = useRouter();
   const { run, busy, isBusy } = useBusy();
   const key = ["create", ...d.issues.flatMap((i) => ["fix", "verify", "reopen", "notABug", "comment"].map((a) => `${a}:${i.id}`))].find(isBusy) ?? (busy ? "busy" : null);
@@ -99,6 +99,7 @@ function DrawerIssues({ d, onDone }: { d: Detail; onDone: () => void }) {
   return (
     <IssueSheet
       issues={d.issues}
+      me={me}
       can={{ fixIssues: d.can.fixIssues, qaIssues: d.can.qaIssues, logIssue: d.can.logIssue }}
       busy={key}
       onCreate={(v) => go("create", () => createIssueAction(d.item.id, v), d.item.status === "ready_for_prod" ? "Issue logged — task sent back to the developer" : "Issue logged")}
@@ -159,7 +160,7 @@ function DrawerBody({ d, me, reload }: { d: Detail; me: string; reload: () => vo
           <div className="col-span-2 space-y-1.5">
             <div className="flex justify-between text-xs text-muted-foreground">
               <span>Actual {formatDuration(actual)}{d.report.reworkMin > 0 && ` · rework ${formatDuration(d.report.reworkMin)}`}</span>
-              <span className={cn(over && "font-medium text-destructive")}>{d.report.estimateMin ? `${d.report.variancePct > 0 ? "+" : ""}${d.report.variancePct}%` : ""}</span>
+              <span className={cn(over && "font-medium text-destructive")}>{d.report.estimateMin && d.report.actualMin > 0 ? `${d.report.variancePct > 0 ? "+" : ""}${d.report.variancePct}%` : ""}</span>
             </div>
             <Progress value={pct} className={cn("h-2", over && "[&>div]:bg-destructive")} />
           </div>
@@ -221,7 +222,7 @@ function DrawerBody({ d, me, reload }: { d: Detail; me: string; reload: () => vo
           )}
 
           {!item.hasSubtasks && (
-            <TabsContent value="issues" className="pt-3"><DrawerIssues d={d} onDone={reload} /></TabsContent>
+            <TabsContent value="issues" className="pt-3"><DrawerIssues d={d} me={me} onDone={reload} /></TabsContent>
           )}
           <TabsContent value="history" className="pt-3"><SubmissionHistory d={d} name={name} onDone={reload} /></TabsContent>
 
@@ -387,7 +388,7 @@ function TimeTab({ d, name, me, onDone }: { d: Detail; name: (id: string | null)
       </div>
       <p className="text-sm text-muted-foreground">
         Est {hoursLabel(d.item.estimateHours)} · Actual {formatDuration(r.actualMin)}
-        {r.estimateMin > 0 && ` · ${r.variancePct > 0 ? "+" : ""}${r.variancePct}%`}
+        {r.estimateMin > 0 && r.actualMin > 0 && ` · ${r.variancePct > 0 ? "+" : ""}${r.variancePct}%`}
         {r.calendarDays > 0 && ` · over ${r.calendarDays} day${r.calendarDays > 1 ? "s" : ""}`}
       </p>
       <ul className="divide-y rounded-lg border text-sm">

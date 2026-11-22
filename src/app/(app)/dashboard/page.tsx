@@ -21,7 +21,7 @@ export default async function DashboardPage() {
   const [d, load] = await Promise.all([adminDashboard(me), workloadNext2Weeks()]);
   const risky = d.projects.filter((p) => p.status === "active" && (p.health === "at_risk" || p.health === "will_miss")).length;
   const working = d.people.filter((p) => p.state === "working").length;
-  const attention = d.overEstimate.length + d.staleDeps.length + d.needsReview.length + d.proposed.length;
+  const attention = d.overEstimate.length + d.staleDeps.length + d.needsReview.length + d.proposed.length + d.blocked.length + d.retest.length;
 
   return (
     <>
@@ -44,7 +44,7 @@ export default async function DashboardPage() {
             {d.projects.length ? (
               <div className="grid gap-3 sm:grid-cols-2">{d.projects.map((p) => <ProjectCard key={p.id} p={p} />)}</div>
             ) : (
-              <Empty icon={<FolderPlus className="size-8" />} title="No projects yet" hint="Add your team on the Team page, then create a project with a start date and deadline." />
+              <Empty icon={<FolderPlus className="size-8" />} title="No projects yet" hint={<>Add your team on the <Link href="/users" className="font-medium text-primary hover:underline">Team page</Link>, then <Link href="/projects?new=1" className="font-medium text-primary hover:underline">create a project</Link> with a start date and deadline.</>} />
             )}
           </Section>
 
@@ -61,6 +61,12 @@ export default async function DashboardPage() {
                 ))}
                 {d.overEstimate.map((i) => (
                   <Row key={i.id} icon={<AlertTriangle className="text-destructive" />} title={i.title} meta={`${i.projectCode} · ${formatDuration(i.loggedMin)} of ${hoursLabel(i.estimateHours)} — over estimate`} itemId={i.id} />
+                ))}
+                {d.blocked.map((i) => (
+                  <Row key={i.id} icon={<Hand className="text-destructive" />} title={`Blocked: ${i.title}`} meta={`${i.projectCode} · waiting on a dependency`} itemId={i.id} />
+                ))}
+                {d.retest.map((i) => (
+                  <Row key={i.id} icon={<ShieldAlert className="text-violet-600 dark:text-violet-300" />} title={`Retest: ${i.title}`} meta={`${i.projectCode} · ${i.issues.awaitingRetest} fixed issue${i.issues.awaitingRetest === 1 ? "" : "s"} waiting for QA`} itemId={i.id} />
                 ))}
                 {d.staleDeps.map((x) => (
                   <Row key={x.id} icon={<Hand className="text-warning-foreground dark:text-warning" />} title={`${x.requesterName} waiting on ${x.providerName}`} meta={`“${x.description}” · open over 2 days`} itemId={x.workItemId} />

@@ -13,6 +13,7 @@ import { formatDuration } from "@/lib/domain/time";
 import { fmtTime } from "@/lib/format";
 import type { dailyWorkReport, UserLite } from "@/server/queries";
 import { cn } from "@/lib/utils";
+import { dailyCsv } from "./daily-csv";
 
 type Data = Awaited<ReturnType<typeof dailyWorkReport>>;
 const COLORS = ["bg-indigo-500", "bg-emerald-500", "bg-amber-500", "bg-sky-500", "bg-rose-500", "bg-violet-500", "bg-teal-500", "bg-orange-500"];
@@ -23,11 +24,6 @@ function shiftDate(d: string, days: number) {
   return x.toISOString().slice(0, 10);
 }
 
-function toCsv(data: Data) {
-  const rows = [["Date", "Person", "Project", "Task", "Kind", "Start", "End", "Minutes", "Pause reason"]];
-  for (const s of data.segments) rows.push([data.date, data.user.name, s.projectCode, s.title, s.kind ?? "", fmtTime(s.startedAt), fmtTime(s.endedAt), String(s.durationMin), s.pauseReason ?? ""]);
-  return rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
-}
 
 export function DailyReportView({ data, people, today }: { data: Data; people: UserLite[]; today: string }) {
   const router = useRouter();
@@ -70,7 +66,7 @@ export function DailyReportView({ data, people, today }: { data: Data; people: U
           className="ml-auto h-10"
           disabled={!data.segments.length}
           onClick={() => {
-            const url = URL.createObjectURL(new Blob([toCsv(data)], { type: "text/csv" }));
+            const url = URL.createObjectURL(new Blob([dailyCsv(data)], { type: "text/csv" }));
             const a = Object.assign(document.createElement("a"), { href: url, download: `daily-${data.user.name}-${data.date}.csv` });
             a.click();
             URL.revokeObjectURL(url);

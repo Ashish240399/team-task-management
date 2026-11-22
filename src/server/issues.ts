@@ -3,10 +3,10 @@ import { Types } from "mongoose";
 import { Issue, User } from "./models";
 import { UserError, type CurrentUser } from "./auth";
 import { activity, audit, notify } from "./audit";
-import { assertCanView, loadItem, setItemStatus } from "./work";
+import { assertCanView, loadItem, qaSubject, setItemStatus } from "./work";
 import { canQaItem } from "@/lib/domain/permissions";
-import { issueTransition, ISSUE_LABEL, type IssueAction, type IssueStatus, type Severity } from "@/lib/domain/issues";
-import { transition, type Status } from "@/lib/domain/workflow";
+import { issueTransition, lastFixedBy, ISSUE_LABEL, type IssueAction, type IssueStatus, type Severity } from "@/lib/domain/issues";
+import { isFinished, transition, type Status } from "@/lib/domain/workflow";
 
 const href = (item: { projectId: unknown; _id: unknown }) => `/projects/${item.projectId}?item=${item._id}`;
 
@@ -22,8 +22,9 @@ async function loadIssue(id: string) {
 export async function createIssue(user: CurrentUser, itemId: string, input: { title: string; description: string; severity: Severity }) {
   const item = await loadItem(itemId);
   await assertCanView(user, item.projectId);
-  if (!canQaItem(user, { assigneeId: item.assigneeId?.toString() })) {
-    throw new UserError(user.isQa ? "You can't log issues on work you developed." : "Only QA can log issues.");
+  const subject = await qaSubject(item);
+  if (!canQaItem(user, subject)) {
+    throw new UserError(subject.developerIds.includes(user.id) || user.isQa ? "You can't log issues on work you developed." : "Only QA can log issues.");
   }
   const status = item.status as Status;
   if (status !== "in_qa" && status !== "ready_for_prod") throw new UserError("Log issues while testing (Start QA first), or on a Ready-for-prod task.");
@@ -50,7 +51,8 @@ export async function actOnIssue(user: CurrentUser, issueId: string, action: Iss
   const { issue, item } = await loadIssue(issueId);
   await assertCanView(user, item.projectId);
   const isDev = user.isAdmin || item.assigneeId?.equals(user.id) === true;
-  const isQa = canQaItem(user, { assigneeId: item.assigneeId?.toString() });
+  const isQa = canQaItem(user, await qaSubject(item));
+  if (action === "verify" && lastFixedBy(issue.events) === user.id) throw new UserError("Someone else has to verify your fix.");
   const r = issueTransition(issue.status as IssueStatus, action, { isDev, isQa }, comment);
   if (!r.ok) throw new UserError(r.error);
   const before = issue.status;
@@ -59,7 +61,14 @@ export async function actOnIssue(user: CurrentUser, issueId: string, action: Iss
   await issue.save();
   await activity(item.id, user.id, `issue #${issue.number} → ${ISSUE_LABEL[r.status]}${comment?.trim() ? `: “${comment.trim()}”` : ""}`);
   if (action === "fix") await notify([issue.createdBy.toString()], { type: "issue_fixed", text: `#${issue.number} “${issue.title}” on “${item.title}” is fixed — please retest.`, href: href(item) }, user.id);
-  if (action === "reopen") await notify([item.assigneeId?.toString()], { type: "issue_reopened", text: `#${issue.number} “${issue.title}” was reopened: ${comment?.trim()}`, href: href(item) }, user.id);
+  if (action === "reopen") {
+    // BUG-44: a reopened issue on a finished task sends it back so the developer can start rework.
+    if (isFinished(item.status as Status)) {
+      await setItemStatus(item, "qa_failed");
+      await activity(item.id, user.id, `sent the task back — issue #${issue.number} reopened after it was finished`);
+    }
+    await notify([item.assigneeId?.toString()], { type: "issue_reopened", text: `#${issue.number} “${issue.title}” was reopened: ${comment?.trim()}`, href: href(item) }, user.id);
+  }
   if (action === "notABug") await audit(user.id, "issue", issue.id, "not_a_bug", { status: before }, { comment });
 }
 

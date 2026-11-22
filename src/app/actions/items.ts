@@ -10,6 +10,7 @@ import { assertCanView, loadItem, recomputeParent } from "@/server/work";
 import { commentSchema, itemSchema, proposeSchema } from "@/lib/validation";
 import { extractMentions } from "@/lib/domain/mentions";
 import { defaultOrigin, resolveOrigin } from "@/lib/domain/origin";
+import { remainderAfterFirstSubtask } from "@/lib/domain/subtasks";
 import type { z } from "zod";
 
 type ItemInput = z.input<typeof itemSchema>;
@@ -34,11 +35,14 @@ export async function createItemAction(projectId: string, parentId: string | nul
     if (!parentId && (await Project.findById(projectId, { status: 1 }).lean())?.status === "active") {
       throw new UserError("This project is Active — add new tasks through a Change Request so late work is tracked.");
     }
+    let parent: Awaited<ReturnType<typeof loadItem>> | null = null;
+    let firstSplit = false;
     if (parentId) {
-      const parent = await loadItem(parentId);
+      parent = await loadItem(parentId);
       if (parent.parentId) throw new UserError("Subtasks can't have their own subtasks.");
+      firstSplit = !(await WorkItem.exists({ parentId: parent._id }));
       const logged = await TimeLog.exists({ workItemId: parent._id });
-      if (logged && !(await WorkItem.exists({ parentId: parent._id }))) {
+      if (logged && firstSplit) {
         throw new UserError("Time is already logged on this task, so it can't be split into subtasks.");
       }
     }
@@ -52,9 +56,27 @@ export async function createItemAction(projectId: string, parentId: string | nul
     await activity(item.id, admin.id, `created this ${item.type} (est ${v.estimateHours} h)`);
     await audit(admin.id, "workItem", item.id, "create", null, v);
     await notify([v.assigneeId], { type: "assigned", text: `You were assigned "${item.title}" (${v.estimateHours} h)`, href: href(projectId, item._id) }, admin.id);
+    // BUG-02: the task's estimate becomes the sum of its subtasks. Keep the approved scope the first
+    // subtask doesn't cover as a "Remaining" subtask instead of silently dropping it.
+    const remainderHours = parent && firstSplit ? remainderAfterFirstSubtask(parent.estimateHours ?? 0, v.estimateHours) : 0;
+    if (parent && remainderHours > 0) {
+      const rest = await WorkItem.create({
+        title: `Remaining work — ${parent.title}`.slice(0, 200),
+        description: `Unallocated part of the task's ${parent.estimateHours} h estimate. Split it further or adjust it.`,
+        priority: parent.priority,
+        assigneeId: parent.assigneeId ?? v.assigneeId,
+        estimateHours: remainderHours,
+        qaRequired: parent.qaRequired,
+        projectId,
+        parentId,
+        type: "subtask",
+      });
+      await activity(rest.id, admin.id, `created to keep ${remainderHours} h of the task's estimate`);
+      await audit(admin.id, "workItem", rest.id, "create", null, { remainderOf: parent.id, estimateHours: remainderHours });
+    }
     await recomputeParent(item.parentId);
     refresh();
-    return { id: item.id as string };
+    return { id: item.id as string, remainderHours };
   });
 }
 

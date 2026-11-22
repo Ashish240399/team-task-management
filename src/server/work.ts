@@ -8,7 +8,7 @@ import { canQaItem, canViewProject, canWorkOnItem } from "@/lib/domain/permissio
 import { closeSegment } from "@/lib/domain/timer";
 import { workDateOf } from "@/lib/domain/time";
 import { crossedThresholds } from "@/lib/domain/workload";
-import { failSummary, finishTestingGate, resubmitGate, type IssueStatus } from "@/lib/domain/issues";
+import { failSummary, finishTestingGate, qaSkipGate, resubmitGate, type IssueStatus } from "@/lib/domain/issues";
 import { validateSubmission, type CommitInput } from "@/lib/domain/submission";
 import { dependencyTransition, type DepAction } from "@/lib/domain/dependencies";
 import { shortSha } from "@/lib/domain/commits";
@@ -41,6 +41,23 @@ export async function assertCanView(user: CurrentUser, projectId: Types.ObjectId
   const p = await Project.findById(projectId).lean();
   if (!p || !canViewProject(user, { memberIds: (p.memberIds ?? []).map(String) })) throw new UserError("You don't have access to this project.");
   return p;
+}
+
+/** Everyone who has submitted work on these items (BUG-01: they can't QA it). */
+export async function developerIdsOf(itemIds: Types.ObjectId[]) {
+  const subs = await Submission.find({ workItemId: { $in: itemIds } }, { workItemId: 1, developerId: 1 }).lean();
+  const m = new Map<string, string[]>();
+  for (const s of subs) {
+    const k = s.workItemId.toString();
+    const d = s.developerId?.toString();
+    if (!d) continue;
+    m.set(k, [...new Set([...(m.get(k) ?? []), d])]);
+  }
+  return m;
+}
+
+export async function qaSubject(item: { _id: Types.ObjectId; assigneeId?: Types.ObjectId | null }) {
+  return { assigneeId: item.assigneeId?.toString(), developerIds: (await developerIdsOf([item._id])).get(item._id.toString()) ?? [] };
 }
 
 const itemHref = (item: { projectId: unknown; _id: unknown }) => `/projects/${item.projectId}?item=${item._id}`;
@@ -192,8 +209,13 @@ export async function completeWork(
 ) {
   const item = await loadItem(itemId);
   if (!canWorkOnItem(user, { assigneeId: item.assigneeId?.toString() })) throw new UserError("Only the assignee can mark this complete.");
-  const gate = resubmitGate((await Issue.find({ workItemId: item._id }, { status: 1 }).lean()).map((i) => i.status as IssueStatus));
+  const issueStatuses = (await Issue.find({ workItemId: item._id }, { status: 1 }).lean()).map((i) => i.status as IssueStatus);
+  const gate = resubmitGate(issueStatuses);
   if (!gate.ok) throw new UserError(gate.error);
+  if (!input.qaReady) {
+    const skip = qaSkipGate(item, issueStatuses);
+    if (!skip.ok) throw new UserError(skip.error);
+  }
   const next = apply(item, { type: "complete", qaReady: input.qaReady });
   const prev = await Submission.find({ workItemId: item._id }, { commits: 1 }).lean();
   const number = item.submissionCount + 1;
@@ -224,17 +246,41 @@ export async function completeWork(
   await activity(item.id, user.id, `submitted #${number} (${v.commits.map((c) => shortSha(c.commitId)).join(", ")})${input.qaReady ? " — ready for QA" : " — no QA needed"}`);
 
   if (input.qaReady) {
-    const project = await Project.findById(item.projectId, { memberIds: 1 }).lean();
+    const project = await Project.findById(item.projectId, { memberIds: 1, name: 1 }).lean();
     const qas = await User.find({ _id: { $in: project?.memberIds ?? [] }, roles: "qa", isActive: true }, { _id: 1 }).lean();
-    await notify(qas.map((q) => q._id.toString()), { type: "ready_for_qa", text: `"${item.title}" is ready for QA (submission #${number}).`, href: itemHref(item) }, item.assigneeId?.toString());
+    // QA can't test their own submission, so they don't count as this item's tester.
+    const testers = qas.map((q) => q._id.toString()).filter((id) => id !== user.id);
+    await notify(testers, { type: "ready_for_qa", text: `"${item.title}" is ready for QA (submission #${number}).`, href: itemHref(item) }, item.assigneeId?.toString());
+    if (!testers.length) {
+      // BUG-41: nobody can pick this up — tell the admin instead of letting it sit in Ready for QA.
+      const admins = (await User.find({ roles: "admin", isActive: true }, { _id: 1 }).lean()).map((a) => a._id.toString());
+      await notify(admins, { type: "ready_for_qa", text: `"${item.title}" is ready for QA, but ${project?.name ?? "its project"} has no QA tester. Add one to the project.`, href: itemHref(item) }, user.id);
+      return { noQaTester: true };
+    }
+  }
+  return { noQaTester: false };
+}
+
+/** BUG-41: people newly added to a project hear about items already waiting for QA there. */
+export async function notifyWaitingQa(projectId: Types.ObjectId | string, addedUserIds: string[]) {
+  if (!addedUserIds.length) return;
+  const qas = (await User.find({ _id: { $in: addedUserIds }, roles: "qa", isActive: true }, { _id: 1 }).lean()).map((q) => q._id.toString());
+  if (!qas.length) return;
+  const waiting = await WorkItem.find({ projectId, status: "ready_for_qa" }, { title: 1, projectId: 1, submissionCount: 1 }).lean();
+  if (!waiting.length) return;
+  const devs = await developerIdsOf(waiting.map((w) => w._id));
+  for (const w of waiting) {
+    const to = qas.filter((q) => !(devs.get(w._id.toString()) ?? []).includes(q));
+    await notify(to, { type: "ready_for_qa", text: `"${w.title}" is ready for QA (submission #${w.submissionCount}).`, href: itemHref(w) });
   }
 }
 
 export async function startQa(user: CurrentUser, itemId: string, confirmSwitch = false) {
   const item = await loadItem(itemId);
   await assertCanView(user, item.projectId);
-  if (!canQaItem(user, { assigneeId: item.assigneeId?.toString() })) {
-    throw new UserError(user.isQa ? "You can't QA an item you developed." : "Only QA can test items.");
+  const subject = await qaSubject(item);
+  if (!canQaItem(user, subject)) {
+    throw new UserError(subject.developerIds.includes(user.id) || user.isQa ? "You can't QA an item you developed." : "Only QA can test items.");
   }
   const next = apply(item, { type: "startQa" });
   const pending = await beginLog(user, item, "qa", confirmSwitch);

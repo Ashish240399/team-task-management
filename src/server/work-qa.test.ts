@@ -1,0 +1,83 @@
+// @vitest-environment node
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Types } from "mongoose";
+
+const lean = <T,>(v: T) => ({ lean: async () => v, sort: () => ({ lean: async () => v }) });
+const m = vi.hoisted(() => ({ notify: vi.fn(), activity: vi.fn(), userFind: vi.fn(), item: vi.fn(), issues: vi.fn(), subs: vi.fn(), project: vi.fn(), waiting: vi.fn(), subCreate: vi.fn() }));
+vi.mock("server-only", () => ({}));
+vi.mock("./auth", () => ({ UserError: class extends Error {} }));
+vi.mock("./audit", () => ({ activity: m.activity, audit: vi.fn(), notify: m.notify }));
+vi.mock("./models", () => ({
+  User: { find: m.userFind },
+  WorkItem: { findById: m.item, find: m.waiting, exists: async () => null },
+  Issue: { find: m.issues },
+  Submission: { find: m.subs, create: m.subCreate },
+  Project: { findById: m.project },
+  TimeLog: { find: () => lean([]), findOne: async () => null },
+  Settings: { findOne: () => lean(null) },
+  Dependency: {},
+}));
+
+import { completeWork, notifyWaitingQa, startQa } from "./work";
+
+const dev = { id: new Types.ObjectId().toString(), name: "Dev", roles: ["member"], isAdmin: false, isQa: false };
+const adminId = new Types.ObjectId().toString();
+const qaId = new Types.ObjectId().toString();
+
+function item() {
+  return { _id: new Types.ObjectId(), id: "w", projectId: new Types.ObjectId(), title: "Signup", status: "in_progress", assigneeId: new Types.ObjectId(dev.id), submissionCount: 0, qaCycles: 0, parentId: null, save: vi.fn() };
+}
+const commit = { url: "https://github.com/acme/web/commit/a1b2c3d4e5", description: "Signup form" };
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  m.issues.mockReturnValue(lean([]));
+  m.subs.mockReturnValue(lean([]));
+  m.project.mockReturnValue(lean({ name: "Alpha", memberIds: [] }));
+});
+
+describe("BUG-41: items sent to QA with no QA tester on the project", () => {
+  it("tells the admin and returns a warning for the submitter", async () => {
+    m.item.mockResolvedValue(item());
+    m.userFind.mockImplementation((q: { roles: string }) => lean(q.roles === "admin" ? [{ _id: adminId }] : []));
+    const r = await completeWork(dev as never, new Types.ObjectId().toString(), { commits: [commit], qaReady: true });
+    expect(r).toEqual({ noQaTester: true });
+    const adminCall = m.notify.mock.calls.find((c) => c[0].includes(adminId));
+    expect(adminCall?.[1].text).toMatch(/has no QA tester/);
+  });
+
+  it("notifies the project's QA tester normally", async () => {
+    m.item.mockResolvedValue(item());
+    m.userFind.mockImplementation((q: { roles: string }) => lean(q.roles === "qa" ? [{ _id: qaId }] : [{ _id: adminId }]));
+    const r = await completeWork(dev as never, new Types.ObjectId().toString(), { commits: [commit], qaReady: true });
+    expect(r).toEqual({ noQaTester: false });
+    expect(m.notify.mock.calls.some((c) => c[0].includes(qaId) && c[1].type === "ready_for_qa")).toBe(true);
+  });
+
+  it("a QA tester added later hears about items already waiting", async () => {
+    const w = { _id: new Types.ObjectId(), projectId: new Types.ObjectId(), title: "Signup", submissionCount: 1 };
+    m.userFind.mockReturnValue(lean([{ _id: qaId }]));
+    m.waiting.mockReturnValue(lean([w]));
+    m.subs.mockReturnValue(lean([{ workItemId: w._id, developerId: dev.id }]));
+    await notifyWaitingQa(w.projectId, [qaId]);
+    expect(m.notify).toHaveBeenCalledWith([qaId], expect.objectContaining({ type: "ready_for_qa" }));
+  });
+});
+
+describe("BUG-03: a QA-failed item can't skip QA", () => {
+  it("refuses No QA needed after a QA cycle", async () => {
+    m.item.mockResolvedValue({ ...item(), qaCycles: 1, submissionCount: 1 });
+    await expect(completeWork(dev as never, new Types.ObjectId().toString(), { commits: [commit], fixDescription: "fixed", qaReady: false })).rejects.toThrow(/go back to QA/);
+  });
+});
+
+describe("BUG-01: whoever submitted the work can't QA it", () => {
+  it("blocks the admin who submitted on someone else's task", async () => {
+    const admin = { id: adminId, name: "Admin", roles: ["admin"], isAdmin: true, isQa: false };
+    const it_ = { ...item(), status: "ready_for_qa", submissionCount: 1 };
+    m.item.mockResolvedValue(it_);
+    m.project.mockReturnValue(lean({ memberIds: [] }));
+    m.subs.mockReturnValue(lean([{ workItemId: it_._id, developerId: adminId }]));
+    await expect(startQa(admin as never, new Types.ObjectId().toString())).rejects.toThrow(/you developed/);
+  });
+});

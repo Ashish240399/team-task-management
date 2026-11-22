@@ -15,10 +15,8 @@ vi.mock("@/server/models", () => ({ Project: { findById: mocks.project }, User: 
 import { changeProjectDateAction } from "@/app/actions/projects";
 import { persistProjections } from "./jobs";
 
-// Known defect, reproduced first as a normal failing test (expected two alerts,
-// received one). Keep the desired behavior executable without claiming a fix;
-// once BUG-69 is fixed, remove `.fails` and this test must pass normally.
-it.fails("BUG-69: a rescheduled deadline gets its own upcoming-deadline alert", async () => {
+// BUG-69 regression test: originally failed (expected two alerts, received one).
+it("BUG-69: a rescheduled deadline gets its own upcoming-deadline alert", async () => {
   const doc = { id: "p", _id: "p", name: "QA-TEST deadline change", status: "active", health: "on_track", startDate: new Date("2026-11-01T00:00:00Z"), deadline: new Date("2026-11-24T00:00:00Z"), memberIds: ["member"], deadlineNotified: false, dateHistory: [] as unknown[], save: vi.fn(), projectedFinish: null as string | null };
   mocks.project.mockResolvedValue(doc);
   let today = "2026-11-21";
@@ -39,4 +37,11 @@ it.fails("BUG-69: a rescheduled deadline gets its own upcoming-deadline alert", 
 
   expect(deadlineAlerts()).toHaveLength(2);
   expect(deadlineAlerts()[1][1]).toMatchObject({ type: "deadline_soon", text: expect.stringContaining("2026-12-10") });
+});
+
+it("BUG-69: changing only the start date keeps the deadline reminder deduplicated", async () => {
+  const doc = { id: "p", _id: "p", name: "QA-TEST start change", status: "active", startDate: new Date("2026-11-01T00:00:00Z"), deadline: new Date("2026-11-24T00:00:00Z"), memberIds: ["member"], deadlineNotified: true, dateHistory: [] as unknown[], save: vi.fn() };
+  mocks.project.mockResolvedValue(doc);
+  expect(await changeProjectDateAction("p", { field: "startDate", to: "2026-11-05", reason: "QA-TEST start move" })).toMatchObject({ ok: true });
+  expect(doc.deadlineNotified).toBe(true);
 });

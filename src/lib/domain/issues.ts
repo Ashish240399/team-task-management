@@ -29,6 +29,12 @@ export function issueTransition(status: IssueStatus, action: IssueAction, who: {
   return { ok: true as const, status: r.to };
 }
 
+/** BUG-39: who last marked this issue fixed — they can't verify their own fix. */
+export function lastFixedBy(events: readonly { kind?: string; status?: string | null; by: unknown }[]) {
+  const e = [...events].reverse().find((x) => x.status === "fixed");
+  return e ? String(e.by) : null;
+}
+
 export function issueCounts(statuses: IssueStatus[]) {
   const n = (s: IssueStatus) => statuses.filter((x) => x === s).length;
   const c = { total: statuses.length, open: n("open"), reopened: n("reopened"), fixed: n("fixed"), verified: n("verified"), notABug: n("not_a_bug") };
@@ -45,6 +51,13 @@ export function finishTestingGate(statuses: IssueStatus[]) {
 export function resubmitGate(statuses: IssueStatus[]) {
   const c = issueCounts(statuses);
   return c.unresolved ? { ok: false as const, error: `Fix the open issues first (${c.unresolved} left)` } : { ok: true as const };
+}
+
+/** BUG-03: once an item has failed QA (or has fixes waiting for retest) it must go back to QA. */
+export function qaSkipGate(item: { qaCycles: number }, statuses: IssueStatus[]) {
+  const c = issueCounts(statuses);
+  if (item.qaCycles > 0 || c.awaitingRetest > 0) return { ok: false as const, error: "This item failed QA — it has to go back to QA." };
+  return { ok: true as const };
 }
 
 type Brief = { number: number; title: string; status: IssueStatus; lastFixComment?: string };

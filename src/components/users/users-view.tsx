@@ -1,5 +1,5 @@
 "use client";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useBusy } from "@/hooks/use-busy";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -14,10 +14,12 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ResponsiveDialog } from "@/components/work/work-provider";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { createUserAction, forceLogoutAction, generatePasswordAction, resetPasswordAction, revealPasswordAction, setActiveAction, unlockAction, updateUserAction } from "@/app/actions/users";
 import type { usersAdmin } from "@/server/queries";
 import { hoursLabel, initials } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { copyText } from "@/lib/clipboard";
 
 type U = Awaited<ReturnType<typeof usersAdmin>>[number];
 
@@ -43,6 +45,14 @@ function UserCard({ u, me, onEdit, onReset }: { u: U; me: string; onEdit: () => 
   const [pw, setPw] = useState<string | null>(null);
   const { run, isBusy, busy } = useBusy();
   const isAdmin = u.roles.includes("admin");
+  const [confirm, setConfirm] = useState<{ title: string; body: string; label: string; go: () => void } | null>(null);
+
+  // BUG-49: a revealed password hides itself again after 30 s.
+  useEffect(() => {
+    if (!pw) return;
+    const t = setTimeout(() => setPw(null), 30_000);
+    return () => clearTimeout(t);
+  }, [pw]);
 
   const reveal = () =>
     run("reveal", async () => {
@@ -51,12 +61,16 @@ function UserCard({ u, me, onEdit, onReset }: { u: U; me: string; onEdit: () => 
       if (!r.ok) return void toast.error(r.error);
       setPw(r.data);
     });
-  const copy = (text: string, what: string) => navigator.clipboard.writeText(text).then(() => toast.success(`${what} copied`));
+  const copy = async (text: string, what: string) => {
+    if (await copyText(text)) toast.success(`${what} copied`);
+    // Never echo a password into a toast; the eye icon shows it for copying by hand.
+    else toast.error(what === "Password" ? "Couldn't copy — your browser blocked it. Show the password with the eye icon and copy it by hand." : `Couldn't copy — your browser blocked it. ${what}: ${text}`);
+  };
   const copyPw = () =>
     run("copy", async () => {
       const r = pw ? { ok: true as const, data: pw } : await revealPasswordAction(u.id);
       if (!r.ok) return void toast.error(r.error);
-      copy(r.data, "Password");
+      await copy(r.data, "Password");
     });
   const act = (fn: () => Promise<{ ok: boolean; error?: string }>, msg: string) =>
     run("act", async () => {
@@ -71,7 +85,7 @@ function UserCard({ u, me, onEdit, onReset }: { u: U; me: string; onEdit: () => 
       <div className="flex items-start gap-3">
         <Avatar className="size-10"><AvatarFallback className="bg-primary/10 font-semibold text-primary">{initials(u.name)}</AvatarFallback></Avatar>
         <div className="min-w-0 flex-1">
-          <Link href={isAdmin ? "#" : `/users/${u.id}`} className="block truncate font-medium hover:underline">{u.name}</Link>
+          {isAdmin ? <p className="truncate font-medium">{u.name}</p> : <Link href={`/users/${u.id}`} className="block truncate font-medium hover:underline">{u.name}</Link>}
           <div className="mt-1 flex flex-wrap gap-1">
             {u.roles.map((r) => <Badge key={r} variant={r === "admin" ? "default" : "outline"} className="capitalize">{r === "qa" ? "QA" : r}</Badge>)}
             {!u.isActive && <Badge variant="destructive">Deactivated</Badge>}
@@ -87,9 +101,13 @@ function UserCard({ u, me, onEdit, onReset }: { u: U; me: string; onEdit: () => 
               <DropdownMenuItem asChild><Link href={`/users/${u.id}`}><BarChart3 />Profile, performance & leave</Link></DropdownMenuItem>
               <DropdownMenuItem asChild><Link href={`/reports?user=${u.id}`}><BarChart3 />Daily report</Link></DropdownMenuItem>
               {u.locked && <DropdownMenuItem onSelect={() => act(() => unlockAction(u.id), "Unlocked")}><Lock />Unlock</DropdownMenuItem>}
-              <DropdownMenuItem onSelect={() => act(async () => { const r = await forceLogoutAction(u.id); return r.ok ? { ok: true } : r; }, "Signed out everywhere")}><LogOut />Force logout</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setConfirm({ title: `Sign ${u.name} out everywhere?`, body: "They'll need to sign in again on every device.", label: "Force logout", go: () => act(async () => { const r = await forceLogoutAction(u.id); return r.ok ? { ok: true } : r; }, `${u.name} signed out everywhere`) })}><LogOut />Force logout</DropdownMenuItem>
               <DropdownMenuSeparator />
-              <DropdownMenuItem className={u.isActive ? "text-destructive focus:text-destructive" : ""} disabled={u.id === me} onSelect={() => act(() => setActiveAction(u.id, !u.isActive), u.isActive ? "Deactivated" : "Reactivated")}>
+              <DropdownMenuItem className={u.isActive ? "text-destructive focus:text-destructive" : ""} disabled={u.id === me} onSelect={() =>
+                  u.isActive
+                    ? setConfirm({ title: `Deactivate ${u.name}?`, body: "They'll be signed out and can't sign in until you reactivate them. Their work and history stay.", label: "Deactivate", go: () => act(() => setActiveAction(u.id, false), `${u.name} deactivated`) })
+                    : act(() => setActiveAction(u.id, true), `${u.name} reactivated`)
+                }>
                 <Power />{u.isActive ? "Deactivate" : "Reactivate"}
               </DropdownMenuItem>
             </DropdownMenuContent>
@@ -118,6 +136,20 @@ function UserCard({ u, me, onEdit, onReset }: { u: U; me: string; onEdit: () => 
           <span>{u.projects.length ? u.projects.join(", ") : "No projects"}</span>
         </div>
       )}
+
+      {/* BUG-09: destructive account actions ask first. */}
+      <Dialog open={!!confirm} onOpenChange={(o) => !o && setConfirm(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{confirm?.title}</DialogTitle>
+            <DialogDescription>{confirm?.body}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConfirm(null)}>Cancel</Button>
+            <Button variant="destructive" onClick={() => { confirm?.go(); setConfirm(null); }}>{confirm?.label}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </Card>
   );
 }
@@ -208,6 +240,7 @@ function ResetDialog({ user, onClose }: { user: U; onClose: () => void }) {
   const [pw, setPw] = useState("");
   const [pending, start] = useTransition();
   const [genning, startGen] = useTransition();
+  const [done, setDone] = useState(false);
   return (
     <ResponsiveDialog open onOpenChange={(o) => !o && onClose()} title={`Reset password for ${user.name}`} description="They’ll be signed out everywhere and need the new password.">
       <form className="space-y-4" onSubmit={(e) => {
@@ -215,17 +248,26 @@ function ResetDialog({ user, onClose }: { user: U; onClose: () => void }) {
         start(async () => {
           const r = await resetPasswordAction(user.id, pw);
           if (!r.ok) return void toast.error(r.error);
-          await navigator.clipboard?.writeText(pw).catch(() => {});
-          toast.success("Password reset and copied");
-          onClose();
           router.refresh();
+          if (await copyText(pw)) {
+            toast.success("Password reset and copied");
+            onClose();
+          } else {
+            // Keep the dialog open so the new password can still be copied by hand.
+            toast.warning("Password reset, but your browser blocked copying — copy it from the box.");
+            setDone(true);
+          }
         });
       }}>
         <div className="flex gap-2">
-          <Input className="h-10 font-mono" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="New password" aria-label="New password" />
+          <Input className="h-10 font-mono" value={pw} readOnly={done} onFocus={(e) => done && e.currentTarget.select()} onChange={(e) => setPw(e.target.value)} placeholder="New password" aria-label="New password" />
           <Button type="button" variant="outline" className="h-10" loading={genning} onClick={() => startGen(async () => { const r = await generatePasswordAction(); if (r.ok) setPw(r.data); })}><Sparkles />Generate</Button>
         </div>
-        <Button size="lg" className="h-11 w-full" disabled={pw.length < 8} loading={pending}>Reset password</Button>
+        {done ? (
+          <Button type="button" size="lg" className="h-11 w-full" onClick={onClose}>Done</Button>
+        ) : (
+          <Button size="lg" className="h-11 w-full" disabled={pw.length < 8} loading={pending}>Reset password</Button>
+        )}
       </form>
     </ResponsiveDialog>
   );

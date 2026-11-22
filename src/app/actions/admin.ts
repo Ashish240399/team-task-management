@@ -8,6 +8,7 @@ import { Dependency, Leave, PushSubscription, Settings, Submission, User, WorkIt
 import { loadItem } from "@/server/work";
 import { parseCommitLink } from "@/lib/domain/commits";
 import { leaveSchema, settingsSchema } from "@/lib/validation";
+import { dayRangeLabel } from "@/lib/format";
 import type { z } from "zod";
 
 const refresh = () => revalidatePath("/", "layout");
@@ -19,7 +20,7 @@ export async function addLeaveAction(input: z.input<typeof leaveSchema>) {
     const v = leaveSchema.parse(input);
     const l = await Leave.create(v);
     await audit(admin.id, v.userId ? "leave" : "holiday", l.id, "create", null, v);
-    if (v.userId) await notify([v.userId], { type: "leave", text: `Leave added: ${v.from}${v.to !== v.from ? ` → ${v.to}` : ""}${v.note ? ` (${v.note})` : ""}` }, admin.id);
+    if (v.userId) await notify([v.userId], { type: "leave", text: `Leave added: ${dayRangeLabel(v.from, v.to)}${v.note ? ` (${v.note})` : ""}` }, admin.id);
     refresh();
   });
 }
@@ -30,6 +31,8 @@ export async function deleteLeaveAction(id: string) {
     const admin = await adminActor();
     const l = await Leave.findByIdAndDelete(id).lean();
     await audit(admin.id, "leave", id, "delete", l);
+    // BUG-47: tell the person their leave is gone, so they know they're expected at work.
+    if (l?.userId) await notify([l.userId.toString()], { type: "leave", text: `Leave removed: ${dayRangeLabel(l.from, l.to)} — you're expected at work on ${l.to !== l.from ? "these days" : "this day"}.` }, admin.id);
     refresh();
   });
 }

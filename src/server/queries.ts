@@ -6,8 +6,9 @@ import { Activity, ChangeRequest, Comment, Dependency, Issue, Notification, Proj
 import { issueCounts, type IssueStatus } from "@/lib/domain/issues";
 import { UserError, type CurrentUser } from "./auth";
 import { serialize } from "./serialize";
-import { assertCanView, getRunningLog, getSettings } from "./work";
-import { getProjection } from "./planning";
+import { assertCanView, developerIdsOf, getRunningLog, getSettings } from "./work";
+import { calendars, getProjection } from "./planning";
+import { capacityOn } from "@/lib/domain/capacity";
 import { originFor, type Origin } from "@/lib/domain/origin";
 import { cache } from "react";
 import { workDateOf, startOfWorkDate } from "@/lib/domain/time";
@@ -244,7 +245,8 @@ export async function qaHome(user: CurrentUser) {
   const inQa = await WorkItem.find({ projectId: { $in: projectIds }, status: "in_qa", ...(user.isAdmin ? {} : { qaUserId: user.id }) }).lean();
   const failedSubs = await Submission.find({ "qa.userId": new Types.ObjectId(user.id), "qa.result": "fail" }).sort({ "qa.at": -1 }).limit(10).lean();
   const failedItems = await WorkItem.find({ _id: { $in: failedSubs.map((s) => s.workItemId) } }).lean();
-  const queue = (await withProjectInfo(await toRows(ready))).filter((r) => canQaItem(user, r));
+  const devs = await developerIdsOf(ready.map((r) => r._id));
+  const queue = (await withProjectInfo(await toRows(ready))).filter((r) => canQaItem(user, { ...r, developerIds: devs.get(r.id) ?? [] }));
   return {
     queue,
     inQa: await withProjectInfo(await toRows(inQa)),
@@ -355,6 +357,7 @@ export async function itemDetail(user: CurrentUser, id: string) {
     timezone,
   );
   const assigneeId = item.assigneeId?.toString() ?? null;
+  const qaSubj = { assigneeId, developerIds: [...new Set(submissions.map((s) => s.developerId?.toString()).filter((d): d is string => !!d))] };
   const [row] = await toRows([item]);
   const proj = await getProjection();
   const siblings = user.isAdmin ? await WorkItem.find({ projectId: item.projectId, _id: { $ne: item._id }, isProposed: false }, { title: 1, status: 1, parentId: 1 }).sort({ createdAt: 1 }).lean() : [];
@@ -375,14 +378,15 @@ export async function itemDetail(user: CurrentUser, id: string) {
     requesters: user.isAdmin ? await knownRequesters() : [],
     adminName: await adminName(),
     blockedBy: blockers.map((b) => ({ id: b._id.toString(), title: b.title, status: b.status as Status })),
-    projectItems: siblings.map((x) => ({ id: x._id.toString(), title: x.title, isSubtask: !!x.parentId })),
+    // BUG-43: an item can't wait for its own parent or subtasks, so they aren't offered.
+    projectItems: siblings.filter((x) => !x.parentId?.equals(item._id) && !(item.parentId && x._id.equals(item.parentId))).map((x) => ({ id: x._id.toString(), title: x.title, isSubtask: !!x.parentId })),
     issues: await issueViews({ workItemId: item._id }),
     can: {
       fixIssues: canWorkOnItem(user, { assigneeId }),
-      qaIssues: canQaItem(user, { assigneeId }),
-      logIssue: canQaItem(user, { assigneeId }) && ((item.status === "in_qa" && (user.isAdmin || item.qaUserId?.toString() === user.id)) || item.status === "ready_for_prod"),
+      qaIssues: canQaItem(user, qaSubj),
+      logIssue: canQaItem(user, qaSubj) && ((item.status === "in_qa" && (user.isAdmin || item.qaUserId?.toString() === user.id)) || item.status === "ready_for_prod"),
       work: canWorkOnItem(user, { assigneeId }),
-      qa: canQaItem(user, { assigneeId }) && item.status === "ready_for_qa",
+      qa: canQaItem(user, qaSubj) && item.status === "ready_for_qa",
       recordQa: item.status === "in_qa" && (user.isAdmin || item.qaUserId?.toString() === user.id),
       admin: user.isAdmin,
       propose: !user.isAdmin && item.type === "task" && assigneeId === user.id,
@@ -402,6 +406,16 @@ export type SubmissionView = {
   qaRequired: boolean;
   qa: { userId: string | null; result: "pending" | "pass" | "fail" | "not_required"; reason: string | null; qaHours: number; at: string | null };
 };
+
+/** BUG-31 / BUG-61: names for browser tab titles, only when the viewer may see them. */
+export async function pageTitleFor(user: CurrentUser, kind: "project" | "user", id: string): Promise<string | null> {
+  if (!Types.ObjectId.isValid(id)) return null;
+  await connectDb();
+  if (kind === "user") return user.isAdmin ? ((await User.findById(id, { name: 1 }).lean())?.name ?? null) : null;
+  const p = await Project.findById(id, { name: 1, memberIds: 1 }).lean();
+  if (!p || !(user.isAdmin || (p.memberIds ?? []).some((m: Types.ObjectId) => m.equals(user.id)))) return null;
+  return p.name;
+}
 
 // ── Admin dashboard ────────────────────────────────────
 export async function adminDashboard(user: CurrentUser) {
@@ -438,6 +452,11 @@ export async function adminDashboard(user: CurrentUser) {
     .filter((r) => !r.hasSubtasks && r.loggedMin > r.estimateHours * 60)
     .map((r) => ({ ...r, loggedMin: (mins.get(r.id)?.dev ?? 0) + (mins.get(r.id)?.rework ?? 0) }));
   const staleDeps = await depRows({ status: { $ne: "resolved" }, createdAt: { $lt: new Date(now - 2 * 86_400_000) } });
+  // BUG-48: blocked work and fixes waiting for a retest also need someone to act.
+  const retestIds = await Issue.distinct("workItemId", { status: "fixed" });
+  const stuck = await withProjectInfo(await toRows(await WorkItem.find({ isProposed: false, $or: [{ status: "blocked" }, { _id: { $in: retestIds }, status: { $nin: FINISHED } }] }).lean()));
+  const blocked = stuck.filter((r) => r.status === "blocked");
+  const retest = stuck.filter((r) => r.status !== "blocked" && r.issues.awaitingRetest > 0);
   const reviewLogs = await TimeLog.find({ needsReview: true }).sort({ startedAt: -1 }).limit(20).lean();
   const proposed = await withProjectInfo(await toRows(await WorkItem.find({ isProposed: true }).lean()));
   const userName = new Map(users.map((u) => [u._id.toString(), u.name]));
@@ -448,6 +467,8 @@ export async function adminDashboard(user: CurrentUser) {
     people,
     overEstimate,
     staleDeps,
+    blocked,
+    retest,
     openDeps: await depRows({ status: { $ne: "resolved" } }),
     needsReview: reviewLogs.map((l) => ({
       id: l._id.toString(),
@@ -504,7 +525,10 @@ export async function dailyWorkReport(user: CurrentUser, targetUserId: string, d
     kind: l.kind,
     running: !l.endedAt,
   }));
-  const r = dailyReport(closed, target.capacityHoursPerDay ?? 8);
+  // BUG-70: same calendar capacity as the Timesheet (work days, leave, holidays).
+  const cal = await calendars();
+  const person = cal.people.find((p) => p.id === targetUserId);
+  const r = dailyReport(closed, person ? capacityOn(date, person, cal.holidays) : (target.capacityHoursPerDay ?? 8));
   const items = await WorkItem.find({ _id: { $in: r.perTask.map((t) => t.workItemId) } }, { title: 1, projectId: 1 }).lean();
   const projects = await Project.find({ _id: { $in: items.map((i) => i.projectId) } }, { code: 1 }).lean();
   const label = (id: string) => {

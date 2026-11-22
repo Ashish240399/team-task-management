@@ -35,3 +35,9 @@ export function timeAgo(iso: string | Date) {
   const d = Math.round(h / 24);
   return d === 1 ? "yesterday" : `${d} days ago`;
 }
+
+/** BUG-47: "24 Nov" or "24 Nov → 26 Nov" for YYYY-MM-DD leave dates. */
+export const dayRangeLabel = (from: string, to: string) => {
+  const d = (x: string) => fmtDate(`${x}T00:00:00Z`, { day: "numeric", month: "short" });
+  return to && to !== from ? `${d(from)} → ${d(to)}` : d(from);
+};

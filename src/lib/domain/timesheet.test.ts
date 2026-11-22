@@ -39,3 +39,16 @@ describe("buildTimesheet (RPT-3)", () => {
     expect(ts.rows[1].capacityMin).toBe(5 * 480);
   });
 });
+
+describe("buildTimesheet before a person joined (BUG-29)", () => {
+  it("doesn't mark days before the account existed as short", () => {
+    const ts = buildTimesheet({ from: "2026-11-16", to: "2026-11-22", today: "2026-11-22", holidays: [], people: [{ id: "a", name: "Ana", ...cal, joinedOn: "2026-11-21" }], logs: [] });
+    const cells = ts.rows[0].cells;
+    expect(cells.filter((c) => c.date < "2026-11-21").every((c) => !c.short && c.capacityMin === 0)).toBe(true);
+    expect(ts.rows[0].capacityMin).toBe(0);
+  });
+  it("still flags short working days after joining", () => {
+    const ts = buildTimesheet({ from: "2026-11-16", to: "2026-11-20", today: "2026-11-21", holidays: [], people: [{ id: "a", name: "Ana", ...cal, joinedOn: "2026-11-18" }], logs: [] });
+    expect(ts.rows[0].cells.map((c) => c.short)).toEqual([false, false, true, true, true]);
+  });
+});

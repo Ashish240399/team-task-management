@@ -5,7 +5,13 @@ import { SESSION_COOKIE } from "@/lib/domain/session-cookie";
 export function middleware(req: NextRequest) {
   const hasSession = req.cookies.has(SESSION_COOKIE);
   const isLogin = req.nextUrl.pathname === "/login";
-  if (!hasSession && !isLogin) return NextResponse.redirect(new URL("/login", req.url));
+  if (!hasSession && !isLogin) {
+    // BUG-60: remember where they were going.
+    const url = new URL("/login", req.url);
+    const dest = req.nextUrl.pathname + req.nextUrl.search;
+    if (dest !== "/") url.searchParams.set("next", dest);
+    return NextResponse.redirect(url);
+  }
   return NextResponse.next();
 }
 

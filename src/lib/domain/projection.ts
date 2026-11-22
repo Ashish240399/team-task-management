@@ -73,6 +73,8 @@ export function project(input: Input) {
   const cursor = new Map<string, Pos>();
   const finishPos = new Map<string, Pos>();
   const items: Record<string, ItemProjection> = {};
+  // BUG-05: hours the scheduler puts on each person's days, so windows can count only what falls inside.
+  const allocation: Record<string, Record<string, number>> = {};
 
   for (const it of order) {
     const person = people.get(it.assigneeId!)!;
@@ -97,6 +99,8 @@ export function project(input: Input) {
         const avail = capacityOn(date, person, input.holidays) - used;
         if (avail > 1e-9) {
           const take = Math.min(avail, left);
+          const day = (allocation[person.id] ??= {});
+          day[date] = (day[date] ?? 0) + take;
           start ??= date;
           left -= take;
           used += take;
@@ -121,5 +125,5 @@ export function project(input: Input) {
     const finish = finishes.length ? finishes.sort().at(-1)! : null;
     projOut[p.id] = { finish, health: healthFor(finish, p.deadline, input.bufferDays) };
   }
-  return { items, projects: projOut };
+  return { items, projects: projOut, allocation };
 }

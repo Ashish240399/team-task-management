@@ -13,7 +13,9 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   const { timezone } = await getSettings();
   const today = workDateOf(new Date(), timezone);
   const date = /^\d{4}-\d{2}-\d{2}$/.test(sp.date ?? "") ? sp.date! : today;
-  const people = me.isAdmin ? (await allUsersLite()).filter((u) => !u.roles.includes("admin")) : [];
+  // BUG-04: the admin can time any item, so they belong in the list too (listed after the team).
+  const all = me.isAdmin ? await allUsersLite() : [];
+  const people = [...all.filter((u) => !u.roles.includes("admin")), ...all.filter((u) => u.roles.includes("admin"))];
   const targetId = me.isAdmin ? sp.user ?? people[0]?.id ?? me.id : me.id;
   const data = await dailyWorkReport(me, targetId, date);
   return (

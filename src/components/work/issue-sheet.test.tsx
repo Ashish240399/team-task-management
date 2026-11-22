@@ -47,6 +47,15 @@ describe("IssueSheet", () => {
     expect(within(row).getByLabelText("What's still wrong?")).toBeInTheDocument();
   });
 
+  it("BUG-39 hides Verify from whoever marked the issue fixed", () => {
+    const fixedByAdmin: IssueView = { ...mk(2, "fixed", "Toast missing"), events: [...mk(2, "open").events, { kind: "status", status: "fixed", by: "a", byName: "Admin", at: "2026-11-21T09:00:00.000Z", comment: "done" }] };
+    const { unmount } = render(<IssueSheet issues={[fixedByAdmin]} can={qa} me="a" {...noop} />);
+    expect(screen.queryByRole("button", { name: "Verify" })).toBeNull();
+    unmount();
+    render(<IssueSheet issues={[fixedByAdmin]} can={qa} me="q" {...noop} />);
+    expect(screen.getByRole("button", { name: "Verify" })).toBeInTheDocument();
+  });
+
   it("QA logs a new issue", async () => {
     const onCreate = vi.fn();
     render(<IssueSheet issues={[]} can={qa} {...noop} onCreate={onCreate} />);

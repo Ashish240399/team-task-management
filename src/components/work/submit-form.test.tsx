@@ -26,6 +26,13 @@ describe("SubmitForm (screen 8)", () => {
     expect(screen.getByText(/500 on wrong password/)).toBeInTheDocument();
   });
 
+  it("BUG-03 a QA-failed item can't pick No QA needed", () => {
+    render(<SubmitForm submissionNumber={2} qaRequiredDefault={false} qaLocked onSubmit={vi.fn()} />);
+    expect(screen.getByLabelText("No QA needed")).toBeDisabled();
+    expect(screen.getByLabelText("Yes, QA can start")).toBeChecked();
+    expect(screen.getByText(/goes back to QA/)).toBeInTheDocument();
+  });
+
   it("can add another commit row", async () => {
     render(<SubmitForm submissionNumber={1} qaRequiredDefault onSubmit={vi.fn()} />);
     await userEvent.click(screen.getByRole("button", { name: /add another commit/i }));

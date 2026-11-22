@@ -74,7 +74,7 @@ export function ProjectView({ d, plan, report, users, me }: { d: D; plan: Plan; 
 
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
           <DateCard label="Start" value={p.startDate} editable={me.isAdmin} onEdit={() => setDateField("startDate")} />
-          <DateCard label="Deadline" value={p.deadline} editable={me.isAdmin} onEdit={() => setDateField("deadline")} hint={left < 0 ? `${-left} days late` : left === 0 ? "Due today" : `${left} days left`} danger={left < 0 && p.status !== "completed"} />
+          <DateCard label="Deadline" value={p.deadline} editable={me.isAdmin} onEdit={() => setDateField("deadline")} hint={left < 0 ? `${-left} day${left === -1 ? "" : "s"} late` : left === 0 ? "Due today" : `${left} day${left === 1 ? "" : "s"} left`} danger={left < 0 && p.status !== "completed"} />
           <Card className="gap-1 p-4">
             <p className="text-xs text-muted-foreground">Projected finish</p>
             <p className="text-lg font-semibold">{plan.finish ? fmtDate(plan.finish, { day: "numeric", month: "short" }) : live ? "Nothing left" : "—"}</p>

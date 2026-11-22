@@ -1,7 +1,7 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useState, useTransition, type ReactNode } from "react";
 import { useBusy } from "@/hooks/use-busy";
-import { fixSummary } from "@/lib/domain/issues";
+import { fixSummary, qaSkipGate, resubmitGate } from "@/lib/domain/issues";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -117,7 +117,13 @@ export function WorkProvider({ children, userId, running }: { children: ReactNod
     start: (id) => withSwitch(`start:${id}`, (c) => startTimerAction(id, c), "Timer started"),
     startQa: (id) => withSwitch(`qa:${id}`, (c) => startQaAction(id, c), "QA started — timer running"),
     pause: (reason) => call("pause", () => pauseTimerAction(reason), () => after("pause", reason ? `Paused · ${reason}` : "Paused")),
-    complete: (id) => loadDetail(`complete:${id}`, id, (detail) => setDlg({ type: "complete", detail })),
+    // BUG-13: say up front when open issues block a resubmission, before the form is filled in.
+    complete: (id) =>
+      loadDetail(`complete:${id}`, id, (detail) => {
+        const gate = resubmitGate(detail.issues.map((i) => i.status));
+        if (!gate.ok) return void toast.error(gate.error);
+        setDlg({ type: "complete", detail });
+      }),
     finishTesting: (id) => call(`finish:${id}`, () => finishTestingAction(id), (r) => after(`finish:${id}`, r.clean ? "Ready for prod ✅" : "Sent back to the developer with the open issues")),
     // Issues live on the task's Issues tab.
     logIssue: (id) => {
@@ -146,12 +152,14 @@ export function WorkProvider({ children, userId, running }: { children: ReactNod
           <SubmitForm
             submissionNumber={dlg.detail.item.submissionCount + 1}
             qaRequiredDefault={dlg.detail.item.qaRequired}
+            qaLocked={!qaSkipGate(dlg.detail.item, dlg.detail.issues.map((i) => i.status)).ok}
             lastFailReason={dlg.detail.submissions[0]?.qa.result === "fail" ? dlg.detail.submissions[0].qa.reason : null}
             fixPrefill={fixSummary(dlg.detail.issues.map((i) => ({ number: i.number, title: i.title, status: i.status, lastFixComment: [...i.events].reverse().find((e) => e.status === "fixed")?.comment ?? undefined })))}
             pending={pending}
             onSubmit={(p: SubmitPayload) =>
-              call("submit", () => completeAction(dlg.detail.item.id, p), () => {
+              call("submit", () => completeAction(dlg.detail.item.id, p), (r) => {
                 close();
+                if (r?.noQaTester) toast.warning("No QA tester is on this project yet — the admin has been told.");
                 after("submit", p.qaReady ? "Submitted — sent to QA" : "Submitted — marked Done");
               })
             }
