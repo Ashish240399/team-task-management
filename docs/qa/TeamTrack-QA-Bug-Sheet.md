@@ -4,7 +4,7 @@ Tested 21 Nov 2026 on `teamtrack-inky-three.vercel.app` as admin, member (`testu
 
 Live, editable version (with Status dropdowns): https://claude.ai/artifact/Mrr6oT8wM9Hq3QMdyA6zAX
 
-**Status, 22 Nov 2026 (after fix pass 2):** 14 **Verified on dev** (checked live on the dev preview), 56 **Fixed** (code and automated tests, not yet retested live), 1 **Partly fixed** (BUG-08) and 0 Open. See [Fix pass · 22 Nov 2026](#fix-pass--22-nov-2026) and [Dev retest and fix pass 2](#dev-retest-and-fix-pass-2--22-nov-2026). The Claude-hosted artifact above has not been synced.
+**Status, 22 Nov 2026 (after fix pass 3):** 25 **Verified on dev** (checked live on the dev preview), 44 **Fixed** (code and automated tests, not yet retested live), 2 **Partly fixed** (BUG-07, BUG-08: both limited by server/database latency) and 0 Open. See the fix-pass sections at the end. The Claude-hosted artifact above has not been synced.
 
 | High | Medium | Low | Total |
 | ---: | ---: | ---: | ---: |
@@ -21,15 +21,15 @@ Live, editable version (with Status dropdowns): https://claude.ai/artifact/Mrr6o
 | BUG-41 | High | QA | Items sent to QA get stuck when no QA tester is on the project | Bug | Fixed |
 | BUG-05 | Medium | Workload | "Next 2 weeks" counts all remaining hours, not hours inside the 2 weeks | Bug | Fixed |
 | BUG-06 | Medium | Projects | Removing a member who still owns tasks is allowed silently | Bug | Fixed |
-| BUG-07 | Medium | Whole app | Success toast fires but the screen updates 4–15 s later | Performance | Fixed |
+| BUG-07 | Medium | Whole app | Success toast fires but the screen updates 4–15 s later | Performance | Partly fixed |
 | BUG-08 | Medium | Whole app | Slow page and dialog loads | Performance | Partly fixed |
 | BUG-09 | Medium | Team & logins | Deactivate runs instantly with no confirmation | UX | Verified on dev |
 | BUG-10 | Medium | QA | Finish testing fails the item with no confirmation | UX | Fixed |
-| BUG-11 | Medium | QA | Task-panel "Log issue" and "Need something" buttons don't open their forms | Bug | Fixed |
+| BUG-11 | Medium | QA | Task-panel "Log issue" and "Need something" buttons don't open their forms | Bug | Verified on dev |
 | BUG-12 | Medium | QA | After logging an issue the list says "No issues logged" for several seconds | UX | Fixed |
 | BUG-13 | Medium | Submissions | Resubmit form is blocked only after you fill it all in | UX | Fixed |
-| BUG-14 | Medium | Forms | Required fields are silently required | UX | Fixed |
-| BUG-15 | Medium | Projects / CR | Esc or outside click discards a half-filled change request | UX | Fixed |
+| BUG-14 | Medium | Forms | Required fields are silently required | UX | Verified on dev |
+| BUG-15 | Medium | Projects / CR | Esc or outside click discards a half-filled change request | UX | Verified on dev |
 | BUG-16 | Medium | Audit log | Audit log misses timer, submission, QA and issue events | Bug | Fixed |
 | BUG-42 | Medium | Reports / Security | Daily report CSV doesn't neutralise spreadsheet formulas | Bug | Fixed |
 | BUG-43 | Medium | Tasks | Circular "can't start until" links are accepted | Bug | Verified on dev |
@@ -45,12 +45,12 @@ Live, editable version (with Status dropdowns): https://claude.ai/artifact/Mrr6o
 | BUG-18 | Low | Settings | Settings error shows raw validator text and no field name | UX | Fixed |
 | BUG-19 | Low | Forms | Several validations appear only as a toast after submit | UX | Fixed |
 | BUG-20 | Low | Submissions | Commit-link error message is misleading | UX | Fixed |
-| BUG-21 | Low | Task detail | Task sheet tabs are clipped with a nested scrollbar | UI | Fixed |
-| BUG-22 | Low | Projects | Project tab strip shows stray up/down scroll arrows | UI | Fixed |
+| BUG-21 | Low | Task detail | Task sheet tabs are clipped with a nested scrollbar | UI | Verified on dev |
+| BUG-22 | Low | Projects | Project tab strip shows stray up/down scroll arrows | UI | Verified on dev |
 | BUG-23 | Low | Tasks | Very long titles break the layout | UI | Fixed |
 | BUG-24 | Low | Projects / Board | Board columns are cramped at laptop widths | UI | Fixed |
-| BUG-25 | Low | Mobile | Task titles in project list are cut to ~10 characters | UI | Fixed |
-| BUG-26 | Low | Mobile | Task sheet doesn't fill the phone screen | UI | Fixed |
+| BUG-25 | Low | Mobile | Task titles in project list are cut to ~10 characters | UI | Verified on dev |
+| BUG-26 | Low | Mobile | Task sheet doesn't fill the phone screen | UI | Verified on dev |
 | BUG-27 | Low | Task detail | "Actual 0 m · -100%" shown before work starts | UX | Verified on dev |
 | BUG-28 | Low | Reports | Daily report person picker looks empty | UI | Verified on dev |
 | BUG-29 | Low | Reports | Timesheet marks days before a person joined as short days | Bug | Verified on dev |
@@ -64,22 +64,22 @@ Live, editable version (with Status dropdowns): https://claude.ai/artifact/Mrr6o
 | BUG-37 | Low | Reports | Scorecard date formats and empty ratios | UX | Fixed |
 | BUG-38 | Low | QA queue | "Recently failed by me" card is confusing | UX | Fixed |
 | BUG-39 | Low | QA | Same person can mark an issue fixed and verify it | Design gap | Fixed |
-| BUG-40 | Low | Projects | Project stays "Planning" while work is done | Design gap | Fixed |
+| BUG-40 | Low | Projects | Project stays "Planning" while work is done | Design gap | Verified on dev |
 | BUG-49 | Low | Team & logins | Revealed password never hides again | UX | Fixed |
 | BUG-50 | Low | Reports | Daily report segments don't say manual / QA / rework | Bug | Fixed |
 | BUG-51 | Low | Projects / Board | Dropping a card on "In Progress" moves it to Paused | UX | Fixed |
 | BUG-52 | Low | Projects | Change start date: wrong error text and silent required reason | UX | Fixed |
-| BUG-53 | Low | Comments | Comments: mentions and links not rendered, no edit/delete | UX | Fixed |
+| BUG-53 | Low | Comments | Comments: mentions and links not rendered, no edit/delete | UX | Verified on dev |
 | BUG-54 | Low | My work | Unapproved proposed subtask looks like normal To Do work | UX | Fixed |
 | BUG-55 | Low | Timer | Timer: "Other" pause needs no detail; bar lags; short runs show 0 m | UX | Fixed |
 | BUG-56 | Low | Time | Task Time tab hides pending manual entries and corrections | UX | Fixed |
 | BUG-57 | Low | Dependencies | A dependency can't be withdrawn, and conversions don't link up | UX | Fixed |
 | BUG-58 | Low | Submissions | Work can be submitted with zero time logged | UX | Fixed |
-| BUG-59 | Low | Whole app | Durations shown in three formats | UI | Fixed |
+| BUG-59 | Low | Whole app | Durations shown in three formats | UI | Verified on dev |
 | BUG-60 | Low | Login | Login forgets where you were going | UX | Verified on dev |
 | BUG-61 | Low | Team & logins | Person profile page: unlabeled leave dates and other gaps | UX | Fixed |
 | BUG-62 | Low | Settings | Export all data takes 10 s with no progress | Performance | Fixed |
-| BUG-63 | Low | Whole app | No dark mode | UI | Fixed |
+| BUG-63 | Low | Whole app | No dark mode | UI | Verified on dev |
 | BUG-64 | Low | Accessibility | No skip link; drag-and-drop needs a mouse | Accessibility | Fixed |
 | BUG-65 | Low | Reports | CSV exports mix UTC timestamps and raw values | UX | Fixed |
 | BUG-66 | Low | My work | "Add time manually" does nothing when you have no items | UX | Fixed |
@@ -991,4 +991,26 @@ Not retested live: BUG-49 (it would reveal and log a real password; its unit tes
 - **BUG-57 now Fixed.** When "Make it a task" is used on an **Active** project, it records a change request: title "Dependency → task: …", origin Late — missed, requested by the person who raised the dependency. It also previews the impact and saves a new baseline, and the task is linked to that change request. On a Planning project it still just adds the task. Tests: `actions/convert-dependency.test.ts`.
 - **BUG-08 stays Partly fixed.** The dev deployment runs its functions in **iad1 (US East)**. The database region couldn't be checked without decrypting `MONGODB_URI`, which wasn't done. If the Atlas cluster isn't in US East (for example Mumbai, given the IST user base), every query crosses continents. That matches the 1–4.5 s server times. **Recommended:** set the Vercel function region to match the Atlas region (for example `"regions": ["bom1"]` in `vercel.json` for Mumbai), or move the cluster next to iad1. Then measure again.
 - **Verification (local):** `npm test` **366 passed in 63 files**. Typecheck, lint and `next build` passed.
+
+### Live retest of pass 2 + 3 on dev (`f3f3908`, `teamtrack-git-dev-…`)
+
+Tested as admin in the QART project only. The system was in dark mode and the pane at phone width.
+
+| ID | Result |
+| --- | --- |
+| BUG-11 | **Pass.** On test user2's To Do item, admin sees Start but no "Need something". |
+| BUG-14 | **Pass.** Add task shows "Still needed: title · assignee · estimate", and the hint goes away once they're filled. |
+| BUG-15 | **Pass.** Esc on a half-filled Add task asked "Discard what you've typed?". Choosing No kept the form open. |
+| BUG-21 | **Pass.** Task-panel tabs all show (Issues · QA history · Needs · Time · Comments) with no clipping. |
+| BUG-22 | **Pass.** No ▲▼ arrows next to the project tabs. |
+| BUG-25 | **Pass.** At phone width, list rows show full titles with the status badge below. |
+| BUG-26 | **Pass.** The task panel fills the phone width. |
+| BUG-40 | **Pass.** The Planning project with logged time shows the "Work has started… Set status" banner. |
+| BUG-53 | **Pass.** A comment with https://example.com rendered as a link (`target=_blank`, `rel=noopener noreferrer nofollow`). Edit saved and showed "· edited", and Delete removed it. The test comment was deleted. |
+| BUG-59 | **Pass.** Hours read "3 h 59 m left". |
+| BUG-63 | **Pass.** The app follows the system dark theme. |
+| BUG-07 | **Partly fixed.** Add task: toast at 2.8 s, task in the list at 5.0 s. The gap after the toast is now about 2.2 s (was 4–7 s). The rest is the server re-rendering the page. |
+| BUG-08 | **Partly fixed.** The task panel opens in 3.9–4.4 s (was about 8 s). Still slow; see the region recommendation in fix pass 3. |
+
+Test data added: task "QA-TEST retest timing task" (0.5 h, test user2) in QART.
 
