@@ -95,7 +95,7 @@ export async function POST(request: Request) {
         reads: { projects: projectCards, users: usersAdmin, project: projectDetail, item: itemDetail },
         model: createAssistantModel(), timezone, today: workDateOf(new Date(), timezone),
         pendingCommand: pending,
-        actions: { describe: commands.describe, query: commands.query, prepare: (operation, fields) => commands.prepare(conversation.id, operation, fields), cancel: async () => { const command = await commands.current(conversation.id); if (!command) throw new AssistantError("There is no pending action to cancel.", 409); return commands.cancel(conversation.id, command.id, command.revision); } },
+        actions: { describe: commands.describe, query: commands.query, prepare: (operation, fields, replaceDraft) => commands.prepare(conversation.id, operation, fields, replaceDraft), cancel: async () => { const command = await commands.current(conversation.id); if (!command) throw new AssistantError("There is no pending action to cancel.", 409); return commands.cancel(conversation.id, command.id, command.revision); } },
         resolve: resolveFor(identity),
       }, AbortSignal.any([request.signal, AbortSignal.timeout(55_000)]));
       await verifyAssistantIdentity(identity);

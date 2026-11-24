@@ -23,6 +23,7 @@ vi.mock("@/app/actions/notifications", () => Object.fromEntries(["markReadAction
 import { capabilities } from "./capabilities";
 import { adminOperations, findAdminOperation, listOperationSummaries } from "./operations";
 import { createCommandService } from "./commands";
+import { normalizeOperationInput, OperationInputError } from "./operation-input";
 
 const userId = "aaaaaaaaaaaaaaaaaaaaaaaa", projectId = "bbbbbbbbbbbbbbbbbbbbbbbb";
 const admin = { id: userId, name: "Admin", username: "admin", roles: ["admin"], isAdmin: true, isQa: false, capacityHoursPerDay: 8 };
@@ -36,6 +37,46 @@ function operation(id: string) {
 beforeEach(() => { vi.clearAllMocks(); mocks.adminActor.mockResolvedValue(admin); });
 
 describe("executable Admin operation registry", () => {
+  it.each(adminOperations.map(adapter => ({ id: adapter.id })))("$id sends unknown fields back for contract repair before hydration or execution", async ({ id }) => {
+    const hydrate = vi.fn(); const save = vi.fn();
+    const commands = createCommandService({ identity: { userId, sessionHash: "session" }, authorize: mocks.adminActor, operations: adminOperations,
+      repository: { current: vi.fn(), get: vi.fn(), save, claim: vi.fn(), finish: vi.fn() }, context: { hydrate, inspect: vi.fn() } });
+    await expect(commands.prepare(projectId, id, { inventedField: true })).rejects.toBeInstanceOf(OperationInputError);
+    expect(hydrate).not.toHaveBeenCalled(); expect(save).not.toHaveBeenCalled();
+    if (operation(id).readOnly) await expect(commands.query(id, { inventedField: true })).rejects.toBeInstanceOf(OperationInputError);
+  });
+  it.each([
+    { id: "createProjectAction", fields: { startDate: "2026-11-26T00:00:00.000Z", deadline: "2026-12-10T00:00:00.000Z" }, expected: { startDate: "2026-11-26", deadline: "2026-12-10" } },
+    { id: "changeProjectDateAction", fields: { to: "2026-11-26T00:00:00.000Z" }, expected: { to: "2026-11-26" } },
+    { id: "raiseDependencyAction", fields: { neededBy: "2026-11-26T00:00:00.000Z" }, expected: { neededBy: "2026-11-26" } },
+    ...["saveSprintAction"].map(id => ({ id, fields: { startDate: "2026-11-26T00:00:00.000Z" }, expected: { startDate: "2026-11-26" } })),
+    ...["createItemAction", "updateItemAction", "proposeSubtaskAction", "convertDependencyAction"].map(id => ({ id, fields: { plannedStartDate: "2026-11-26T00:00:00.000Z", plannedFinishDate: "2026-11-27T00:00:00.000Z" }, expected: { plannedStartDate: "2026-11-26", plannedFinishDate: "2026-11-27" } })),
+    { id: "approveProposalAction", fields: { range: { plannedStartDate: "2026-11-26T00:00:00.000Z", plannedFinishDate: "2026-11-27T00:00:00.000Z" } }, expected: { range: { plannedStartDate: "2026-11-26", plannedFinishDate: "2026-11-27" } } },
+    ...["previewChangeRequestAction", "applyChangeRequestAction"].map(id => ({ id, fields: { changes: [{ kind: "add", plannedStartDate: "2026-11-26T00:00:00.000Z", plannedFinishDate: "2026-11-27T00:00:00.000Z" }] }, expected: { changes: [{ kind: "add", plannedStartDate: "2026-11-26", plannedFinishDate: "2026-11-27" }] } })),
+    ...["addManualEntryAction", "requestCorrectionAction", "adminEditLogAction", "dailyReport", "exportDailyReportCsv"].map(id => ({ id, fields: { date: "2026-11-26T00:00:00.000Z" }, expected: { date: "2026-11-26" } })),
+    ...["addLeaveAction", "timesheet", "teamScorecard", "exportTimesheetCsv", "exportTeamScorecardCsv"].map(id => ({ id, fields: { from: "2026-11-26T00:00:00.000Z", to: "2026-11-27T00:00:00.000Z" }, expected: { from: "2026-11-26", to: "2026-11-27" } })),
+  ])("$id normalizes its actual calendar contract without changing the source input", ({ id, fields, expected }) => {
+    const before = structuredClone(fields);
+    expect(normalizeOperationInput(operation(id), fields)).toEqual(expected);
+    expect(fields).toEqual(before);
+  });
+  it.each([
+    { id: "approveProposalAction", fields: { range: { unexpectedDate: "2026-11-26" } }, path: "range.unexpectedDate" },
+    { id: "applyChangeRequestAction", fields: { changes: [{ kind: "add", unexpectedDate: "2026-11-26" }] }, path: "changes.0.unexpectedDate" },
+    { id: "applyChangeRequestAction", fields: { changes: [{ kind: "add", priority: "invalid", unexpectedDate: "2026-11-26" }] }, path: "changes.0.unexpectedDate" },
+    { id: "completeAction", fields: { commits: [{ url: "https://github.com/a/b/commit/1234567", unexpected: true }] }, path: "commits.0.unexpected" },
+  ])("$id reports nested contract errors for repair", ({ id, fields, path }) => {
+    try { normalizeOperationInput(operation(id), fields); throw new Error("Expected contract error"); }
+    catch (error) { expect(error).toBeInstanceOf(OperationInputError); expect((error as OperationInputError).issues).toEqual(expect.arrayContaining([expect.objectContaining({ field: path })])); }
+  });
+  it.each([{ kind: "create", unexpectedDate: "2026-11-26" }, { unexpectedDate: "2026-11-26" }])("returns invalid or missing union selectors to the model for contract repair: %j", change => {
+    expect(() => normalizeOperationInput(operation("applyChangeRequestAction"), { changes: [change] })).toThrow(OperationInputError);
+  });
+  it("preserves an explicitly empty optional dependency date despite overlapping string variants", () => {
+    const fields = { itemId: projectId, providerId: userId, description: "Need API spec", neededBy: "", keepWorking: false };
+    expect(operation("raiseDependencyAction").schema.safeParse(fields).success).toBe(true);
+    expect(normalizeOperationInput(operation("raiseDependencyAction"), fields)).toEqual(fields);
+  });
   it("covers every authenticated exported action and listed capability", () => {
     const directory = resolve(process.cwd(), "src/app/actions");
     const actionIds = readdirSync(directory).filter(name => name.endsWith(".ts")).flatMap(name => [...readFileSync(resolve(directory, name), "utf8").matchAll(/export async function (\w+)/g)].map(match => match[1])).filter(id => id !== "loginAction");

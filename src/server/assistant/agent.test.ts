@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 import { runAssistant, type ModelReply, type AgentDependencies } from "./agent";
+import { OperationInputError } from "./operation-input";
 
 const id = "123456789012345678901234";
 function fixture(replies: ModelReply[]) {
@@ -112,5 +113,16 @@ describe("bounded assistant", () => {
     expect(result.text).toMatch(/cancelled.*No action was executed/i);
     expect(result.text).not.toMatch(/ready|confirm/i);
     expect(deps.actions.prepare).not.toHaveBeenCalled();
+  });
+  it("repairs a read-only query contract inside the same bounded model turn", async () => {
+    const { deps, inputs } = fixture([
+      { calls: [{ id: "wrong", name: "run_admin_query", args: { operation: "dailyReport", fields: { reportDate: "2026-11-26" } } }] },
+      { calls: [{ id: "fixed", name: "run_admin_query", args: { operation: "dailyReport", fields: { date: "2026-11-26" } } }] },
+      { text: "The report is ready." },
+    ]);
+    deps.actions = { describe: vi.fn().mockReturnValue({ schema: { properties: { date: { type: "string", format: "date" } } } }), prepare: vi.fn(), query: vi.fn().mockRejectedValueOnce(new OperationInputError("dailyReport", [{ field: "reportDate", message: "Unknown field" }])).mockResolvedValueOnce({ status: "read_result", data: { workedMin: 60 } }) };
+    expect((await runAssistant([], deps, AbortSignal.timeout(1000))).text).toBe("The report is ready.");
+    expect(JSON.stringify(inputs)).toContain("invalid_action_contract");
+    expect(deps.actions.query).toHaveBeenLastCalledWith("dailyReport", { date: "2026-11-26" }); expect(deps.actions.prepare).not.toHaveBeenCalled();
   });
 });

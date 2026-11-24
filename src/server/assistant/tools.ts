@@ -7,12 +7,13 @@ import { AssistantError } from "./policy";
 import type { CommandService } from "./commands";
 import type { CommandPreview } from "@/lib/assistant/command-contracts";
 import { listOperationSummaries } from "./operations";
+import { OperationInputError } from "./operation-input";
 
 const id = z.string().regex(/^[a-f\d]{24}$/i);
 const operationGuide = listOperationSummaries().map(c => `${c.id}: ${c.title}${c.readOnly ? " (read-only query)" : ""}`).join("; ");
 export const toolDefinitions = [
   { name: "describe_admin_action", description: "Get the exact fields, enums and required inputs for an Admin action before preparing it. Missing values must be collected from the Admin; never invent them. Available actions: " + operationGuide, schema: z.object({ operation: z.string().min(1).max(100) }).strict() },
-  { name: "prepare_admin_action", description: "Create or update a server-owned action draft INSIDE CHAT. Supply only known fields. Existing draft fields are preserved, so send just corrections/new answers. Returns exact missing field questions or a reviewable command. It NEVER executes or approves the action. Use the same operation on follow-up answers. Passwords go only in secure chat controls.", schema: z.object({ operation: z.string().min(1).max(100), fields: z.record(z.string(), z.unknown()) }).strict() },
+  { name: "prepare_admin_action", description: "Create or update a server-owned action draft INSIDE CHAT. Supply only known fields. Existing draft fields are preserved, so send just corrections/new answers. If contract feedback requires replaceDraft, resend ALL known canonical fields with replaceDraft:true to rebuild an old malformed draft. Returns exact missing field questions or a reviewable command. It NEVER executes or approves the action. Use the same operation on follow-up answers. Passwords go only in secure chat controls.", schema: z.object({ operation: z.string().min(1).max(100), fields: z.record(z.string(), z.unknown()), replaceDraft: z.boolean().optional() }).strict() },
   { name: "run_admin_query", description: "Run a registered read-only report/query with exact schema inputs. Mutations and credential operations cannot execute through this tool. Describe the operation first if its input is unknown.", schema: z.object({ operation: z.string().min(1).max(100), fields: z.record(z.string(), z.unknown()) }).strict() },
   { name: "resolve_admin_reference", description: "Resolve actual record IDs and labels for names, task titles, issue numbers, time logs, comments, sprints or dependencies. If multiple records match, ask the Admin to choose. Never invent an ID. Use projectId to narrow project-owned records.", schema: z.object({ kind: z.enum(["projects", "users", "items", "sprints", "issues", "comments", "dependencies", "timeLogs", "timeCorrections", "submissions", "leaves", "notifications"]), query: z.string().max(200), projectId: id.optional() }).strict() },
   { name: "search_projects", description: "Find projects by name/code and inspect their status, dates and health. An empty query lists the first 20. Results may be incomplete: use a more specific query.", schema: z.object({ query: z.string().max(100) }).strict() },
@@ -27,7 +28,7 @@ export type ReadServices = {
 };
 const bounded = <T, R>(rows: T[], select: (row: T) => R) => ({ results: rows.slice(0, 20).map(select), total: rows.length, hasMore: rows.length > 20 });
 
-export type AssistantActions = Pick<CommandService, "describe" | "query"> & { prepare(operation: string, fields: Record<string, unknown>): Promise<CommandPreview>; cancel?(): Promise<CommandPreview> };
+export type AssistantActions = Pick<CommandService, "describe" | "query"> & { prepare(operation: string, fields: Record<string, unknown>, replaceDraft?: boolean): Promise<CommandPreview>; cancel?(): Promise<CommandPreview> };
 export async function executeTool(name: string, input: unknown, user: CurrentUser, reads: ReadServices, actions?: AssistantActions, resolve?: (input: { kind: string; query: string; projectId?: string }) => Promise<unknown>) {
   const definition = toolDefinitions.find(t => t.name === name);
   if (!definition) throw new AssistantError("The model requested an unsupported tool. Please rephrase your request.");
@@ -38,10 +39,22 @@ export async function executeTool(name: string, input: unknown, user: CurrentUse
   if (name === "describe_admin_action" && "operation" in args && actions) return { data: actions.describe(args.operation) };
   if (name === "prepare_admin_action" && actions) {
     const action = toolDefinitions[1].schema.parse(input);
-    const command = await actions.prepare(action.operation, action.fields);
-    return { data: command, command };
+    try {
+      const command = action.replaceDraft === undefined ? await actions.prepare(action.operation, action.fields) : await actions.prepare(action.operation, action.fields, action.replaceDraft);
+      return { data: command, command };
+    } catch (error) {
+      if (!(error instanceof OperationInputError)) throw error;
+      return { data: { status: "invalid_action_contract", operation: error.operation, issues: error.issues, contract: actions.describe(error.operation), replaceDraftRequired: error.replaceDraftRequired, instruction: "Repair the tool input using this exact contract and retry in this turn. Retain all known Admin values. If replaceDraftRequired is true, resend ALL known canonical fields from the current draft and answers with replaceDraft:true to remove old invalid keys. Do not ask the Admin to fix field names or JSON. Do not drop meaningful unknown values or invent replacements: ask a plain question if their meaning or conflicting values cannot be resolved from the Admin's instructions. No action was executed and the previous draft is unchanged." } };
+    }
   }
-  if (name === "run_admin_query" && actions) { const action = toolDefinitions[2].schema.parse(input); return { data: await actions.query(action.operation, action.fields) }; }
+  if (name === "run_admin_query" && actions) {
+    const action = toolDefinitions[2].schema.parse(input);
+    try { return { data: await actions.query(action.operation, action.fields) }; }
+    catch (error) {
+      if (!(error instanceof OperationInputError)) throw error;
+      return { data: { status: "invalid_action_contract", operation: error.operation, issues: error.issues, contract: actions.describe(error.operation), instruction: "Repair the query input using the exact contract and retry in this turn. Preserve the Admin's values; ask a plain question if their meaning is unclear. No query was executed." } };
+    }
+  }
   if (name === "resolve_admin_reference" && resolve) return { data: await resolve(toolDefinitions[3].schema.parse(input)) };
   if (name === "search_projects" && "query" in args) {
     const query = args.query.trim().toLowerCase();

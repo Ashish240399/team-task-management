@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 vi.mock("server-only", () => ({}));
-import { projectSchema } from "@/lib/validation";
+import { projectSchema, sprintSchema, scheduleFields, requestFields, changeRequestSchema, manualEntrySchema } from "@/lib/validation";
 import { defineOperation } from "./operation-definition";
 import { createCommandService, type StoredCommand, type CommandRepository } from "./commands";
 
@@ -151,9 +151,11 @@ describe("conversational Admin commands", () => {
     const second = await commands.prepare(conversationId, "updateItemAction", { itemId: "B" });
     expect(second.fields).toEqual({ itemId: "B", title: "Task B", estimateHours: 8 });
   });
-  it("recovers from an unrecognized model field on the next correction", async () => {
+  it("rejects unrecognized model fields without replacing the current draft", async () => {
     const commands = service();
-    await commands.prepare(conversationId, "createProjectAction", { name: "Demo", unexpectedField: "incorrect" });
+    const prior = await commands.prepare(conversationId, "createProjectAction", { name: "Demo" });
+    await expect(commands.prepare(conversationId, "createProjectAction", { unexpectedField: "incorrect" })).rejects.toThrow(/contract/i);
+    expect(await commands.current(conversationId)).toEqual(prior);
     expect((await commands.prepare(conversationId, "createProjectAction", complete)).status).toBe("ready");
   });
   it("orders a replacement command after the previous one even within the same millisecond", async () => {
@@ -205,5 +207,81 @@ describe("conversational Admin commands", () => {
     const draft = await service().prepare(conversationId, "createProjectAction", { name: "Demo" });
     expect(draft.missing.find(m => m.field === "startDate")?.message).toBe("What is the start date (YYYY-MM-DD)?");
     expect(draft.missing.find(m => m.field === "deadline")?.message).toBe("What is the end date (YYYY-MM-DD)?");
+  });
+});
+
+describe("assistant operation input compatibility", () => {
+  function commandsFor(id: string, schema: z.ZodObject, readOnly = false) {
+    const execute = vi.fn<(input: Record<string, unknown>) => Promise<{ ok: true; data: undefined }>>(async () => ({ ok: true, data: undefined }));
+    const hydrate = vi.fn(async (_op: string, fields: Record<string, unknown>) => fields);
+    const commands = createCommandService({ identity, authorize, repository: repo,
+      context: { hydrate, inspect: async () => ({ fingerprint, labels: {} }) },
+      operations: [defineOperation({ id, title: id, schema, execute, readOnly })],
+    });
+    return { commands, execute, hydrate };
+  }
+  it.each([false, true])("repairs the reported sprint payload while retaining reschedulingAllowed=%s", async allowed => {
+    const { commands, execute, hydrate } = commandsFor("saveSprintAction", sprintSchema.extend({ projectId: z.string() }).strict());
+    const ready = await commands.prepare(conversationId, "saveSprintAction", { projectId: conversationId, name: "Sprint 1", startDate: "2026-11-26T00:00:00.000Z", reschedulingAllowed: allowed });
+    expect(ready.status).toBe("ready"); expect(ready.missing).toEqual([]);
+    expect(ready.fields).toEqual({ projectId: conversationId, name: "Sprint 1", startDate: "2026-11-26", rescheduleWork: allowed });
+    expect(hydrate).toHaveBeenCalledWith("saveSprintAction", ready.fields);
+    expect(execute).not.toHaveBeenCalled();
+    await commands.confirm(conversationId, ready.id, ready.revision);
+    expect(execute).toHaveBeenCalledExactlyOnceWith(ready.fields);
+  });
+  it("normalizes project calendar dates, preserves requestedAt and accepts the endDate alias", async () => {
+    const requestedAt = "2026-01-01T09:30:00.000Z";
+    const ready = await service().prepare(conversationId, "createProjectAction", { ...complete, title: complete.name, startDate: "2026-11-25T00:00:00.000Z", deadline: undefined, endDate: "2026-12-10T00:00:00Z", requestedAt });
+    expect(ready.status).toBe("ready"); expect(ready.fields).toMatchObject({ startDate: complete.startDate, deadline: complete.deadline, requestedAt });
+    expect(ready.fields).not.toHaveProperty("title"); expect(ready.fields).not.toHaveProperty("endDate");
+  });
+  it("recovers dates already stored in an older incomplete draft on the next answer", async () => {
+    const commands = service();
+    const draft = await commands.prepare(conversationId, "createProjectAction", { name: complete.name });
+    const stored = records.get(draft.id)!;
+    stored.suppliedFields = { name: complete.name, startDate: "2026-11-25T00:00:00.000Z", deadline: "2026-12-10T00:00:00.000Z" };
+    const ready = await commands.prepare(conversationId, "createProjectAction", { code: complete.code, priority: complete.priority });
+    expect(ready.status).toBe("ready"); expect(ready.fields).toMatchObject(complete);
+    expect(records.get(ready.id)?.suppliedFields?.startDate).toBe(complete.startDate);
+  });
+  it("normalizes nested optional dates and discriminated change arrays without altering instants or explicit values", async () => {
+    const schema = z.object({ range: scheduleFields, request: requestFields, changes: changeRequestSchema.shape.changes, enabled: z.boolean(), count: z.number(), members: z.array(z.string()) }).strict();
+    const { commands } = commandsFor("nested", schema);
+    const date = "2026-11-25T00:00:00.000Z", requestedAt = "2026-01-01T12:00:00Z";
+    const ready = await commands.prepare(conversationId, "nested", { range: { plannedStartDate: date, plannedFinishDate: null }, request: { origin: "original", requestedBy: "Admin", requestedAt }, changes: [{ kind: "add", tempId: "one", title: "Task", assigneeId: conversationId, estimateHours: 1, priority: "medium", plannedStartDate: date }, { kind: "remove", itemId: conversationId }], enabled: false, count: 0, members: [] });
+    expect(ready.status).toBe("ready");
+    expect(ready.fields).toMatchObject({ range: { plannedStartDate: "2026-11-25", plannedFinishDate: null }, request: { requestedAt }, changes: [{ plannedStartDate: "2026-11-25" }, { kind: "remove" }], enabled: false, count: 0, members: [] });
+  });
+  it("normalizes query calendar dates and leaves time-of-day inputs unchanged", async () => {
+    const { commands, execute } = commandsFor("report", manualEntrySchema.strict(), true);
+    const input = { itemId: conversationId, date: "2026-11-25T00:00:00.000Z", start: "09:30", end: "10:30", reason: "Correction" };
+    expect(await commands.query("report", input)).toMatchObject({ status: "read_result" });
+    expect(execute).toHaveBeenCalledWith({ ...input, date: "2026-11-25" });
+  });
+  it.each(["2026-02-30T00:00:00.000Z", "2026-11-25T23:30:00Z", "2026-11-25T00:00:00+05:30", "25/11/2026"])("asks for a valid calendar date rather than guessing from %s", async startDate => {
+    const { commands, execute } = commandsFor("saveSprintAction", sprintSchema.strict());
+    const draft = await commands.prepare(conversationId, "saveSprintAction", { name: "Sprint", startDate });
+    expect(draft.status).toBe("needs_input"); expect(draft.missing.map(m => m.field)).toContain("startDate"); expect(execute).not.toHaveBeenCalled();
+  });
+  it("does not guess which conflicting rescheduling flag was intended", async () => {
+    const { commands, execute } = commandsFor("saveSprintAction", sprintSchema.strict());
+    await expect(commands.prepare(conversationId, "saveSprintAction", { name: "Sprint", startDate: "2026-11-25", rescheduleWork: false, reschedulingAllowed: true })).rejects.toThrow(/contract/i);
+    expect(execute).not.toHaveBeenCalled(); expect(records.size).toBe(0);
+  });
+  it("explicitly replaces a legacy malformed nested draft while invalidating its earlier preview", async () => {
+    const { commands, execute } = commandsFor("nested", z.object({ name: z.string(), range: scheduleFields.strict() }).strict());
+    const draft = await commands.prepare(conversationId, "nested", { name: "Proposal", range: { plannedStartDate: "2026-11-25" } });
+    records.get(draft.id)!.suppliedFields = { name: "Proposal", range: { startDate: "2026-11-25T00:00:00.000Z" } };
+    const corrected = { name: "Proposal", range: { plannedStartDate: "2026-11-25", plannedFinishDate: "2026-11-26" } };
+    await expect(commands.prepare(conversationId, "nested", corrected)).rejects.toMatchObject({ replaceDraftRequired: true });
+    const before = structuredClone(records.get(draft.id));
+    await expect(commands.prepare(conversationId, "nested", { name: "Proposal", range: { anotherWrongDate: "2026-11-25" } }, true)).rejects.toThrow(/contract/i);
+    expect(records.get(draft.id)).toEqual(before);
+    const ready = await commands.prepare(conversationId, "nested", corrected, true);
+    expect(ready.id).toBe(draft.id); expect(ready.revision).toBe(draft.revision + 1); expect(ready.status).toBe("ready");
+    expect(ready.fields).toEqual(corrected); expect(execute).not.toHaveBeenCalled();
+    await expect(commands.confirm(conversationId, draft.id, draft.revision)).rejects.toThrow();
+    await commands.confirm(conversationId, ready.id, ready.revision); expect(execute).toHaveBeenCalledWith(corrected);
   });
 });

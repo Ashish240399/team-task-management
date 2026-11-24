@@ -11,7 +11,7 @@ import { defineOperation, type OperationDefinition } from "./operation-definitio
 import { AssistantError } from "./policy";
 
 const recordId = z.string().regex(/^[a-f\d]{24}$/i, "Choose an existing record");
-const calendarDate = z.string().refine(isCalendarDate, "Choose a valid calendar date");
+const calendarDate = z.string().refine(isCalendarDate, "Choose a valid calendar date").meta({ format: "date" });
 const dailyFields = z.object({ userId: recordId, date: calendarDate }).strict();
 const rangeFields = z.object({ from: calendarDate, to: calendarDate }).strict().superRefine((value, ctx) => {
   if (value.to < value.from) ctx.addIssue({ code: "custom", path: ["to"], message: "The end date must be on or after the start date" });

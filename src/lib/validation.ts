@@ -2,8 +2,8 @@ import { z } from "zod";
 import { isCalendarDate } from "./domain/sprints";
 
 const objectId = (msg: string) => z.string().regex(/^[0-9a-f]{24}$/i, msg);
-const isoDate = (msg: string) => z.string().regex(/^\d{4}-\d{2}-\d{2}$/, msg);
-const calendarDate = z.string().refine(isCalendarDate, "Pick a valid date");
+const isoDate = (msg: string) => z.string().regex(/^\d{4}-\d{2}-\d{2}$/, msg).refine(isCalendarDate, msg).meta({ format: "date" });
+const calendarDate = z.string().refine(isCalendarDate, "Pick a valid date").meta({ format: "date" });
 export const sprintSchema = z.object({ name: z.string().trim().min(1, "Enter a sprint name").max(100), startDate: calendarDate, rescheduleWork: z.boolean().default(false) });
 export const scheduleFields = z.object({
   sprintId: objectId("Pick a sprint").optional(),

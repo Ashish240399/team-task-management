@@ -21,6 +21,11 @@ describe("projectSchema (PRJ-2)", () => {
     expect(projectSchema.safeParse({ ...base, startDate: "" }).success).toBe(false);
     expect(projectSchema.safeParse({ ...base, deadline: "" }).success).toBe(false);
   });
+  it.each(["2026-02-30", "2026-13-01", "2026-11-31"])("rejects impossible calendar dates such as %s", date => {
+    expect(projectSchema.safeParse({ ...base, startDate: date }).success).toBe(false);
+    expect(projectSchema.safeParse({ ...base, startDate: "2026-01-01", deadline: date }).success).toBe(false);
+    expect(dateChangeSchema.safeParse({ field: "deadline", to: date, reason: "Client request" }).success).toBe(false);
+  });
   it("uppercases the code", () => {
     expect(projectSchema.parse(base).code).toBe("WEB");
   });

@@ -5,7 +5,7 @@ import type { CommandPreview } from "@/lib/assistant/command-contracts";
 import type { CommandRepository, CommandService, StoredCommand } from "@/server/assistant/commands";
 
 vi.mock("server-only", () => ({}));
-const h = vi.hoisted(() => ({ identity: vi.fn(), authorize: vi.fn(), acquire: vi.fn(), save: vi.fn(), latest: vi.fn(), release: vi.fn(), invoke: vi.fn(), createProject: vi.fn(), commands: undefined as unknown as CommandService }));
+const h = vi.hoisted(() => ({ identity: vi.fn(), authorize: vi.fn(), acquire: vi.fn(), save: vi.fn(), latest: vi.fn(), release: vi.fn(), invoke: vi.fn(), createProject: vi.fn(), saveSprint: vi.fn(), commands: undefined as unknown as CommandService }));
 vi.mock("@/server/auth", () => ({ UserError: class UserError extends Error {} }));
 vi.mock("@/server/assistant/identity", () => ({ assistantIdentity: h.identity, verifyAssistantIdentity: h.authorize }));
 vi.mock("@/server/assistant/store", () => ({ acquireConversation: h.acquire, saveReply: h.save, latestConversation: h.latest, releaseConversation: h.release, consumeRateLimit: vi.fn(), deleteConversation: vi.fn() }));
@@ -15,7 +15,7 @@ vi.mock("@/server/assistant/command-repository", () => ({ deleteConversationComm
 vi.mock("@/server/queries", () => ({ projectCards: vi.fn(), usersAdmin: vi.fn(), projectDetail: vi.fn(), itemDetail: vi.fn() }));
 vi.mock("@/server/work", () => ({ getSettings: async () => ({ timezone: "Asia/Kolkata" }) }));
 vi.mock("@/app/actions/projects", () => ({ createProjectAction: h.createProject, updateProjectAction: vi.fn(), changeProjectDateAction: vi.fn() }));
-vi.mock("@/app/actions/sprints", () => ({ sprintChoicesAction: vi.fn(), saveSprintAction: vi.fn(), deleteSprintAction: vi.fn() }));
+vi.mock("@/app/actions/sprints", () => ({ sprintChoicesAction: vi.fn(), saveSprintAction: h.saveSprint, deleteSprintAction: vi.fn() }));
 vi.mock("@/app/actions/items", () => ({ createItemAction: vi.fn(), updateItemAction: vi.fn(), proposeSubtaskAction: vi.fn(), approveProposalAction: vi.fn(), addCommentAction: vi.fn(), editCommentAction: vi.fn(), deleteCommentAction: vi.fn(), deleteItemAction: vi.fn() }));
 vi.mock("@/app/actions/planning", () => ({ previewChangeRequestAction: vi.fn(), applyChangeRequestAction: vi.fn(), reorderQueueAction: vi.fn(), setBlockedByAction: vi.fn() }));
 
@@ -49,6 +49,7 @@ beforeEach(() => {
   h.save.mockImplementation(async (_identity, _id, _lease, text, reply) => { messages.push({ role: "user", text, handoffs: [] }, { role: "assistant", ...reply }); });
   h.latest.mockImplementation(async () => ({ id: conversationId, messages: structuredClone(messages) }));
   h.createProject.mockResolvedValue({ ok: true, data: { id: projectId } });
+  h.saveSprint.mockResolvedValue({ ok: true, data: undefined });
   h.invoke.mockImplementation(async () => { throw new Error("The scripted provider must never be invoked for trusted confirmations"); });
   const owned = (command: StoredCommand, owner: typeof identity, conversation: string) => command.ownerId === owner.userId && command.sessionHash === owner.sessionHash && command.conversationId === conversation;
   const repository: CommandRepository = {
@@ -106,6 +107,48 @@ async function confirm(command: CommandPreview, transport: "typed" | "card") {
 }
 
 describe("project creation through conversation, real agent and command service", () => {
+  it("repairs model field mistakes within the same turn instead of asking the Admin to fix the contract", async () => {
+    h.invoke.mockResolvedValueOnce(scriptedPrepare({ ...fullPayload, projectDeadline: details.deadline }, "wrong-field"))
+      .mockResolvedValueOnce(scriptedPrepare({ ...fullPayload, startDate: `${details.startDate}T00:00:00.000Z`, deadline: `${details.deadline}T00:00:00.000Z` }, "repaired"));
+    const response = await POST(request({ message: "Create Demo Assistant test, code DEMO, medium priority, November 25 through December 10 2026" }));
+    expect(response.status).toBe(200);
+    const result = await response.json();
+    expect(result.command.status).toBe("ready"); expect(result.command.fields).toEqual(fullPayload);
+    const feedback = h.invoke.mock.calls[1][0].find((m: { role: string; text: string }) => m.role === "tool" && JSON.parse(m.text).status === "invalid_action_contract");
+    expect(JSON.parse(feedback.text)).toMatchObject({ status: "invalid_action_contract", operation: "createProjectAction", issues: [{ field: "projectDeadline" }], contract: { schema: { properties: { deadline: { format: "date" } } } } });
+    expect(result.messages.at(-1).text).not.toMatch(/unrecognized|projectDeadline/i);
+    expect(h.createProject).not.toHaveBeenCalled();
+    expect((await confirm(result.command, "typed")).command.status).toBe("succeeded");
+    expect(h.createProject).toHaveBeenCalledExactlyOnceWith(fullPayload);
+  });
+  it("creates the reported sprint using canonical values only after confirmation", async () => {
+    h.invoke.mockResolvedValueOnce({ calls: [{ id: "sprint", name: "prepare_admin_action", args: { operation: "saveSprintAction", fields: { projectId, name: "Sprint 1", startDate: "2026-11-26T00:00:00.000Z", reschedulingAllowed: false } } }] });
+    const response = await POST(request({ message: "Create Sprint 1 in Demo project starting November 26, 2026" }));
+    expect(response.status).toBe(200);
+    const result = await response.json(); expect(result.command.status).toBe("ready");
+    expect(h.saveSprint).not.toHaveBeenCalled();
+    expect((await confirm(result.command, "card")).command.status).toBe("succeeded");
+    expect(h.saveSprint).toHaveBeenCalledExactlyOnceWith(projectId, { name: "Sprint 1", startDate: "2026-11-26", rescheduleWork: false }, undefined);
+  });
+  it("bounds repeated model contract mistakes without writing or persisting a malformed command", async () => {
+    h.invoke.mockResolvedValue(scriptedPrepare({ name, inventedField: true }, "wrong-field"));
+    const response = await POST(request({ message: `Create project ${name}` }));
+    expect(response.status).toBe(429); expect(h.invoke).toHaveBeenCalledTimes(8);
+    expect(h.createProject).not.toHaveBeenCalled(); expect(records.size).toBe(0);
+  });
+  it("repairs an old nested draft in the same turn using explicit draft replacement", async () => {
+    const fields = { itemId: projectId, estimateHours: 2, approve: true, range: { plannedStartDate: "2026-11-26", plannedFinishDate: "2026-11-27" } };
+    const prior = await h.commands.prepare(conversationId, "approveProposalAction", fields);
+    const old = records.get(prior.id)!;
+    old.fields.range = { startDate: "2026-11-26T00:00:00.000Z" }; old.suppliedFields = structuredClone(old.fields); old.status = "needs_input";
+    h.invoke.mockResolvedValueOnce({ calls: [{ id: "patch", name: "prepare_admin_action", args: { operation: "approveProposalAction", fields } }] })
+      .mockResolvedValueOnce({ calls: [{ id: "replace", name: "prepare_admin_action", args: { operation: "approveProposalAction", fields, replaceDraft: true } }] });
+    const response = await POST(request({ conversationId, message: "Use November 26 through 27 for that proposal" }));
+    expect(response.status).toBe(200);
+    const result = await response.json();
+    expect(result.command.status).toBe("ready"); expect(result.command.id).toBe(prior.id); expect(result.command.fields).toEqual(fields);
+    expect(h.invoke).toHaveBeenCalledTimes(2); expect(h.createProject).not.toHaveBeenCalled();
+  });
   it.each(["typed", "card"] as const)("collects fields over three turns and executes once using %s confirmation", async transport => {
     const draft = await titleOnly();
     const ready = await collectDetails();

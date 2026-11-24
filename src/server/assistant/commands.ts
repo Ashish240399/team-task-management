@@ -8,6 +8,7 @@ import type { AssistantIdentity } from "./store";
 import type { OperationDefinition } from "./operation-definition";
 import { AssistantError } from "./policy";
 import { withAssistantAudit } from "./audit-context";
+import { normalizeOperationInput, OperationInputError } from "./operation-input";
 
 export type StoredCommand = CommandPreview & { suppliedFields?: Record<string, unknown>; ownerId: string; sessionHash: string; conversationId: string; fingerprint: string; createdAt: string; retainedUntil: string };
 export type CommandRepository = {
@@ -66,7 +67,7 @@ export function createCommandService(deps: Dependencies) {
   };
   const current = async (conversationId: string) => { await deps.authorize(); const command = await deps.repository.current(deps.identity, conversationId); return command ? publicPreview(command) : null; };
 
-  async function prepare(conversationId: string, operationId: string, patch: Record<string, unknown>) {
+  async function prepare(conversationId: string, operationId: string, patch: Record<string, unknown>, replaceDraft = false) {
     await deps.authorize();
     const operation = findOperation(operationId);
     if (operation.secretFields.some(key => key in patch)) throw new AssistantError("Enter passwords only in the secure inputs on the chat confirmation card.");
@@ -76,17 +77,22 @@ export function createCommandService(deps: Dependencies) {
     if (previous?.status === "unknown") throw new AssistantError("The last action has an uncertain outcome. Check the affected records before starting another action.", 409);
     const continuing = previous?.operation === operationId && ["needs_input", "ready", "stale"].includes(previous.status);
     const correcting = previous?.operation === operationId && previous.status === "failed";
-    const incoming = cleanFields(patch);
-    if (["createProjectAction", "updateProjectAction"].includes(operationId) && "title" in incoming && !("name" in incoming)) { incoming.name = incoming.title; delete incoming.title; }
+    const incoming = normalizeOperationInput(operation, cleanFields(patch));
     const editTarget = ({ updateProjectAction: "projectId", updateItemAction: "itemId", updateUserAction: "userId", saveSprintAction: "sprintId", approveProposalAction: "itemId" } as Record<string, string>)[operationId];
     const targetChanged = editTarget && previous && editTarget in incoming && incoming[editTarget] !== previous.fields[editTarget];
-    const merged = mergeFields((continuing || correcting) && !targetChanged ? previous!.suppliedFields ?? previous!.fields : {}, incoming);
+    let merged: Record<string, unknown>;
+    try {
+      merged = normalizeOperationInput(operation, mergeFields((continuing || correcting) && !targetChanged && !replaceDraft ? previous!.suppliedFields ?? previous!.fields : {}, incoming));
+    } catch (error) {
+      if (error instanceof OperationInputError) error.replaceDraftRequired = true;
+      throw error;
+    }
     // Keep the last server-derived proposal key only as acceptance provenance, never as an
     // Admin-supplied field. The context resets consent if the actual impact has changed.
     const previousDecision = !targetChanged && previous?.fields.decision && typeof previous.fields.decision === "object" ? previous.fields.decision as Record<string, unknown> : undefined;
     const decision = merged.decision && typeof merged.decision === "object" ? merged.decision as Record<string, unknown> : undefined;
     const hydrationInput = operationId === "approveProposalAction" && previousDecision?.impactKey && decision ? { ...merged, decision: { ...decision, impactKey: previousDecision.impactKey } } : merged;
-    const fields = await deps.context.hydrate(operationId, hydrationInput);
+    const fields = normalizeOperationInput(operation, await deps.context.hydrate(operationId, hydrationInput));
     if (decision?.scopeConfirmed === true && fields.decision && typeof fields.decision === "object" && (fields.decision as Record<string, unknown>).scopeConfirmed === false) decision.scopeConfirmed = false;
     const validated = validation(operation, fields);
     validated.missing.push(...await deps.context.requirements?.(operationId, fields) ?? []);
@@ -205,7 +211,7 @@ export function createCommandService(deps: Dependencies) {
     await deps.authorize();
     const operation = findOperation(operationId);
     if (!operation.readOnly || !operation.execute || operation.mode !== "action") throw new AssistantError("This operation requires a reviewed command; it cannot run as a query.");
-    const parsed = operation.schema.safeParse(input);
+    const parsed = operation.schema.safeParse(normalizeOperationInput(operation, cleanFields(input)));
     if (!parsed.success) return { status: "needs_input", missing: parsed.error.issues.map(issue => ({ field: issue.path.join("."), message: issue.message })) };
     const result = await operation.execute(parsed.data);
     if (!result.ok) return { status: "error", error: redactSecrets(result.error) };

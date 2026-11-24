@@ -14,7 +14,7 @@ import { accessOperations } from "./operations-access";
 import { csvReportOperations } from "./report-download";
 
 const recordId = z.string().regex(/^[a-f\d]{24}$/i, "Choose an existing record");
-const date = z.string().refine(isCalendarDate, "Choose a valid calendar date");
+const date = z.string().refine(isCalendarDate, "Choose a valid calendar date").meta({ format: "date" });
 const page = z.number().int().min(1).max(10000).default(1);
 const dateRange = z.object({ from: date, to: date, page }).strict().superRefine((value, ctx) => {
   if (value.to < value.from) ctx.addIssue({ code: "custom", path: ["to"], message: "The end date must be on or after the start date" });
