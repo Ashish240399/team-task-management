@@ -138,7 +138,7 @@ export const workOperations: OperationDefinition[] = [
   }),
   defineOperation({
     id: "fixCommitLinkAction", title: "Correct submitted commit link",
-    schema: z.object({ submissionId: id, commitIndex: z.number().int().min(0), url: commitUrl }).strict(),
+    schema: z.object({ submissionId: id, commitIndex: z.number().int().min(0).describe("Internal array position of the existing commit. Derive it from the selected link in the resolved submission; ask which existing commit link if ambiguous, never ask for an array index."), url: commitUrl }).strict(),
     execute: ({ submissionId, commitIndex, url }) => fixCommitLinkAction(submissionId, commitIndex, url),
   }),
 ];

@@ -1,6 +1,5 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { z } from "zod";
 import { commandPreviewSchema, type CommandPreview } from "@/lib/assistant/command-contracts";
 import { redactSecrets } from "@/lib/assistant/contracts";
 import { DB_UNREACHABLE_MESSAGE } from "@/lib/errors";
@@ -8,7 +7,7 @@ import type { AssistantIdentity } from "./store";
 import type { OperationDefinition } from "./operation-definition";
 import { AssistantError } from "./policy";
 import { withAssistantAudit } from "./audit-context";
-import { normalizeOperationInput, OperationInputError } from "./operation-input";
+import { normalizeOperationInput, operationInputSchema, OperationInputError, referenceField } from "./operation-input";
 
 export type StoredCommand = CommandPreview & { suppliedFields?: Record<string, unknown>; ownerId: string; sessionHash: string; conversationId: string; fingerprint: string; createdAt: string; retainedUntil: string };
 export type CommandRepository = {
@@ -20,7 +19,7 @@ export type CommandRepository = {
 };
 export type CommandContext = {
   hydrate(operation: string, fields: Record<string, unknown>): Promise<Record<string, unknown>>;
-  inspect(operation: string, fields: Record<string, unknown>): Promise<{ fingerprint: string; labels: Record<string, string>; details?: { label: string; value: string }[] }>;
+  inspect(operation: string, fields: Record<string, unknown>): Promise<{ fingerprint: string; labels: Record<string, string>; details?: { label: string; value: string }[]; displayValues?: Record<string, string> }>;
   requirements?(operation: string, fields: Record<string, unknown>): Promise<{ field: string; message: string }[]>;
 };
 export type CommandOutcome = { command: CommandPreview; sensitiveResult?: string; browser?: "push" | "export" | "csv"; signedOut?: boolean };
@@ -52,8 +51,9 @@ function validation(operation: OperationDefinition, fields: Record<string, unkno
   const issues = parsed.success ? [] : parsed.error.issues.filter(issue => !operation.secretFields.includes(String(issue.path[0])));
   const missing = issues.map(issue => {
     const value = issue.path.reduce<unknown>((value, key) => value && typeof value === "object" ? (value as Record<PropertyKey, unknown>)[key] : undefined, fields);
-    const label = labelFor(String(issue.path.at(-1) ?? "input"));
-    return { field: issue.path.join(".") || "input", message: value === undefined && issue.path.length ? `What is the ${label}${issue.path.length > 1 ? ` (${issue.path.slice(0, -1).join(".")})` : ""}?` : `${label}: ${issue.message}` };
+    const key = String(issue.path.at(-1) ?? "input");
+    const label = referenceField(key)?.label ?? (key === "commitIndex" ? "existing commit link to correct" : labelFor(key));
+    return { field: issue.path.join(".") || "input", message: issue.code === "custom" ? issue.message : value === undefined && issue.path.length ? `What is the ${label}${issue.path.length > 1 ? ` (${issue.path.slice(0, -1).join(".")})` : ""}?` : `${label}: ${issue.message}` };
   });
   const normalized = Object.fromEntries(Object.entries(parsed.success ? parsed.data : fields).filter(([key]) => key in operation.schema.shape && !operation.secretFields.includes(key)));
   return { missing, fields: normalized };
@@ -78,7 +78,7 @@ export function createCommandService(deps: Dependencies) {
     const continuing = previous?.operation === operationId && ["needs_input", "ready", "stale"].includes(previous.status);
     const correcting = previous?.operation === operationId && previous.status === "failed";
     const incoming = normalizeOperationInput(operation, cleanFields(patch));
-    const editTarget = ({ updateProjectAction: "projectId", updateItemAction: "itemId", updateUserAction: "userId", saveSprintAction: "sprintId", approveProposalAction: "itemId" } as Record<string, string>)[operationId];
+    const editTarget = ({ updateProjectAction: "projectId", updateItemAction: "itemId", updateUserAction: "userId", saveSprintAction: "sprintId", approveProposalAction: "itemId", adminEditLogAction: "logId", requestCorrectionAction: "logId", convertDependencyAction: "dependencyId", fixCommitLinkAction: "submissionId" } as Record<string, string>)[operationId];
     const targetChanged = editTarget && previous && editTarget in incoming && incoming[editTarget] !== previous.fields[editTarget];
     let merged: Record<string, unknown>;
     try {
@@ -104,7 +104,7 @@ export function createCommandService(deps: Dependencies) {
       revision: continuing ? previous!.revision + 1 : 1, status: validated.missing.length ? "needs_input" : "ready",
       fields: validated.fields, missing: validated.missing,
       suppliedFields: Object.fromEntries(Object.entries(merged).filter(([key]) => key in operation.schema.shape && !operation.secretFields.includes(key))),
-      display: [...Object.entries(validated.fields).map(([key, value]) => ({ label: labelFor(key), value: typeof value === "string" && context.labels[value] ? `${context.labels[value]} (${value})` : Array.isArray(value) ? value.map(v => context.labels[String(v)] ?? (typeof v === "object" ? JSON.stringify(v) : String(v))).join(", ") || "None" : typeof value === "object" ? JSON.stringify(value) : String(value) })), ...context.details ?? []],
+      display: [...Object.entries(validated.fields).map(([key, value]) => ({ label: referenceField(key)?.label ?? (key === "commitIndex" ? "existing commit link to correct" : labelFor(key)), value: context.displayValues?.[key] ?? (typeof value === "string" && context.labels[value] ? context.labels[value] : Array.isArray(value) ? value.map(v => context.labels[String(v)] ?? (typeof v === "object" ? JSON.stringify(v) : String(v))).join(", ") || "None" : typeof value === "object" ? JSON.stringify(value) : String(value)) })), ...context.details ?? []],
       secretFields: [...operation.secretFields], secureInputs: operation.secretFields.map(name => ({ name, label: labelFor(name), required: !operation.schema.shape[name]?.safeParse(undefined).success })),
       ...(operation.browser ? { browser: operation.browser } : {}), expiresAt: new Date(now.getTime() + 10 * 60000).toISOString(),
       ownerId: deps.identity.userId, sessionHash: deps.identity.sessionHash, conversationId, fingerprint: context.fingerprint,
@@ -202,10 +202,10 @@ export function createCommandService(deps: Dependencies) {
   }
   function describe(operationId: string) {
     const operation = findOperation(operationId);
-    const schema = z.toJSONSchema(operation.schema, { unrepresentable: "any" }) as { properties?: Record<string, unknown>; required?: string[] };
+    const schema = operationInputSchema(operation);
     for (const name of operation.secretFields) if (schema.properties) delete schema.properties[name];
     if (schema.required) schema.required = schema.required.filter(key => !operation.secretFields.includes(key));
-    return { operation: operation.id, title: operation.title, schema, secureInputs: operation.secretFields.length ? "Secrets are collected only by the secure confirmation card, never ask for them in a message." : undefined };
+    return { operation: operation.id, title: operation.title, readOnly: !!operation.readOnly, schema, instruction: "Use only these UI inputs. Resolve record selectors from names/titles. Omit defaulted and optional fields unless supplied. For edits, prepare only the target and changed fields; the server preserves existing values. Always prepare known fields before asking for more; validation also checks conditional requirements that JSON Schema cannot express.", secureInputs: operation.secretFields.length ? "Secrets are collected only by the secure confirmation card, never ask for them in a message." : undefined };
   }
   async function query(operationId: string, input: Record<string, unknown>) {
     await deps.authorize();

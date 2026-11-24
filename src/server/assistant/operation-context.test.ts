@@ -119,6 +119,46 @@ describe("operation edit hydration", () => {
 });
 
 describe("reference and state snapshots", () => {
+  it("preserves existing sprint fields on edits without inheriting rescheduling consent", async () => {
+    db.models.Sprint.rows = [{ _id: otherId, projectId, name: "Sprint 1", startDate: "2026-11-26", rescheduleWork: true }];
+    expect(await createOperationContext(admin).hydrate("saveSprintAction", { sprintId: otherId, startDate: "2026-11-30" })).toEqual({ sprintId: otherId, projectId, name: "Sprint 1", startDate: "2026-11-30" });
+  });
+
+  it.each(["adminEditLogAction", "requestCorrectionAction"])("%s preserves the selected entry's date and unchanged time in IST", async operation => {
+    db.models.TimeLog.rows = [{ _id: otherId, startedAt: new Date("2026-11-25T23:30:00Z"), endedAt: new Date("2026-11-26T00:30:00Z"), reason: "Old reason" }];
+    expect(await createOperationContext(admin).hydrate(operation, { logId: otherId, end: "07:00" })).toEqual({ logId: otherId, date: "2026-11-26", start: "05:00", end: "07:00" });
+  });
+
+  it("preserves the current username and a converted dependency's title like the UI", async () => {
+    db.models.User.rows = [{ _id: ownerId, username: "current-admin" }];
+    db.models.Dependency.rows = [{ _id: otherId, description: "Implement the billing endpoint" }];
+    const context = createOperationContext(admin);
+    expect(await context.hydrate("changeOwnCredentialsAction", {})).toEqual({ username: "current-admin" });
+    expect(await context.hydrate("changeOwnCredentialsAction", { username: "new-admin" })).toEqual({ username: "new-admin" });
+    expect(await context.hydrate("convertDependencyAction", { dependencyId: otherId })).toEqual({ dependencyId: otherId, title: "Implement the billing endpoint" });
+  });
+
+  it("preserves effective settings defaults when no settings row has been saved", async () => {
+    db.models.Settings.rows = [];
+    expect(await createOperationContext(admin).hydrate("updateSettingsAction", { deadlineBufferDays: 0 })).toEqual({ autoPauseHours: 10, deadlineBufferDays: 0, overEstimateRemainderPct: 25, withinEstimateTolerancePct: 10, defaultHoursPerDay: 8, defaultWorkDays: [1, 2, 3, 4, 5] });
+  });
+
+  it("invalidates a credential edit when the server-hydrated username changes", async () => {
+    db.models.User.rows = [{ _id: ownerId, username: "current-admin" }];
+    const context = createOperationContext(admin);
+    const before = await context.inspect("changeOwnCredentialsAction", { username: "current-admin" });
+    db.models.User.rows[0].username = "updated-admin";
+    expect((await context.inspect("changeOwnCredentialsAction", { username: "current-admin" })).fingerprint).not.toBe(before.fingerprint);
+  });
+
+  it("selects a submission's only commit without asking for its internal array position", async () => {
+    db.models.Submission.rows = [{ _id: otherId, commits: [{ url: "https://github.com/a/b/commit/1234567" }] }];
+    const context = createOperationContext(admin);
+    expect(await context.hydrate("fixCommitLinkAction", { submissionId: otherId, url: "https://github.com/a/b/commit/abcdef0" })).toEqual({ submissionId: otherId, commitIndex: 0, url: "https://github.com/a/b/commit/abcdef0" });
+    db.models.Submission.rows[0].commits = [{ url: "first" }, { url: "second" }];
+    expect(await context.hydrate("fixCommitLinkAction", { submissionId: otherId })).not.toHaveProperty("commitIndex");
+  });
+
   it("never overlaps database loads while inspecting records in one transaction", async () => {
     db.models.Project.rows = [project];
     let active = 0;

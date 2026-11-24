@@ -36,6 +36,40 @@ beforeEach(() => {
 const complete = { name: "Demo Assistant test", code: "DEMO", startDate: "2026-11-25", deadline: "2026-12-10", priority: "medium" };
 
 describe("conversational Admin commands", () => {
+  it("reuses the proposed estimate when a rejection draft is changed to approval", async () => {
+    const commands = createCommandService({ identity, authorize, repository: repo,
+      context: { hydrate: async (_op, fields) => ({ estimateHours: 4, ...fields }), inspect: async () => ({ fingerprint, labels: {} }) },
+      operations: [defineOperation({ id: "approveProposalAction", title: "Review proposal", schema: z.object({ itemId: z.string(), approve: z.boolean(), estimateHours: z.number().default(0), note: z.string().optional() }).superRefine((v, ctx) => {
+        if (!v.approve && !v.note) ctx.addIssue({ code: "custom", path: ["note"], message: "Give a rejection reason" });
+        if (v.approve && v.estimateHours <= 0) ctx.addIssue({ code: "custom", path: ["estimateHours"], message: "Set an estimate" });
+      }), execute: async () => ({ ok: true, data: undefined }) })],
+    });
+    await commands.prepare(conversationId, "approveProposalAction", { itemId: conversationId, approve: false });
+    const approval = await commands.prepare(conversationId, "approveProposalAction", { approve: true });
+    expect(approval.status).toBe("ready");
+    expect(approval.fields.estimateHours).toBe(4);
+  });
+
+  it.each(["adminEditLogAction", "requestCorrectionAction"])("%s discards explicit corrections when selecting a different entry", async operation => {
+    const commands = createCommandService({ identity, authorize, repository: repo,
+      context: { hydrate: async (_op, fields) => ({ date: fields.logId === "A" ? "2026-11-25" : "2026-11-26", start: fields.logId === "A" ? "09:00" : "10:00", end: "11:00", ...fields }), inspect: async () => ({ fingerprint, labels: {} }) },
+      operations: [defineOperation({ id: operation, title: "Edit time", schema: z.object({ logId: z.string(), date: z.string(), start: z.string(), end: z.string(), reason: z.string() }).strict(), execute: async () => ({ ok: true, data: undefined }) })],
+    });
+    await commands.prepare(conversationId, operation, { logId: "A", start: "08:00", reason: "Correction for A" });
+    const other = await commands.prepare(conversationId, operation, { logId: "B" });
+    expect(other.fields).toEqual({ logId: "B", date: "2026-11-26", start: "10:00", end: "11:00" });
+    expect(other.missing.map(m => m.field)).toEqual(["reason"]);
+  });
+
+  it("shows resolved names in the review card instead of database field labels", async () => {
+    const commands = createCommandService({ identity, authorize, repository: repo,
+      context: { hydrate: async (_op, fields) => fields, inspect: async () => ({ fingerprint, labels: { [conversationId]: "Accounts" } }) },
+      operations: [defineOperation({ id: "project", title: "Project", schema: z.object({ projectId: z.string() }), execute: async () => ({ ok: true, data: undefined }) })],
+    });
+    const draft = await commands.prepare(conversationId, "project", { projectId: conversationId });
+    expect(draft.display).toEqual([{ label: "project name or code", value: "Accounts" }]);
+  });
+
   it("asks for exactly the missing project fields instead of opening a form or writing", async () => {
     const draft = await service().prepare(conversationId, "createProjectAction", { name: "Demo Assistant test" });
     expect(draft.status).toBe("needs_input");

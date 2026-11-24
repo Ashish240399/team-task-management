@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { formatInTimeZone } from "date-fns-tz";
 import { UserError, type CurrentUser } from "@/server/auth";
 import { connectDb } from "@/server/db";
 import { Project, User, WorkItem, Sprint, Issue, Comment, Dependency, TimeLog, TimeCorrection, Submission, Leave, Notification, Settings } from "@/server/models";
@@ -8,7 +9,9 @@ import { projectEditSchema, itemSchema, userUpdateSchema, settingsSchema, sprint
 import { proposalImpact, type ProposalPlan } from "@/lib/domain/proposals";
 import { isCalendarDate, rollupSchedule, sprintPhases } from "@/lib/domain/sprints";
 import { validateSprintDraft } from "@/server/sprints";
+import { getSettings } from "@/server/work";
 import { AssistantError } from "./policy";
+import { referenceField } from "./operation-input";
 
 const recordId = z.string().regex(/^[a-f\d]{24}$/i, "Choose an existing record");
 const kinds = ["projects", "users", "items", "sprints", "issues", "comments", "dependencies", "timeLogs", "timeCorrections", "submissions", "leaves", "notifications"] as const;
@@ -130,17 +133,11 @@ export async function resolveAdminReference(user: CurrentUser, input: z.input<ty
   });
 }
 
-const idKinds: Record<string, Kind> = {
-  projectId: "projects", itemId: "items", workItemId: "items", parentId: "items", assigneeId: "users", memberIds: "users", sprintId: "sprints", commentId: "comments",
-  issueId: "issues", dependencyId: "dependencies", depId: "dependencies", logId: "timeLogs", timeLogId: "timeLogs", correctionId: "timeCorrections", submissionId: "submissions",
-  leaveId: "leaves", notificationIds: "notifications", orderedItemIds: "items", blockerIds: "items", blockedByItemIds: "items", userId: "users", providerId: "users",
-  requesterId: "users", authorId: "users", developerId: "users", qaUserId: "users", providerItemId: "items",
-};
 function references(fields: Row, depth = 0): [Kind, string][] {
   if (depth > 8) throw new AssistantError("This action has too many nested fields.");
   const found: [Kind, string][] = [];
   for (const [key, value] of Object.entries(fields)) {
-    const kind = Object.hasOwn(idKinds, key) ? idKinds[key] : undefined;
+    const kind = referenceField(key)?.kind;
     if (kind) for (const entry of Array.isArray(value) ? value : [value]) if (validId(entry)) found.push([kind, entry]);
     if (Array.isArray(value)) {
       for (const entry of value) if (entry && typeof entry === "object") found.push(...references(entry as Row, depth + 1));
@@ -216,6 +213,37 @@ export function createOperationContext(user: CurrentUser) {
   return {
     async hydrate(operation: string, fields: Row): Promise<Row> {
       assertAdmin(user);
+      if (operation === "saveSprintAction" && validId(fields.sprintId)) {
+        await connectDb();
+        const sprint = await load("sprints", fields.sprintId, user);
+        return { ...pick(sprint, ["projectId", "name", "startDate"]), ...fields };
+      }
+      if (["adminEditLogAction", "requestCorrectionAction"].includes(operation) && validId(fields.logId)) {
+        await connectDb();
+        const log = await load("timeLogs", fields.logId, user);
+        const current: Row = {};
+        // Match the existing time-entry UI: these controls use IST, including the date.
+        if (typeof log.startedAt === "string") {
+          current.date = formatInTimeZone(log.startedAt, "Asia/Kolkata", "yyyy-MM-dd");
+          current.start = formatInTimeZone(log.startedAt, "Asia/Kolkata", "HH:mm");
+        }
+        if (typeof log.endedAt === "string") current.end = formatInTimeZone(log.endedAt, "Asia/Kolkata", "HH:mm");
+        return { ...current, ...fields };
+      }
+      if (operation === "changeOwnCredentialsAction") {
+        await connectDb();
+        return { ...pick(await load("users", user.id, user), ["username"]), ...fields };
+      }
+      if (operation === "convertDependencyAction" && validId(fields.dependencyId)) {
+        await connectDb();
+        const dependency = await load("dependencies", fields.dependencyId, user);
+        return { ...(typeof dependency.description === "string" ? { title: dependency.description.slice(0, 80) } : {}), ...fields };
+      }
+      if (operation === "fixCommitLinkAction" && validId(fields.submissionId)) {
+        await connectDb();
+        const submission = await load("submissions", fields.submissionId, user);
+        return { ...(Array.isArray(submission.commits) && submission.commits.length === 1 ? { commitIndex: 0 } : {}), ...fields };
+      }
       if (operation === "approveProposalAction" && validId(fields.itemId)) {
         await connectDb();
         const item = await load("items", fields.itemId, user);
@@ -245,7 +273,7 @@ export function createOperationContext(user: CurrentUser) {
       }
       if (operation === "updateSettingsAction") {
         await connectDb();
-        return { ...pick(await settings() ?? {}, Object.keys(settingsSchema.shape)), ...fields };
+        return { ...pick(await getSettings(), Object.keys(settingsSchema.shape)), ...fields };
       }
       return { ...fields };
     },
@@ -254,6 +282,7 @@ export function createOperationContext(user: CurrentUser) {
       await connectDb();
       const sprint = await sprintReview(operation, fields);
       const refs = references(fields);
+      if (operation === "changeOwnCredentialsAction") refs.push(["users", user.id]);
       for (const update of sprint?.draft?.scheduleUpdates ?? []) if (validId(update.id)) refs.push(["items", update.id]);
       if (operation === "approveProposalAction" && validId(fields.itemId)) {
         const item = await load("items", fields.itemId, user);
@@ -288,6 +317,12 @@ export function createOperationContext(user: CurrentUser) {
       const calendar = await calendarSnapshot(dates, records.filter(([key]) => key.startsWith("users:")).map(([, row]) => String(row._id)));
       const state = { operation, records, calendar, settings: await settings(), sprintDraft: sprint?.draft ?? null, sprintError: sprint?.error ?? null, ...(timerOperations.has(operation) ? { runningTimer: await running(user) } : {}) };
       const details: { label: string; value: string }[] = [];
+      const displayValues: Record<string, string> = {};
+      if (operation === "fixCommitLinkAction" && validId(fields.submissionId) && typeof fields.commitIndex === "number") {
+        const submission = visited.get(`submissions:${fields.submissionId}`);
+        const commit = Array.isArray(submission?.commits) ? object(submission.commits[fields.commitIndex]) : undefined;
+        if (typeof commit?.url === "string") displayValues.commitIndex = commit.url;
+      }
       if (sprint?.draft) {
         const { workingDates, scheduleUpdates } = sprint.draft;
         const phases = sprintPhases(workingDates);
@@ -304,7 +339,7 @@ export function createOperationContext(user: CurrentUser) {
           details.push({ label: `Shift: ${labels[update.id] ?? update.id}`, value: `${current?.plannedStartDate ?? "unplanned"} through ${current?.plannedFinishDate ?? "unplanned"} → ${update.plannedStartDate} through ${update.plannedFinishDate}` });
         }
       } else if (sprint?.error) details.push({ label: "Sprint validation", value: sprint.error });
-      return { fingerprint: createHash("sha256").update(JSON.stringify(plain(state))).digest("hex"), labels, details };
+      return { fingerprint: createHash("sha256").update(JSON.stringify(plain(state))).digest("hex"), labels, details, displayValues };
     },
     async requirements(operation: string, fields: Row): Promise<{ field: string; message: string }[]> {
       assertAdmin(user);

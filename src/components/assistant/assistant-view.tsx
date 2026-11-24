@@ -65,6 +65,10 @@ export function AssistantView({ availability, adminName }: { availability: Assis
   const inFlight = useRef(false);
   const controller = useRef<AbortController | null>(null);
   const messages = conversation?.messages ?? [];
+  const command = conversation?.command;
+  // The server writes this exact result as the decision's assistant message.
+  // Once a later turn arrives, keep the receipt in history instead of pinning the old form.
+  const showCommand = command && (!["succeeded", "cancelled", "awaiting_browser"].includes(command.status) || messages.at(-1)?.text === command.result?.text);
 
   useEffect(() => {
     const abort = new AbortController();
@@ -179,7 +183,7 @@ export function AssistantView({ availability, adminName }: { availability: Assis
             <div ref={end} />
           </div>
 
-          {conversation?.command && <div className="border-t p-4 sm:px-6"><CommandCard command={conversation.command} conversationId={conversation.id} busy={busy || loading || clearing} onDecision={decide} /></div>}
+          {showCommand && conversation && <div className="border-t p-4 sm:px-6"><CommandCard command={command} conversationId={conversation.id} busy={busy || loading || clearing} onDecision={decide} /></div>}
           {sensitiveResult && <div className="border-t p-4 sm:px-6"><SensitiveResult value={sensitiveResult} onClose={() => setSensitiveResult(null)} /></div>}
 
           <form className="space-y-2 border-t p-4 sm:px-6" onSubmit={event => { event.preventDefault(); void send(); }}>

@@ -69,6 +69,11 @@ describe("project action adapters", () => {
     expect(actions.createProjectAction).not.toHaveBeenCalled();
   });
 
+  it("rejects a proposal with only the selected proposal and a reason", async () => {
+    await operation("approveProposalAction").execute!({ itemId, approve: false, note: "Out of scope" });
+    expect(actions.approveProposalAction).toHaveBeenCalledExactlyOnceWith(itemId, 0, false, "Out of scope", undefined, undefined);
+  });
+
   it("collects sprint and development dates before creating a root task", async () => {
     const input = { projectId, title: "Ship", priority: "high", assigneeId: userId, estimateHours: 1 };
     const adapter = operation("createItemAction");

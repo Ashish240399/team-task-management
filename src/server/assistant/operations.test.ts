@@ -37,6 +37,65 @@ function operation(id: string) {
 beforeEach(() => { vi.clearAllMocks(); mocks.adminActor.mockResolvedValue(admin); });
 
 describe("executable Admin operation registry", () => {
+  it.each(adminOperations.map(adapter => ({ id: adapter.id })))("$id describes inputs without requiring optional, defaulted or secure fields", ({ id }) => {
+    const commands = createCommandService({ identity: { userId, sessionHash: "session" }, authorize: mocks.adminActor, operations: adminOperations,
+      repository: { current: vi.fn(), get: vi.fn(), save: vi.fn(), claim: vi.fn(), finish: vi.fn() }, context: { hydrate: vi.fn(), inspect: vi.fn() } });
+    const contract = commands.describe(id).schema;
+    const required = contract.required ?? [];
+    for (const [key, field] of Object.entries(operation(id).schema.shape)) {
+      if (field.safeParse(undefined).success || operation(id).secretFields.includes(key)) expect(required, `${id}.${key} must not be requested`).not.toContain(key);
+    }
+  });
+
+  it("retains numeric constraints while advertising defaults as optional inputs", () => {
+    const commands = createCommandService({ identity: { userId, sessionHash: "session" }, authorize: mocks.adminActor, operations: adminOperations,
+      repository: { current: vi.fn(), get: vi.fn(), save: vi.fn(), claim: vi.fn(), finish: vi.fn() }, context: { hydrate: vi.fn(), inspect: vi.fn() } });
+    const schema = commands.describe("createItemAction").schema;
+    expect(schema.properties?.estimateHours).toMatchObject({ type: "number", maximum: 500 });
+    expect(schema.required).not.toEqual(expect.arrayContaining(["description", "qaRequired", "rescheduleSubtasks"]));
+    const changeSchema = commands.describe("applyChangeRequestAction").schema;
+    const nested = changeSchema.properties?.changes as { items: { oneOf: { required?: string[] }[] } };
+    expect(nested.items.oneOf[0].required).not.toContain("tempId");
+  });
+
+  it.each(["previewChangeRequestAction", "applyChangeRequestAction"])("%s generates temporary row keys instead of asking the Admin", id => {
+    const input = { changes: [{ kind: "add", title: "New task" }, { kind: "add", tempId: "assistant-add-1", title: "Other task" }] };
+    const normalized = normalizeOperationInput(operation(id), input);
+    const rows = normalized.changes as { tempId: string }[];
+    expect(rows[0].tempId).toBeTruthy();
+    expect(rows[0].tempId).not.toBe(rows[1].tempId);
+    expect(rows[1].tempId).toBe("assistant-add-1");
+    expect(normalizeOperationInput(operation(id), input)).toEqual(normalized);
+    expect(input.changes[0]).not.toHaveProperty("tempId");
+  });
+
+  it.each([
+    { id: "createIssueAction", fields: { itemId: projectId, title: "Broken button" }, defaults: { description: "", severity: "medium" } },
+    { id: "saveSprintAction", fields: { projectId, name: "Sprint 1", startDate: "2026-11-26" }, defaults: { rescheduleWork: false } },
+    { id: "createUserAction", fields: { name: "Sam", username: "sam", roles: ["member"] }, defaults: { capacityHoursPerDay: 8 } },
+    { id: "addLeaveAction", fields: { userId: null, from: "2026-11-26", to: "2026-11-26" }, defaults: { note: "" } },
+    { id: "markReadAction", fields: {}, defaults: {} },
+    { id: "pauseTimerAction", fields: {}, defaults: {} },
+  ])("$id asks no extra questions when its actual UI inputs are complete", async ({ id, fields, defaults }) => {
+    const commands = createCommandService({ identity: { userId, sessionHash: "session" }, authorize: mocks.adminActor, operations: adminOperations,
+      repository: { current: vi.fn(), get: vi.fn(), save: vi.fn(), claim: vi.fn(), finish: vi.fn() }, context: { hydrate: async (_op, f) => f, inspect: async () => ({ fingerprint: "state", labels: {} }) } });
+    const draft = await commands.prepare(projectId, id, fields);
+    expect(draft.status).toBe("ready");
+    expect(draft.missing).toEqual([]);
+    expect(draft.fields).toMatchObject(defaults);
+  });
+
+  it("asks for reference names and preserves conditional business questions", async () => {
+    const commands = createCommandService({ identity: { userId, sessionHash: "session" }, authorize: mocks.adminActor, operations: adminOperations,
+      repository: { current: vi.fn(), get: vi.fn(), save: vi.fn(), claim: vi.fn(), finish: vi.fn() }, context: { hydrate: async (_op, f) => f, inspect: async () => ({ fingerprint: "state", labels: {} }) } });
+    const missingTarget = await commands.prepare(projectId, "deleteItemAction", {});
+    expect(missingTarget.missing).toEqual([{ field: "itemId", message: "What is the task or subtask title?" }]);
+    const conditional = await commands.prepare(projectId, "dependencyAction", { dependencyId: projectId, action: "deliver" });
+    expect(conditional.missing).toEqual([{ field: "note", message: "Add a note about what you delivered" }]);
+    const commit = await commands.prepare(projectId, "fixCommitLinkAction", { submissionId: projectId, url: "https://github.com/a/b/commit/1234567" });
+    expect(commit.missing).toEqual([{ field: "commitIndex", message: "What is the existing commit link to correct?" }]);
+  });
+
   it.each(adminOperations.map(adapter => ({ id: adapter.id })))("$id sends unknown fields back for contract repair before hydration or execution", async ({ id }) => {
     const hydrate = vi.fn(); const save = vi.fn();
     const commands = createCommandService({ identity: { userId, sessionHash: "session" }, authorize: mocks.adminActor, operations: adminOperations,
@@ -52,7 +111,7 @@ describe("executable Admin operation registry", () => {
     ...["saveSprintAction"].map(id => ({ id, fields: { startDate: "2026-11-26T00:00:00.000Z" }, expected: { startDate: "2026-11-26" } })),
     ...["createItemAction", "updateItemAction", "proposeSubtaskAction", "convertDependencyAction"].map(id => ({ id, fields: { plannedStartDate: "2026-11-26T00:00:00.000Z", plannedFinishDate: "2026-11-27T00:00:00.000Z" }, expected: { plannedStartDate: "2026-11-26", plannedFinishDate: "2026-11-27" } })),
     { id: "approveProposalAction", fields: { range: { plannedStartDate: "2026-11-26T00:00:00.000Z", plannedFinishDate: "2026-11-27T00:00:00.000Z" } }, expected: { range: { plannedStartDate: "2026-11-26", plannedFinishDate: "2026-11-27" } } },
-    ...["previewChangeRequestAction", "applyChangeRequestAction"].map(id => ({ id, fields: { changes: [{ kind: "add", plannedStartDate: "2026-11-26T00:00:00.000Z", plannedFinishDate: "2026-11-27T00:00:00.000Z" }] }, expected: { changes: [{ kind: "add", plannedStartDate: "2026-11-26", plannedFinishDate: "2026-11-27" }] } })),
+    ...["previewChangeRequestAction", "applyChangeRequestAction"].map(id => ({ id, fields: { changes: [{ kind: "add", plannedStartDate: "2026-11-26T00:00:00.000Z", plannedFinishDate: "2026-11-27T00:00:00.000Z" }] }, expected: { changes: [{ kind: "add", tempId: "assistant-add-1", plannedStartDate: "2026-11-26", plannedFinishDate: "2026-11-27" }] } })),
     ...["addManualEntryAction", "requestCorrectionAction", "adminEditLogAction", "dailyReport", "exportDailyReportCsv"].map(id => ({ id, fields: { date: "2026-11-26T00:00:00.000Z" }, expected: { date: "2026-11-26" } })),
     ...["addLeaveAction", "timesheet", "teamScorecard", "exportTimesheetCsv", "exportTeamScorecardCsv"].map(id => ({ id, fields: { from: "2026-11-26T00:00:00.000Z", to: "2026-11-27T00:00:00.000Z" }, expected: { from: "2026-11-26", to: "2026-11-27" } })),
   ])("$id normalizes its actual calendar contract without changing the source input", ({ id, fields, expected }) => {

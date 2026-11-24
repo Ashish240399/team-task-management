@@ -10,6 +10,73 @@ type SchemaNode = {
 };
 type ContractIssue = { field: string; message: string };
 
+/** Record selectors are names/titles in the UI; only server tools handle their IDs. */
+export const referenceFields = {
+  projectId: { kind: "projects", label: "project name or code" },
+  sprintId: { kind: "sprints", label: "sprint name" },
+  itemId: { kind: "items", label: "task or subtask title" },
+  workItemId: { kind: "items", label: "task or subtask title" },
+  parentId: { kind: "items", label: "parent task title" },
+  providerItemId: { kind: "items", label: "provider task title" },
+  assigneeId: { kind: "users", label: "assignee name" },
+  memberIds: { kind: "users", label: "project members" },
+  userId: { kind: "users", label: "teammate name" },
+  providerId: { kind: "users", label: "provider name" },
+  requesterId: { kind: "users", label: "requester name" },
+  authorId: { kind: "users", label: "author name" },
+  developerId: { kind: "users", label: "developer name" },
+  qaUserId: { kind: "users", label: "QA teammate name" },
+  commentId: { kind: "comments", label: "comment text and task" },
+  issueId: { kind: "issues", label: "issue number or title" },
+  dependencyId: { kind: "dependencies", label: "dependency description" },
+  depId: { kind: "dependencies", label: "dependency description" },
+  logId: { kind: "timeLogs", label: "time entry (task and date)" },
+  timeLogId: { kind: "timeLogs", label: "time entry (task and date)" },
+  correctionId: { kind: "timeCorrections", label: "time correction (task and date)" },
+  submissionId: { kind: "submissions", label: "submission (task or commit link)" },
+  leaveId: { kind: "leaves", label: "leave or holiday (name and dates)" },
+  notificationIds: { kind: "notifications", label: "notifications" },
+  orderedItemIds: { kind: "items", label: "task titles in the desired order" },
+  blockerIds: { kind: "items", label: "blocking task titles" },
+  blockedByItemIds: { kind: "items", label: "blocking task titles" },
+} as const;
+export function referenceField(key: string) {
+  return Object.hasOwn(referenceFields, key) ? referenceFields[key as keyof typeof referenceFields] : undefined;
+}
+
+/** Keep numeric/enum output hints, but derive required inputs from Zod's input contract.
+ * Output schemas mark defaulted fields as required, which makes the bot ask for them.
+ */
+export function operationInputSchema(operation: OperationDefinition) {
+  const schema = z.toJSONSchema(operation.schema, { unrepresentable: "any" });
+  const input = z.toJSONSchema(operation.schema, { unrepresentable: "any", io: "input" });
+  function visit(node: Record<string, unknown>, source: Record<string, unknown>) {
+    if (object(node.properties)) {
+      const required = Array.isArray(source.required) ? [...source.required] : [];
+      node.required = required;
+      const inputProperties = object(source.properties) ? source.properties : {};
+      for (const [key, child] of Object.entries(node.properties)) {
+        if (!object(child)) continue;
+        if (key === "tempId" && ["previewChangeRequestAction", "applyChangeRequestAction"].includes(operation.id)) {
+          delete node.properties[key];
+          node.required = required.filter(name => name !== key);
+          continue;
+        }
+        const reference = referenceField(key);
+        if (reference) child.description = `Select by ${reference.label}. Resolve using resolve_admin_reference kind=${reference.kind}; never ask the Admin for an internal ID. ${child.description ?? ""}`.trim();
+        visit(child, object(inputProperties[key]) ? inputProperties[key] : {});
+      }
+    }
+    for (const key of ["items", "anyOf", "oneOf", "allOf"]) {
+      const child = node[key], incoming = source[key];
+      if (Array.isArray(child)) child.forEach((entry, index) => { if (object(entry)) visit(entry, Array.isArray(incoming) && object(incoming[index]) ? incoming[index] : {}); });
+      else if (object(child)) visit(child, object(incoming) ? incoming : {});
+    }
+  }
+  visit(schema, input);
+  return schema as { properties?: Record<string, unknown>; required?: string[] };
+}
+
 /** Tool-contract mistakes belong to the model, not the Admin's missing-value questions. */
 export class OperationInputError extends Error {
   replaceDraftRequired = false;
@@ -65,6 +132,24 @@ export function normalizeOperationInput(operation: OperationDefinition, input: R
     return value;
   }
   const fields = { ...input };
+  if (operation.id === "approveProposalAction" && fields.approve === false) {
+    // Rejection ignores the previous approval estimate/range, just like the UI action.
+    delete fields.estimateHours;
+    delete fields.range;
+    delete fields.decision;
+  }
+  if (["previewChangeRequestAction", "applyChangeRequestAction"].includes(operation.id) && Array.isArray(fields.changes)) {
+    // UI rows generate their own local keys. Keep them stable across preview/draft retries.
+    const used = new Set(fields.changes.filter(object).map(row => row.tempId));
+    let next = 1;
+    fields.changes = fields.changes.map(row => {
+      if (!object(row) || row.kind !== "add" || row.tempId !== undefined) return row;
+      while (used.has(`assistant-add-${next}`)) next++;
+      const tempId = `assistant-add-${next++}`;
+      used.add(tempId);
+      return { ...row, tempId };
+    });
+  }
   for (const [alias, canonical] of Object.entries(aliases[operation.id] ?? {})) {
     if (!Object.hasOwn(fields, alias) || fields[alias] === undefined || !Object.hasOwn(operation.schema.shape, canonical)) continue;
     const node = schema.properties?.[canonical];

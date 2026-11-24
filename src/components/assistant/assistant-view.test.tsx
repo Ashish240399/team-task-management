@@ -148,3 +148,30 @@ it("downloads an approved report directly in chat using only its owned command r
     expect(fetcher).toHaveBeenLastCalledWith(`/api/admin-assistant/report?conversationId=${id}&commandId=${commandId}`, expect.objectContaining({ credentials: "same-origin" }));
   } finally { click.mockRestore(); }
 });
+
+it.each(["succeeded", "cancelled", "awaiting_browser"])("removes a %s action from the active panel on the next turn and after reload", async status => {
+  const completed = { ...preview, status, ...(status === "awaiting_browser" ? { browser: "export" } : {}), result: { text: "Project created.", href: `/projects/${id}` } };
+  const completedMessages = [{ role: "assistant", text: "Project created.", handoffs: [] }];
+  fetcher.mockResolvedValueOnce(json({ conversation: { id, messages: completedMessages, command: completed } }));
+  const user = userEvent.setup();
+  const first = view();
+  expect(await screen.findByRole("region", { name: "Command: Create a project" })).toBeInTheDocument();
+  const next = { id, command: completed, messages: [...completedMessages, { role: "user", text: "Create a task for this project", handoffs: [] }, { role: "assistant", text: "Who should work on it?", handoffs: [] }] };
+  fetcher.mockResolvedValueOnce(json(next));
+  await user.type(screen.getByRole("textbox", { name: "Message the assistant" }), "Create a task for this project");
+  await user.click(screen.getByRole("button", { name: "Send message" }));
+  await screen.findByText("Who should work on it?");
+  expect(screen.queryByRole("region", { name: "Command: Create a project" })).not.toBeInTheDocument();
+  expect(screen.getByRole("log")).toHaveTextContent("Project created.");
+  first.unmount();
+  fetcher.mockResolvedValueOnce(json({ conversation: next }));
+  view();
+  await screen.findByText("Who should work on it?");
+  expect(screen.queryByRole("region", { name: "Command: Create a project" })).not.toBeInTheDocument();
+});
+
+it("keeps an unresolved outcome visible after another reply", async () => {
+  fetcher.mockResolvedValueOnce(json({ conversation: { id, messages: [{ role: "assistant", text: "Check the project before trying again.", handoffs: [] }], command: { ...preview, status: "unknown", result: { text: "Outcome uncertain." } } } }));
+  view();
+  expect(await screen.findByRole("region", { name: "Command: Create a project" })).toBeInTheDocument();
+});

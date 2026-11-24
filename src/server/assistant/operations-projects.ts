@@ -34,13 +34,17 @@ const proposalDecisionSchema = z.object({
 }).strict();
 const approveProposalSchema = z.object({
   itemId: recordId,
-  estimateHours: itemSchema.shape.estimateHours,
+  estimateHours: z.coerce.number().default(0),
   approve: z.boolean(),
   note: z.string().trim().optional(),
   range: rangeSchema.optional(),
   decision: proposalDecisionSchema.optional(),
 }).strict().superRefine((value, ctx) => {
   if (!value.approve && !value.note) ctx.addIssue({ code: "custom", path: ["note"], message: "Say why the proposal is rejected" });
+  if (value.approve) {
+    const estimate = itemSchema.shape.estimateHours.safeParse(value.estimateHours);
+    if (!estimate.success) ctx.addIssue({ code: "custom", path: ["estimateHours"], message: "Set an estimate in 0.25 hour steps, up to 500 hours" });
+  }
   if (value.approve && !value.range) ctx.addIssue({ code: "custom", path: ["range"], message: "Set development start and finish dates" });
 });
 
