@@ -94,6 +94,8 @@ const workItemSchema = new Schema(
     qaCycles: { type: Number, default: 0 },
     qaUserId: { type: ObjectId, ref: "User", default: null },
     submissionCount: { type: Number, default: 0 },
+    /** The git branch the developer named when they started the work. */
+    branch: { type: String, default: null, trim: true },
     tags: [String],
     isProposed: { type: Boolean, default: false },
     proposedBy: { type: ObjectId, ref: "User", default: null },

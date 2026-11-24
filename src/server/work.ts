@@ -13,6 +13,7 @@ import { failSummary, finishTestingGate, qaSkipGate, resubmitGate, type IssueSta
 import { validateSubmission, type CommitInput } from "@/lib/domain/submission";
 import { dependencyTransition, type DepAction } from "@/lib/domain/dependencies";
 import { shortSha } from "@/lib/domain/commits";
+import { parseBranch } from "@/lib/domain/branch";
 
 const oid = (id: string) => {
   if (!Types.ObjectId.isValid(id)) throw new UserError("Not found.");
@@ -173,8 +174,9 @@ async function beginLog(user: CurrentUser, item: WorkItemDoc, kind: "dev" | "rew
   return null;
 }
 
-/** Start / Resume / Start Rework / Resume QA — whichever fits the item's state. */
-export async function startTimer(user: CurrentUser, itemId: string, confirmSwitch = false) {
+/** Start / Resume / Start Rework / Resume QA — whichever fits the item's state.
+ *  A developer must name their git branch before dev work starts; without one we return needsBranch. */
+export async function startTimer(user: CurrentUser, itemId: string, confirmSwitch = false, branch?: string) {
   const item = await loadItem(itemId);
   await assertCanView(user, item.projectId);
   if (item.isProposed) throw new UserError("This subtask is waiting for the admin's approval.");
@@ -186,6 +188,14 @@ export async function startTimer(user: CurrentUser, itemId: string, confirmSwitc
   }
   if (!canWorkOnItem(user, { assigneeId: item.assigneeId?.toString() })) throw new UserError("Only the assignee can work on this item.");
 
+  const branchBefore = item.branch ?? null;
+  if (branch !== undefined) {
+    const b = parseBranch(branch);
+    if (!b.ok) throw new UserError(b.error);
+    item.branch = b.value;
+  }
+  if (!item.branch) return { needsConfirm: false as const, needsBranch: true as const };
+
   const rework = item.status === "qa_failed";
   const next = item.status === "in_progress" ? "in_progress" : apply(item, { type: rework ? "startRework" : "start" });
   const kind = rework || item.qaCycles > 0 ? "rework" : "dev";
@@ -195,8 +205,27 @@ export async function startTimer(user: CurrentUser, itemId: string, confirmSwitc
   const was = item.status;
   await setStatus(item, next);
   if (was !== next) await activity(item.id, user.id, rework ? "started rework" : was === "todo" ? "started work" : "resumed work");
+  if (item.branch !== branchBefore) {
+    await activity(item.id, user.id, `set the branch to ${item.branch}`);
+    await audit(user.id, "workItem", item.id, "set_branch", { branch: branchBefore }, { branch: item.branch });
+  }
   await audit(user.id, "timer", item.id, rework ? "start_rework" : "start", { status: was }, { status: next, kind });
   return { needsConfirm: false as const };
+}
+
+/** Change the recorded branch later (assignee or admin). Audited. */
+export async function setBranch(user: CurrentUser, itemId: string, branch: string) {
+  const item = await loadItem(itemId);
+  await assertCanView(user, item.projectId);
+  if (!user.isAdmin && !canWorkOnItem(user, { assigneeId: item.assigneeId?.toString() })) throw new UserError("Only the assignee or the admin can change the branch.");
+  const b = parseBranch(branch);
+  if (!b.ok) throw new UserError(b.error);
+  const before = item.branch ?? null;
+  if (before === b.value) return;
+  item.branch = b.value;
+  await item.save();
+  await activity(item.id, user.id, `changed the branch to ${b.value}`);
+  await audit(user.id, "workItem", item.id, "set_branch", { branch: before }, { branch: b.value });
 }
 
 export async function pauseTimer(user: CurrentUser, reason?: string) {

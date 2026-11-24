@@ -35,6 +35,7 @@ export type ItemRow = {
   qaRequired: boolean;
   qaCycles: number;
   submissionCount: number;
+  branch?: string | null;
   isProposed: boolean;
   createdAt: string;
   loggedMin: number;

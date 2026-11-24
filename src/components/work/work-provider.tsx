@@ -26,6 +26,7 @@ import type { ActionResult } from "@/server/action";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { guardDiscard } from "@/lib/discard";
 import type { RunningTimer } from "@/server/queries";
+import { parseBranch } from "@/lib/domain/branch";
 
 type Detail = Extract<Awaited<ReturnType<typeof getItemDetailAction>>, { ok: true }>["data"];
 type Dlg =
@@ -33,6 +34,7 @@ type Dlg =
   | { type: "complete"; detail: Detail }
   | { type: "dep"; detail: Detail; me: string }
   | { type: "switch"; currentTitle: string; retry: () => void }
+  | { type: "branch"; itemId: string }
   | { type: "finish"; itemId: string; title: string; submission: number; open: number };
 
 type Ctx = {
@@ -88,16 +90,26 @@ export function WorkProvider({ children, userId, running: serverRunning }: { chi
   );
 
   const withSwitch = useCallback(
-    (key: string, action: (confirm: boolean) => Promise<ActionResult<{ needsConfirm: boolean; currentTitle?: string } | undefined>>, msg: string) => {
+    (
+      key: string,
+      action: (confirm: boolean) => Promise<ActionResult<{ needsConfirm: boolean; currentTitle?: string; needsBranch?: boolean } | undefined>>,
+      msg: string,
+      onNeedsBranch?: () => void,
+    ) => {
       const go = (confirm: boolean) =>
         call(key, () => action(confirm), (d) => {
-          if (d?.needsConfirm) setDlg({ type: "switch", currentTitle: d.currentTitle ?? "another item", retry: () => go(true) });
+          if (d?.needsBranch && onNeedsBranch) onNeedsBranch();
+          else if (d?.needsConfirm) setDlg({ type: "switch", currentTitle: d.currentTitle ?? "another item", retry: () => go(true) });
           else after(key, msg);
         });
       go(false);
     },
     [call, after],
   );
+
+  // The developer must name their branch before dev work starts; the server asks for it (needsBranch).
+  const startWith = (id: string, branch?: string) =>
+    withSwitch(`start:${id}`, (c) => startTimerAction(id, c, branch), "Timer started", () => setDlg({ type: "branch", itemId: id }));
 
   const loadDetail = (key: string, itemId: string, then: (d: Detail) => void) => call(key, () => getItemDetailAction(itemId), then);
   const pending = busy.busy;
@@ -108,7 +120,7 @@ export function WorkProvider({ children, userId, running: serverRunning }: { chi
     isBusy,
     version,
     running,
-    start: (id) => withSwitch(`start:${id}`, (c) => startTimerAction(id, c), "Timer started"),
+    start: (id) => startWith(id),
     startQa: (id) => withSwitch(`qa:${id}`, (c) => startQaAction(id, c), "QA started — timer running"),
     pause: (reason) => call("pause", () => pauseTimerAction(reason), () => { setRunning(null); after("pause", reason ? `Paused · ${reason}` : "Paused"); }),
     // BUG-13: say up front when open issues block a resubmission, before the form is filled in.
@@ -193,6 +205,14 @@ export function WorkProvider({ children, userId, running: serverRunning }: { chi
         </Dialog>
       )}
 
+      {dlg?.type === "branch" && (
+        <BranchDialog
+          pending={pending}
+          onClose={close}
+          onSubmit={(branch) => { const id = dlg.itemId; close(); startWith(id, branch); }}
+        />
+      )}
+
       {dlg?.type === "switch" && (
         <Dialog open onOpenChange={close}>
           <DialogContent>
@@ -274,6 +294,25 @@ function DependencyDialog({ detail, me, pending, onClose, onSubmit }: { detail: 
           </span>
         </Label>
         <Button type="submit" size="lg" className="h-11 w-full" disabled={!providerId || !description.trim()} loading={pending}>Raise dependency</Button>
+      </form>
+    </ResponsiveDialog>
+  );
+}
+
+/** Asked when a developer starts a task that has no branch yet. */
+export function BranchDialog({ pending, onClose, onSubmit, initial = "", title = "Which branch are you working on?", cta = "Start work" }: { pending: boolean; onClose: () => void; onSubmit: (branch: string) => void; initial?: string; title?: string; cta?: string }) {
+  const [branch, setBranch] = useState(initial);
+  const check = parseBranch(branch);
+  const showError = branch.trim() !== "" && !check.ok;
+  return (
+    <ResponsiveDialog open onOpenChange={(o) => !o && onClose()} title={title} description="Required so every change can be traced. Paste the branch name or a link to it.">
+      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (check.ok) onSubmit(check.value); }}>
+        <div className="space-y-2">
+          <Label htmlFor="branch">Branch name</Label>
+          <Input id="branch" autoFocus className="h-10 font-mono text-sm" value={branch} onChange={(e) => setBranch(e.target.value)} placeholder="e.g. feature/login-page" aria-invalid={showError} autoComplete="off" spellCheck={false} />
+          {showError && !check.ok && <p className="text-xs text-destructive">{check.error}</p>}
+        </div>
+        <Button type="submit" size="lg" className="h-11 w-full" disabled={!check.ok || (check.ok && check.value === initial)} loading={pending}>{cta}</Button>
       </form>
     </ResponsiveDialog>
   );

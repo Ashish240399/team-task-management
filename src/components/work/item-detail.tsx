@@ -10,7 +10,7 @@ import { IssueSheet } from "./issue-sheet";
 import { createIssueAction, issueAction, issueCommentAction } from "@/app/actions/issues";
 import { issueCounts } from "@/lib/domain/issues";
 import { toast } from "sonner";
-import { ChevronRight, ExternalLink, GitCommitHorizontal, Pencil, Plus, ShieldAlert, Clock, MessageSquare, CalendarClock, Link2, CheckCheck, Trash2 } from "lucide-react";
+import { ChevronRight, ExternalLink, GitBranch, GitCommitHorizontal, Pencil, Plus, ShieldAlert, Clock, MessageSquare, CalendarClock, Link2, CheckCheck, Trash2 } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { TimeEntryDialog } from "./time-entry-dialog";
 import { setBlockedByAction } from "@/app/actions/planning";
@@ -29,9 +29,9 @@ import { StatusBadge, PriorityBadge } from "@/components/badges";
 import { ItemActions } from "./item-actions";
 import { MissingHint } from "@/components/missing-hint";
 import { DependencyList } from "./dependency-list";
-import { useWork, ResponsiveDialog } from "./work-provider";
+import { useWork, ResponsiveDialog, BranchDialog } from "./work-provider";
 import { ItemFormDialog } from "@/components/projects/item-form";
-import { getItemDetailAction, overrideStatusAction } from "@/app/actions/work";
+import { getItemDetailAction, overrideStatusAction, setBranchAction } from "@/app/actions/work";
 import { addCommentAction, approveProposalAction, deleteCommentAction, editCommentAction, proposeSubtaskAction } from "@/app/actions/items";
 import { commentTokens } from "@/lib/domain/comment-text";
 import { formatDuration, formatSpan } from "@/lib/domain/time";
@@ -157,6 +157,19 @@ function ItemBody({ d, me, reload }: { d: Detail; me: string; reload: () => Prom
               <div><dt className="text-xs text-muted-foreground">Estimate</dt><dd className="font-medium">{hoursLabel(estimateHours)}{item.hasSubtasks && <span className="text-xs font-normal text-muted-foreground"> (subtasks)</span>}</dd></div>
               <div><dt className="text-xs text-muted-foreground">Actual</dt><dd className="font-medium">{formatDuration(actual)}</dd></div>
               <div><dt className="text-xs text-muted-foreground">Rework</dt><dd className="font-medium">{formatDuration(d.report.reworkMin)}</dd></div>
+              {!item.hasSubtasks && (
+                <div className="col-span-2">
+                  <dt className="text-xs text-muted-foreground">Branch</dt>
+                  <dd className="flex items-center gap-1">
+                    {item.branch ? (
+                      <span className="flex min-w-0 items-center gap-1.5 font-mono text-xs font-medium [overflow-wrap:anywhere]"><GitBranch className="size-3.5 shrink-0 text-muted-foreground" />{item.branch}</span>
+                    ) : (
+                      <span className="text-xs text-muted-foreground">Asked for when work starts</span>
+                    )}
+                    {item.branch && (d.can.work || d.can.admin) && <BranchEditor itemId={item.id} branch={item.branch} onDone={reload} />}
+                  </dd>
+                </div>
+              )}
             </dl>
             <div className="space-y-1.5">
               <div className="flex justify-between text-xs text-muted-foreground">
@@ -327,6 +340,35 @@ function SubmissionHistory({ d, name, onDone }: { d: Detail; name: (id: string |
       })}
       {fix && <FixLinkDialog fix={fix} onClose={() => setFix(null)} onDone={onDone} />}
     </ol>
+  );
+}
+
+/** The assignee or admin can correct the branch later (audited). */
+function BranchEditor({ itemId, branch, onDone }: { itemId: string; branch: string; onDone: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [pending, start] = useTransition();
+  return (
+    <>
+      <Button variant="ghost" size="icon-xs" aria-label="Change branch" onClick={() => setOpen(true)}><Pencil /></Button>
+      {open && (
+        <BranchDialog
+          title="Change branch"
+          cta="Save branch"
+          initial={branch}
+          pending={pending}
+          onClose={() => setOpen(false)}
+          onSubmit={(b) =>
+            start(async () => {
+              const r = await setBranchAction(itemId, b);
+              if (!r.ok) return void toast.error(r.error);
+              toast.success("Branch updated");
+              setOpen(false);
+              onDone();
+            })
+          }
+        />
+      )}
+    </>
   );
 }
 

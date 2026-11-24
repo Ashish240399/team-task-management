@@ -19,8 +19,12 @@ const done = <T>(x: T) => {
   return x;
 };
 
-export async function startTimerAction(itemId: string, confirmSwitch = false) {
-  return run(async () => done(await work.startTimer(await ctx(), itemId, confirmSwitch)));
+export async function startTimerAction(itemId: string, confirmSwitch = false, branch?: string) {
+  return run(async () => done(await work.startTimer(await ctx(), itemId, confirmSwitch, branch)));
+}
+
+export async function setBranchAction(itemId: string, branch: string) {
+  return run(async () => done(await work.setBranch(await ctx(), itemId, branch)));
 }
 
 export async function pauseTimerAction(reason?: string) {
