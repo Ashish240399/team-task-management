@@ -1,0 +1,160 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
+import { ArrowRight, ArrowUp, Bot, FolderKanban, Loader2, LockKeyhole, MessageSquareText, ShieldCheck, Sparkles, Trash2, Users } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
+import { conversationSchema, redactSecrets, type AssistantAvailability, type ChatMessage, type Conversation } from "@/lib/assistant/contracts";
+
+const starters = [
+  { icon: FolderKanban, text: "Which projects need attention?", hint: "Check status, deadlines and health" },
+  { icon: Users, text: "Show my team's capacity", hint: "See people and remaining work" },
+  { icon: Sparkles, text: "Help me create a project", hint: "Find the right admin controls" },
+  { icon: MessageSquareText, text: "Help me plan a sprint", hint: "Start with a project and its plan" },
+];
+
+class AssistantRequestError extends Error {
+  constructor(message: string, public readonly status: number) { super(message); }
+}
+
+async function readResponse(response: Response) {
+  const body = await response.json();
+  if (!response.ok) throw new AssistantRequestError(typeof body.error === "string" ? body.error : "The assistant is unavailable. Please try again.", response.status);
+  return body;
+}
+
+function Message({ message }: { message: ChatMessage }) {
+  const isUser = message.role === "user";
+  return (
+    <div className={cn("flex min-w-0 gap-3", isUser && "justify-end")}>
+      {!isUser && <span className="mt-1 flex size-8 shrink-0 items-center justify-center rounded-lg border bg-background text-primary"><Bot className="size-4" aria-hidden="true" /></span>}
+      <div className={cn("min-w-0 max-w-[90%] space-y-3", isUser && "max-w-[85%]")}>
+        <p className="text-xs font-medium text-muted-foreground">{isUser ? "You" : "Assistant"}</p>
+        <div className={cn("whitespace-pre-wrap break-words rounded-2xl rounded-tl-sm bg-muted/60 px-4 py-3 text-sm leading-relaxed [overflow-wrap:anywhere]", isUser && "rounded-tl-2xl rounded-tr-sm bg-primary text-primary-foreground")}>
+          {message.text}
+        </div>
+        {message.handoffs.map(handoff => (
+          <div key={`${handoff.operation}:${handoff.href}`} className="space-y-2 rounded-xl border bg-background p-4">
+            <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground"><ShieldCheck className="size-3.5" aria-hidden="true" />Review in the application</div>
+            <Link href={handoff.href} className="flex items-center justify-between gap-3 text-sm font-semibold text-primary hover:underline">{handoff.title}<ArrowRight className="size-4 shrink-0" aria-hidden="true" /></Link>
+            <p className="text-xs leading-relaxed text-muted-foreground">{handoff.instructions}</p>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function AssistantView({ availability, adminName }: { availability: AssistantAvailability; adminName: string }) {
+  const [conversation, setConversation] = useState<Conversation | null>(null);
+  const [input, setInput] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [clearing, setClearing] = useState(false);
+  const [error, setError] = useState("");
+  const [unavailable, setUnavailable] = useState(false);
+  const [pendingText, setPendingText] = useState("");
+  const end = useRef<HTMLDivElement>(null);
+  const composer = useRef<HTMLTextAreaElement>(null);
+  const inFlight = useRef(false);
+  const controller = useRef<AbortController | null>(null);
+  const messages = conversation?.messages ?? [];
+
+  useEffect(() => {
+    const abort = new AbortController();
+    fetch("/api/admin-assistant", { cache: "no-store", signal: abort.signal })
+      .then(readResponse)
+      .then(body => { if (!abort.signal.aborted) setConversation(body.conversation ? conversationSchema.parse(body.conversation) : null); })
+      .catch(() => { if (!abort.signal.aborted) setError("Your chat could not be loaded. Refresh the page to try again."); })
+      .finally(() => { if (!abort.signal.aborted) setLoading(false); });
+    return () => { abort.abort(); controller.current?.abort(); };
+  }, [availability.enabled]);
+
+  useEffect(() => { if (messages.length || busy) end.current?.scrollIntoView({ block: "nearest" }); }, [messages.length, busy]);
+
+  async function send() {
+    const message = input.trim();
+    if (!availability.enabled || loading || inFlight.current || !message || message.length > 4000) return;
+    inFlight.current = true;
+    setBusy(true); setError(""); setPendingText(redactSecrets(message));
+    const abort = new AbortController();
+    controller.current = abort;
+    try {
+      const response = await fetch("/api/admin-assistant", { method: "POST", headers: { "content-type": "application/json" }, signal: abort.signal,
+        body: JSON.stringify({ message, ...(conversation ? { conversationId: conversation.id } : {}) }) });
+      const next = conversationSchema.parse(await readResponse(response));
+      if (!abort.signal.aborted) { setConversation(next); setInput(""); setUnavailable(false); }
+    } catch (e) {
+      if (!abort.signal.aborted) {
+        setError(e instanceof Error && e.name !== "ZodError" ? e.message : "The response could not be read. Please try again.");
+        if (e instanceof AssistantRequestError && e.status === 404) setUnavailable(true);
+      }
+    } finally {
+      inFlight.current = false;
+      if (!abort.signal.aborted) { setBusy(false); setPendingText(""); composer.current?.focus(); }
+    }
+  }
+
+  async function clear() {
+    if (!conversation || inFlight.current) return;
+    inFlight.current = true; setClearing(true); setError("");
+    try {
+      await readResponse(await fetch("/api/admin-assistant", { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ conversationId: conversation.id }) }));
+      setConversation(null); setInput(""); setUnavailable(false); composer.current?.focus();
+    } catch (e) { setError(e instanceof Error ? e.message : "The chat could not be cleared. Please try again."); }
+    finally { inFlight.current = false; setClearing(false); }
+  }
+
+  const disabled = !availability.enabled || loading || busy || clearing;
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <span className="flex size-11 items-center justify-center rounded-xl bg-primary/10 text-primary"><Sparkles className="size-5" aria-hidden="true" /></span>
+          <div><h1 className="text-2xl font-semibold tracking-tight">Admin Assistant</h1><p className="mt-0.5 text-sm text-muted-foreground">A little less searching. A little more getting things done.</p></div>
+        </div>
+        <span className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium text-muted-foreground"><ShieldCheck className="size-3.5" aria-hidden="true" />Admin access</span>
+      </div>
+
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_16rem]">
+        <section aria-label="Assistant chat" className="flex min-w-0 flex-col overflow-hidden rounded-2xl border bg-card shadow-sm">
+          <div className="flex items-center justify-between gap-3 border-b px-4 py-3 sm:px-6">
+            <div className="flex items-center gap-2 text-sm font-medium"><span className={cn("size-2 rounded-full", availability.enabled ? "bg-emerald-500" : "bg-muted-foreground")} />{availability.enabled ? "Your admin workspace" : "Setup required"}</div>
+            {conversation && <Button variant="ghost" size="sm" onClick={clear} disabled={loading || busy || clearing} aria-label="Clear chat">{clearing ? <Loader2 className="animate-spin" /> : <Trash2 />}Clear chat</Button>}
+          </div>
+
+          {!availability.enabled && <div className="m-4 space-y-1 rounded-xl border bg-muted/40 p-4 sm:mx-6"><p className="text-sm font-semibold">The assistant is not connected yet</p><p className="text-sm text-muted-foreground">{availability.reason}</p><p className="pt-1 text-xs text-muted-foreground">You can keep using all existing admin pages.</p></div>}
+
+          <div className="max-h-[60dvh] min-h-80 flex-1 space-y-6 overflow-y-auto p-4 sm:min-h-96 sm:p-6" role="log" aria-label="Conversation" aria-live="polite" aria-busy={busy || loading}>
+            {loading ? <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" aria-hidden="true" />Loading your conversation…</p> : !messages.length && !busy ? (
+              <div className="py-4 sm:py-6">
+                <div className="mb-6 space-y-2"><h2 className="text-xl font-semibold tracking-tight">What can I help with, {adminName.split(" ")[0]}?</h2><p className="max-w-md text-sm leading-relaxed text-muted-foreground">Ask about your projects and team, or describe what you want to change. I’ll help you find the next step.</p></div>
+                <div className="grid gap-2.5 sm:grid-cols-2">{starters.map(({ icon: Icon, text, hint }) => <button key={text} type="button" disabled={disabled} onClick={() => { setInput(text); composer.current?.focus(); }} className="group rounded-xl border p-4 text-left transition-colors hover:border-primary/40 hover:bg-primary/5 disabled:opacity-50"><Icon className="mb-3 size-4 text-primary" aria-hidden="true" /><span className="block text-sm font-medium">{text}</span><span className="mt-1 block text-xs text-muted-foreground">{hint}</span></button>)}</div>
+              </div>
+            ) : messages.map((message, index) => <Message key={index} message={message} />)}
+            {busy && <><Message message={{ role: "user", text: pendingText, handoffs: [] }} /><p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" aria-hidden="true" />Preparing your reply…</p></>}
+            <div ref={end} />
+          </div>
+
+          <form className="space-y-2 border-t p-4 sm:px-6" onSubmit={event => { event.preventDefault(); void send(); }}>
+            {error && <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
+            {unavailable && <Button type="button" variant="outline" size="sm" onClick={() => { setConversation(null); setError(""); setUnavailable(false); composer.current?.focus(); }}>Start new chat</Button>}
+            <div className="relative">
+              <Textarea ref={composer} aria-label="Message the assistant" placeholder="Ask about a project, your team, or an admin task…" value={input} onChange={event => setInput(event.target.value)} disabled={disabled} maxLength={4000} rows={3} className="min-h-24 resize-none rounded-xl pr-14" onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} />
+              <Button type="submit" aria-label="Send message" size="icon" className="absolute bottom-3 right-3 size-8 rounded-lg" disabled={disabled || !input.trim()}>{busy ? <Loader2 className="size-4 animate-spin" /> : <ArrowUp className="size-4" />}</Button>
+            </div>
+            <div className="flex justify-between gap-3 text-[11px] text-muted-foreground"><span>Enter to send · Shift + Enter for a new line</span><span>{input.length.toLocaleString()} / 4,000</span></div>
+          </form>
+        </section>
+
+        <aside className="space-y-4" aria-label="About the assistant">
+          <div className="space-y-4 rounded-2xl border p-5"><div className="flex items-center gap-2 text-sm font-semibold"><ShieldCheck className="size-4 text-primary" aria-hidden="true" />You stay in control</div><p className="text-sm leading-relaxed text-muted-foreground">This first version reads project and team information. Changes open in the existing forms for you to review and finish.</p><div className="border-t pt-3 text-xs leading-relaxed text-muted-foreground">The assistant cannot make changes from chat yet.</div></div>
+          <div className="space-y-3 rounded-2xl border p-5"><div className="flex items-center gap-2 text-sm font-semibold"><LockKeyhole className="size-4 text-primary" aria-hidden="true" />A private workspace</div><p className="text-xs leading-relaxed text-muted-foreground">Chat access is tied to your Admin session. Chats expire after 7 days; clear a chat here at any time.</p><p className="text-xs leading-relaxed text-muted-foreground">Relevant messages and tool results are sent to OpenAI. Keep passwords and keys in the app’s secure controls.</p></div>
+          <div className="px-2"><p className="mb-2 text-xs font-medium text-muted-foreground">Your admin pages</p>{[{ href: "/projects", label: "Projects & sprints" }, { href: "/users", label: "Team & logins" }, { href: "/approvals", label: "Approvals" }, { href: "/settings", label: "Settings & backups" }].map(link => <Link key={link.href} href={link.href} className="flex items-center justify-between rounded-lg py-2 text-sm text-muted-foreground hover:text-foreground">{link.label}<ArrowRight className="size-3.5" aria-hidden="true" /></Link>)}</div>
+        </aside>
+      </div>
+    </div>
+  );
+}

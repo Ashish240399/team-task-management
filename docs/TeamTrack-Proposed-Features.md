@@ -17,6 +17,7 @@ Keep the existing PRD as the reference for established requirements. Add new ide
 | PF-002 | Fix notification unread badge remaining after notifications are viewed | Implemented; automated tests verified | 24 November 2026 |
 | PF-003 | Enforce project and sprint start conditions before task execution | Implemented; automated tests verified | 24 November 2026 |
 | PF-004 | Preserve accumulated task timer time across breaks and resumes | Fixed; regression tests verified | 24 November 2026 |
+| PF-005 | Admin chatbot with guarded application actions using LangChain and OpenAI | Proposed; documentation only, awaiting approval to start | 24 November 2026 |
 
 ## PF-001: Subtask proposals with estimates and development dates
 
@@ -148,6 +149,18 @@ A project starts on **30 November 2026**, and its first sprint starts on **2 Dec
 - QA, manual-entry, and status-change paths cannot bypass the agreed start conditions, and ordinary users cannot bypass them through direct requests or stale UI.
 - Rejected actions do not create timers, submissions, time entries, completion timestamps, or task status changes.
 - Start-date boundary checks use the configured timezone consistently, including around local midnight.
+
+## PF-005: Admin chatbot with guarded application actions
+
+**Status:** Proposed. The user requested documentation now and will explicitly authorize implementation later.
+
+**Full proposal:** [Admin assistant design](superpowers/specs/2026-11-24-admin-assistant-design.md).
+
+Give the Admin a LangChain-powered, OpenAI-backed assistant that can perform every operation their Admin account is permitted to perform in the application. It must reuse the existing server actions/endpoints, shared Zod schemas, permissions, transactions, and business rules. It asks targeted questions for missing or ambiguous inputs and builds the payload from the answers rather than guessing required values.
+
+The design includes a complete capability manifest, editable action previews, server-enforced approvals, session and resource authorization, prompt-injection defenses, idempotency, audit records, failure handling, and rate/cost limits. Credential workflows use secure controls so secret values never enter the model or ordinary chat history. The key provided in chat is not recorded; a replacement key must be configured server-side as `OPENAI_API_KEY` when implementation is authorized.
+
+The recommended initial policy is direct read-only queries and preview/confirmation before every write. Confirmation policy, model/budget, retention, and UI placement remain explicitly proposed choices for review. TDD, full regression checks, and security/browser verification are required before release.
 
 ## Delivery verification
 

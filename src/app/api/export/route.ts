@@ -10,7 +10,7 @@ export async function GET() {
   if (!me?.isAdmin) return NextResponse.json({ error: "Only the admin can export data." }, { status: 403 });
   await connectDb();
   const db = mongoose.connection.db!;
-  const names = (await db.listCollections().toArray()).map((c) => c.name).filter((n) => !["sessions", "pushsubscriptions"].includes(n));
+  const names = (await db.listCollections().toArray()).map((c) => c.name).filter((n) => !["sessions", "pushsubscriptions"].includes(n) && !n.toLowerCase().startsWith("assistant"));
   const out: Record<string, unknown[]> = {};
   for (const n of names.sort()) {
     const projection = n === "users" ? { passwordHash: 0, passwordEnc: 0 } : {};

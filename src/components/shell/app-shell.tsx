@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
-import { Bell, BarChart3, CalendarRange, FolderKanban, GanttChart, Home, Inbox, ListTodo, LogOut, Menu, ScrollText, Settings2, TestTube2, Trophy, Users, Timer } from "lucide-react";
+import { Bell, BarChart3, CalendarRange, FolderKanban, GanttChart, Home, Inbox, ListTodo, LogOut, Menu, ScrollText, Settings2, Sparkles, TestTube2, Trophy, Users, Timer } from "lucide-react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { PushToggle } from "@/components/shell/push-toggle";
 import { AccountDialog } from "@/components/shell/account-dialog";
@@ -36,6 +36,7 @@ function navFor(me: Me, approvals: number): { tabs: NavItem[]; groups: { title?:
       { href: "/reports/scorecard", label: "Team scorecard", short: "Scorecard", icon: Trophy },
     ];
     const admin: NavItem[] = [
+      { href: "/assistant", label: "Assistant", short: "Assistant", icon: Sparkles },
       { href: "/users", label: "Team & logins", short: "Team", icon: Users },
       { href: "/settings", label: "Settings", short: "Settings", icon: Settings2 },
       { href: "/audit", label: "Audit log", short: "Audit", icon: ScrollText },

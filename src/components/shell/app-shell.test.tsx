@@ -10,6 +10,13 @@ vi.mock("@/components/work/timer-bar", () => ({ TimerBar: () => null }));
 vi.mock("./link-pending", () => ({ LinkIcon: () => null }));
 import { AppShell } from "./app-shell";
 afterEach(() => vi.useRealTimers());
+it("shows the Assistant navigation only to Admins", () => {
+  const { unmount } = render(<AppShell me={{ name: "Admin", username: "admin", roles: ["admin"], isAdmin: true, isQa: false }} unread={0}>Admin</AppShell>);
+  expect(screen.getByRole("link", { name: "Assistant" })).toHaveAttribute("href", "/assistant");
+  unmount();
+  render(<AppShell me={{ name: "Dev", username: "dev", roles: ["member"], isAdmin: false, isQa: false }} unread={0}>Member</AppShell>);
+  expect(screen.queryByRole("link", { name: "Assistant" })).not.toBeInTheDocument();
+});
 it("clears the bell immediately and ignores an older poll that finishes after a read", async () => {
   vi.useFakeTimers();
   let finish: (result: { ok: true; data: number }) => void = () => {};

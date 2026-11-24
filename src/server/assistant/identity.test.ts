@@ -1,0 +1,24 @@
+// @vitest-environment node
+import { beforeEach, expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
+const m = vi.hoisted(() => ({ actor: vi.fn(), session: vi.fn(), user: vi.fn(), cookie: vi.fn() }));
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: m.cookie }) }));
+vi.mock("@/server/auth", () => ({ adminActor: m.actor }));
+vi.mock("@/server/models", () => ({ Session: { exists: m.session }, User: { exists: m.user } }));
+import { assistantIdentity, verifyAssistantIdentity } from "./identity";
+import { hashToken } from "@/lib/domain/session";
+beforeEach(() => { vi.resetAllMocks(); m.actor.mockResolvedValue({ id: "admin", isAdmin: true }); m.session.mockResolvedValue({ _id: "session" }); m.user.mockResolvedValue({ _id: "admin" }); });
+it("binds chats to a hashed server cookie, never a supplied actor", async () => {
+  m.cookie.mockReturnValue({ value: "session-cookie" });
+  expect(await assistantIdentity()).toEqual({ userId: "admin", sessionHash: hashToken("session-cookie") });
+  expect(m.session).toHaveBeenCalledWith(expect.objectContaining({ userId: "admin", tokenHash: hashToken("session-cookie"), expiresAt: { $gt: expect.any(Date) } }));
+});
+it("rejects an expired/forced-out session despite a cached actor", async () => {
+  m.session.mockResolvedValue(null);
+  await expect(verifyAssistantIdentity({ userId: "admin", sessionHash: "hash" })).rejects.toMatchObject({ status: 401 });
+});
+it("rejects revoked roles and inactive accounts despite a cached actor", async () => {
+  m.user.mockResolvedValue(null);
+  await expect(verifyAssistantIdentity({ userId: "admin", sessionHash: "hash" })).rejects.toMatchObject({ status: 401 });
+  expect(m.user).toHaveBeenCalledWith({ _id: "admin", isActive: true, roles: "admin" });
+});

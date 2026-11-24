@@ -82,6 +82,26 @@ npm run reset:project-data -- --confirm-reset-project-data
 
 This clears projects, sprints, tasks, time logs, submissions, issues, dependencies, comments, activity, baselines, change requests, time corrections, and notifications. It preserves accounts, credentials, sessions, settings, leave/holidays, push subscriptions, and audit history. The app never runs this reset automatically.
 
+## Admin Assistant (first milestone)
+
+Admins can open **Admin → Assistant** at `/assistant`. This version uses LangChain with OpenAI to read project status, deadlines, tasks, sprints, team roles and capacity. It also provides trusted links to existing admin controls for all registered operations. **Changes are completed in the existing forms; chat cannot execute writes yet.** Direct conversational mutations, editable previews and persisted approval/checkpoint execution remain subsequent work in the [design](docs/superpowers/specs/2026-11-24-admin-assistant-design.md).
+
+To enable it in a test environment, set these **server-only** environment variables and restart the app:
+
+```dotenv
+ADMIN_ASSISTANT_ENABLED=true
+OPENAI_API_KEY=<replacement key from your OpenAI account>
+OPENAI_MODEL=<tool-capable model available to your account>
+```
+
+The integration uses the Responses API with provider response storage disabled, a 1,500-token output cap, no automatic provider retries, and no external tracing. Unset `LANGCHAIN_TRACING` and disable `LANGCHAIN_TRACING_V2`/`LANGSMITH_TRACING`; the assistant refuses traced configurations. A selected model must support Responses tool calling and the configured output cap. No live model or database calls are used in automated assistant tests; validate your selected model in a test environment before enabling it for users. Set `ADMIN_ASSISTANT_ENABLED=false` to turn chat off.
+
+Conversations belong to the current Admin **and session**, retain at most 20 turns, expire after 7 days, and can be cleared in the UI. A new session cannot restore an old session's chats. MongoDB TTL indexes delete expired data asynchronously; reads exclude expired records immediately. Relevant messages and limited tool results are sent to OpenAI. Common pasted credentials are redacted as a best-effort defense; use existing secure credential controls for all secrets. Assistant transcripts, rate-limit records and future assistant checkpoint collections are excluded from application data exports.
+
+Requests require same-origin JSON, are capped at 16 KiB / 4,000 message characters, and use a persistent budget of 10 requests per Admin per minute. A turn has at most four model calls and six tool calls, a 24,000-character conversation context, bounded result sets, and a 55-second cancellation deadline. Atomic conversation leases prevent concurrent replies from overwriting history. Existing project, task and team queries provide the data; the model has no arbitrary HTTP, database, filesystem or execution access. Tool calls and completed responses recheck the live session and active Admin role.
+
+See the [implementation plan and milestone scope](docs/superpowers/plans/2026-11-24-admin-assistant.md). Configuration never goes in browser bundles or Git. Keep the existing forms available while validating this milestone.
+
 ## Tests
 
 ```bash
