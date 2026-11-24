@@ -114,6 +114,8 @@ it("collects missing information and executes a reviewed action entirely in chat
   fetcher.mockResolvedValueOnce(json({ conversation: { id, messages: [{ role: "assistant", text: "Project created.", handoffs: [] }], command: { ...preview, status: "succeeded", result: { text: "Project created.", href: `/projects/${id}` } } } }));
   await user.click(screen.getByRole("button", { name: "Confirm action" }));
   expect(await screen.findByRole("link", { name: "Open result" })).toHaveAttribute("href", `/projects/${id}`);
+  expect(screen.getByRole("log")).toContainElement(screen.getByRole("link", { name: "Open result" }));
+  expect(screen.queryByRole("region", { name: "Command: Create a project" })).not.toBeInTheDocument();
   expect(fetcher).toHaveBeenLastCalledWith("/api/admin-assistant", expect.objectContaining({ method: "PATCH", body: JSON.stringify({ conversationId: id, commandId, revision: 1, decision: "confirm" }) }));
   expect(navigation.refresh).toHaveBeenCalledOnce();
   expect(screen.queryByText(/cannot make changes from chat/i)).not.toBeInTheDocument();
@@ -149,8 +151,29 @@ it("downloads an approved report directly in chat using only its owned command r
   } finally { click.mockRestore(); }
 });
 
-it.each(["succeeded", "cancelled", "awaiting_browser"])("removes a %s action from the active panel on the next turn and after reload", async status => {
-  const completed = { ...preview, status, ...(status === "awaiting_browser" ? { browser: "export" } : {}), result: { text: "Project created.", href: `/projects/${id}` } };
+it.each(["succeeded", "cancelled"])("hides a restored %s action immediately while retaining its chat receipt", async status => {
+  fetcher.mockResolvedValueOnce(json({ conversation: { id, messages: [{ role: "assistant", text: "Action finished.", handoffs: [] }], command: { ...preview, status, result: { text: "Action finished.", href: `/projects/${id}` } } } }));
+  view();
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Message the assistant" })).toBeEnabled());
+  expect(screen.queryByRole("region", { name: "Command: Create a project" })).not.toBeInTheDocument();
+  expect(screen.getByRole("log")).toHaveTextContent("Action finished.");
+});
+
+it("hides the command immediately after a typed confirmation", async () => {
+  fetcher.mockResolvedValueOnce(json({ conversation: { id, messages: [], command: preview } }));
+  const user = userEvent.setup(); view();
+  const input = screen.getByRole("textbox", { name: "Message the assistant" });
+  await waitFor(() => expect(input).toBeEnabled());
+  await user.type(input, "confirm");
+  fetcher.mockResolvedValueOnce(json({ id, messages: [{ role: "assistant", text: "Project created.", handoffs: [] }], command: { ...preview, status: "succeeded", result: { text: "Project created.", href: `/projects/${id}` } } }));
+  await user.click(screen.getByRole("button", { name: "Send message" }));
+  await screen.findByText("Project created.");
+  expect(screen.queryByRole("region", { name: "Command: Create a project" })).not.toBeInTheDocument();
+  expect(screen.getByRole("log")).toContainElement(screen.getByRole("link", { name: "Open result" }));
+});
+
+it("removes an approved browser action from the active panel on the next turn and after reload", async () => {
+  const completed = { ...preview, status: "awaiting_browser", browser: "export", result: { text: "Project created.", href: `/projects/${id}` } };
   const completedMessages = [{ role: "assistant", text: "Project created.", handoffs: [] }];
   fetcher.mockResolvedValueOnce(json({ conversation: { id, messages: completedMessages, command: completed } }));
   const user = userEvent.setup();

@@ -27,7 +27,7 @@ async function readResponse(response: Response) {
   return body;
 }
 
-function Message({ message }: { message: ChatMessage }) {
+function Message({ message, resultHref }: { message: ChatMessage; resultHref?: string }) {
   const isUser = message.role === "user";
   return (
     <div className={cn("flex min-w-0 gap-3", isUser && "justify-end")}>
@@ -37,6 +37,7 @@ function Message({ message }: { message: ChatMessage }) {
         <div className={cn("whitespace-pre-wrap break-words rounded-2xl rounded-tl-sm bg-muted/60 px-4 py-3 text-sm leading-relaxed [overflow-wrap:anywhere]", isUser && "rounded-tl-2xl rounded-tr-sm bg-primary text-primary-foreground")}>
           {message.text}
         </div>
+        {resultHref && !isUser && <Link href={resultHref} className="inline-block text-sm font-medium text-primary hover:underline">Open result</Link>}
         {message.handoffs.map(handoff => (
           <div key={`${handoff.operation}:${handoff.href}`} className="space-y-2 rounded-xl border bg-background p-4">
             <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground"><ShieldCheck className="size-3.5" aria-hidden="true" />Review in the application</div>
@@ -66,9 +67,8 @@ export function AssistantView({ availability, adminName }: { availability: Assis
   const controller = useRef<AbortController | null>(null);
   const messages = conversation?.messages ?? [];
   const command = conversation?.command;
-  // The server writes this exact result as the decision's assistant message.
-  // Once a later turn arrives, keep the receipt in history instead of pinning the old form.
-  const showCommand = command && (!["succeeded", "cancelled", "awaiting_browser"].includes(command.status) || messages.at(-1)?.text === command.result?.text);
+  // Finished actions leave their receipt in chat; only actionable/unresolved cards stay open.
+  const showCommand = command && !["succeeded", "cancelled"].includes(command.status) && (command.status !== "awaiting_browser" || messages.at(-1)?.text === command.result?.text);
 
   useEffect(() => {
     const abort = new AbortController();
@@ -178,7 +178,7 @@ export function AssistantView({ availability, adminName }: { availability: Assis
                 <div className="mb-6 space-y-2"><h2 className="text-xl font-semibold tracking-tight">What can I help with, {adminName.split(" ")[0]}?</h2><p className="max-w-md text-sm leading-relaxed text-muted-foreground">Ask about your projects and team, or describe what you want to change. I’ll help you find the next step.</p></div>
                 <div className="grid gap-2.5 sm:grid-cols-2">{starters.map(({ icon: Icon, text, hint }) => <button key={text} type="button" disabled={disabled} onClick={() => { setInput(text); composer.current?.focus(); }} className="group rounded-xl border p-4 text-left transition-colors hover:border-primary/40 hover:bg-primary/5 disabled:opacity-50"><Icon className="mb-3 size-4 text-primary" aria-hidden="true" /><span className="block text-sm font-medium">{text}</span><span className="mt-1 block text-xs text-muted-foreground">{hint}</span></button>)}</div>
               </div>
-            ) : messages.map((message, index) => <Message key={index} message={message} />)}
+            ) : messages.map((message, index) => <Message key={index} message={message} resultHref={command?.status === "succeeded" && index === messages.length - 1 && message.text === command.result?.text ? command.result.href : undefined} />)}
             {busy && <><Message message={{ role: "user", text: pendingText, handoffs: [] }} /><p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" aria-hidden="true" />Preparing your reply…</p></>}
             <div ref={end} />
           </div>
