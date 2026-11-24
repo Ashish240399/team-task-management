@@ -191,6 +191,7 @@ export async function projectReport(user: CurrentUser, projectId: string) {
       title: i.title,
       assignee: name(i.assigneeId),
       status: i.status,
+      branch: i.branch ?? "",
       estimateMin: est,
       devMin: m.dev,
       reworkMin: m.rework,
@@ -206,6 +207,7 @@ export async function projectReport(user: CurrentUser, projectId: string) {
   const loop = subs.map((s) => ({
     itemId: s.workItemId.toString(),
     itemTitle: items.find((i) => i._id.equals(s.workItemId))?.title ?? "",
+    branch: items.find((i) => i._id.equals(s.workItemId))?.branch ?? "",
     number: s.number,
     developer: name(s.developerId),
     submittedAt: s.submittedAt.toISOString(),

@@ -1,5 +1,5 @@
 "use client";
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, GitBranch } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -26,8 +26,8 @@ export function ProjectReport({ r, health, finish, deadline }: { r: R; health: H
   const est = r.rows.reduce((s, x) => s + x.estimateMin, 0);
   const act = r.rows.reduce((s, x) => s + x.actualMin, 0);
   const fails = r.loop.filter((l) => l.qaResult === "fail").length;
-  const csvItems = [["Item", "Assignee", "Status", "Type", "Requested by", "Requested on", "Estimate (h)", "Dev (h)", "Rework (h)", "QA (h)", "Actual (h)", "Variance %", "QA fails"], ...r.rows.map((x) => [x.title, x.assignee, STATUS_LABEL[x.status as Status], ORIGIN_LABEL[x.origin], x.requestedBy, x.requestedAt, x.estimateMin / 60, +(x.devMin / 60).toFixed(2), +(x.reworkMin / 60).toFixed(2), +(x.qaMin / 60).toFixed(2), +(x.actualMin / 60).toFixed(2), x.variancePct, x.qaFails])];
-  const csvLoop = [["Item", "Submission", "Developer", "Submitted", "Commits", "Fix description", "QA result", "QA reason", "QA by"], ...r.loop.map((l) => [l.itemTitle, l.number, l.developer, csvDateTime(l.submittedAt), l.commits.map((c) => `${c.url} (${c.description})`).join(" | "), l.fixDescription, labelOf(l.qaResult), l.qaReason, l.qaBy])];
+  const csvItems = [["Item", "Assignee", "Status", "Branch", "Type", "Requested by", "Requested on", "Estimate (h)", "Dev (h)", "Rework (h)", "QA (h)", "Actual (h)", "Variance %", "QA fails"], ...r.rows.map((x) => [x.title, x.assignee, STATUS_LABEL[x.status as Status], x.branch, ORIGIN_LABEL[x.origin], x.requestedBy, x.requestedAt, x.estimateMin / 60, +(x.devMin / 60).toFixed(2), +(x.reworkMin / 60).toFixed(2), +(x.qaMin / 60).toFixed(2), +(x.actualMin / 60).toFixed(2), x.variancePct, x.qaFails])];
+  const csvLoop = [["Item", "Branch", "Submission", "Developer", "Submitted", "Commits", "Fix description", "QA result", "QA reason", "QA by"], ...r.loop.map((l) => [l.itemTitle, l.branch, l.number, l.developer, csvDateTime(l.submittedAt), l.commits.map((c) => `${c.url} (${c.description})`).join(" | "), l.fixDescription, labelOf(l.qaResult), l.qaReason, l.qaBy])];
 
   return (
     <div className="space-y-6">
@@ -44,12 +44,13 @@ export function ProjectReport({ r, health, finish, deadline }: { r: R; health: H
         <div className="flex items-center justify-between"><h3 className="text-sm font-semibold">Estimate vs actual per item</h3><CsvButton filename={`${r.project.code}-items.csv`} rows={csvItems} /></div>
         <Card className="overflow-hidden p-0">
           <Table>
-            <TableHeader><TableRow><TableHead>Item</TableHead><TableHead className="hidden sm:table-cell">Status</TableHead><TableHead className="text-right">Est</TableHead><TableHead className="text-right">Actual</TableHead><TableHead className="text-right">±</TableHead><TableHead className="hidden text-right sm:table-cell">QA fails</TableHead></TableRow></TableHeader>
+            <TableHeader><TableRow><TableHead>Item</TableHead><TableHead className="hidden sm:table-cell">Status</TableHead><TableHead className="hidden md:table-cell">Branch</TableHead><TableHead className="text-right">Est</TableHead><TableHead className="text-right">Actual</TableHead><TableHead className="text-right">±</TableHead><TableHead className="hidden text-right sm:table-cell">QA fails</TableHead></TableRow></TableHeader>
             <TableBody>
               {r.rows.map((x) => (
                 <TableRow key={x.id} className="cursor-pointer" onClick={() => w.openItem(x.id)}>
                   <TableCell className="max-w-56"><span className="block truncate font-medium">{x.title}</span><span className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">{x.assignee}<OriginTag origin={x.origin} requestedBy={x.requestedBy} /></span></TableCell>
                   <TableCell className="hidden sm:table-cell"><StatusBadge status={x.status as Status} /></TableCell>
+                  <TableCell className="hidden max-w-40 md:table-cell"><span className="block truncate font-mono text-xs" title={x.branch || undefined}>{x.branch || <span className="text-muted-foreground">—</span>}</span></TableCell>
                   <TableCell className="text-right tabular-nums">{formatDuration(x.estimateMin)}</TableCell>
                   <TableCell className="text-right tabular-nums">{formatDuration(x.actualMin)}{x.reworkMin > 0 && <span className="block text-[11px] text-muted-foreground">rework {formatDuration(x.reworkMin)}</span>}</TableCell>
                   <TableCell className={cn("text-right tabular-nums", x.variancePct > 0 ? "text-destructive" : "text-success")}>{x.estimateMin ? `${x.variancePct > 0 ? "+" : ""}${x.variancePct}%` : "—"}</TableCell>
@@ -71,7 +72,8 @@ export function ProjectReport({ r, health, finish, deadline }: { r: R; health: H
                 <span className="text-muted-foreground">#{l.number} · {l.developer} · {fmtDateTime(l.submittedAt)}</span>
                 <Badge className={cn("ml-auto border-0", l.qaResult === "pass" ? "bg-success/15 text-success" : l.qaResult === "fail" ? "bg-destructive/10 text-destructive" : "bg-muted text-muted-foreground")}>{l.qaResult === "pass" ? "Passed" : l.qaResult === "fail" ? "Failed" : l.qaResult === "not_required" ? "No QA" : "Pending"}</Badge>
               </div>
-              <div className="flex flex-wrap gap-x-3 text-xs">
+              <div className="flex flex-wrap items-center gap-x-3 text-xs">
+                {l.branch && <span className="inline-flex min-w-0 items-center gap-1 font-mono text-muted-foreground [overflow-wrap:anywhere]"><GitBranch className="size-3 shrink-0" />{l.branch}</span>}
                 {l.commits.map((c) => <a key={c.commitId} href={c.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-mono text-primary hover:underline">{shortSha(c.commitId)}<ExternalLink className="size-3" /></a>)}
               </div>
               {l.fixDescription && <p className="text-xs"><b>Fix:</b> {l.fixDescription}</p>}
