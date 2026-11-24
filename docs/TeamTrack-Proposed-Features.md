@@ -16,6 +16,7 @@ Keep the existing PRD as the reference for established requirements. Add new ide
 | PF-001 | Developer estimates and dates for proposed subtasks, with admin review and explicit scope approval | Implemented; automated tests verified | 24 November 2026 |
 | PF-002 | Fix notification unread badge remaining after notifications are viewed | Implemented; automated tests verified | 24 November 2026 |
 | PF-003 | Enforce project and sprint start conditions before task execution | Implemented; automated tests verified | 24 November 2026 |
+| PF-004 | Preserve accumulated task timer time across breaks and resumes | Fixed; regression tests verified | 24 November 2026 |
 
 ## PF-001: Subtask proposals with estimates and development dates
 
@@ -149,6 +150,8 @@ A project starts on **30 November 2026**, and its first sprint starts on **2 Dec
 - Start-date boundary checks use the configured timezone consistently, including around local midnight.
 
 ## Delivery verification
+
+PF-004 fixes a timer display issue: previously, resuming displayed only the new running segment and appeared to restart at zero. The timer bar now adds approved closed work segments for the same user, task, and work type to the current active segment. Breaks are excluded, seconds are preserved, and development, rework, and QA totals stay separate. Stored segment start times and the continuous-run auto-pause cutoff are unchanged. Regression tests cover repeated breaks, task/user/type isolation, pending entries, and concurrent pause reads that could otherwise double-count a segment.
 
 Implementation follows [the TDD plan](superpowers/plans/2026-11-24-proposed-features.md). Each behavior was introduced with failing regression tests before the fix. An independent code review identified six important findings; regression tests and fixes cover transaction serialization, proposal metadata visibility, older unread notifications, issue transitions, capacity/sibling context, and legacy proposal rejection history.
 

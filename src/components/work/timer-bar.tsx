@@ -7,14 +7,14 @@ import { useWork } from "./work-provider";
 import { PauseButton } from "./item-actions";
 import { cn } from "@/lib/utils";
 
-export function useElapsed(startedAt: string | null | undefined) {
+export function useElapsed(startedAt: string | null | undefined, accumulatedMs = 0) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!startedAt) return;
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, [startedAt]);
-  return startedAt ? now - new Date(startedAt).getTime() : 0;
+  return startedAt ? accumulatedMs + Math.max(0, now - new Date(startedAt).getTime()) : 0;
 }
 
 const KIND = { dev: "Working", rework: "Rework", qa: "Testing" } as const;
@@ -23,7 +23,7 @@ const KIND = { dev: "Working", rework: "Rework", qa: "Testing" } as const;
 export function TimerBar() {
   const w = useWork();
   const r = w.running;
-  const elapsed = useElapsed(r?.startedAt);
+  const elapsed = useElapsed(r?.startedAt, r?.accumulatedMs ?? 0);
   if (!r) return null;
   return (
     <div

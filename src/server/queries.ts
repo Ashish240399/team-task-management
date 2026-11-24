@@ -184,17 +184,20 @@ async function withProjectInfo(rows: ItemRow[]) {
 }
 
 // ── running timer (for the global bar) ─────────────────
-export type RunningTimer = { itemId: string; title: string; projectId: string; projectCode: string; kind: "dev" | "rework" | "qa"; startedAt: string } | null;
+export type RunningTimer = { itemId: string; title: string; projectId: string; projectCode: string; kind: "dev" | "rework" | "qa"; startedAt: string; accumulatedMs: number } | null;
 
 export async function runningTimer(user: CurrentUser): Promise<RunningTimer> {
   await connectDb();
   const log = await getRunningLog(user.id);
   if (!log) return null;
-  const [item, project] = await Promise.all([
+  const [item, project, closed] = await Promise.all([
     WorkItem.findById(log.workItemId, { title: 1 }).lean(),
     Project.findById(log.projectId, { code: 1 }).lean(),
+    TimeLog.find({ workItemId: log.workItemId, userId: user.id, kind: log.kind, approvalStatus: "approved", endedAt: { $ne: null, $lte: log.startedAt } }, { startedAt: 1, endedAt: 1 }).lean(),
   ]);
-  return { itemId: log.workItemId.toString(), title: item?.title ?? "", projectId: log.projectId.toString(), projectCode: project?.code ?? "", kind: log.kind as "dev", startedAt: log.startedAt.toISOString() };
+  // Keep second-level precision across pauses; durationMin is rounded for reports.
+  const accumulatedMs = closed.reduce((total, segment) => total + Math.max(0, segment.endedAt!.getTime() - segment.startedAt.getTime()), 0);
+  return { itemId: log.workItemId.toString(), title: item?.title ?? "", projectId: log.projectId.toString(), projectCode: project?.code ?? "", kind: log.kind as "dev" | "rework" | "qa", startedAt: log.startedAt.toISOString(), accumulatedMs };
 }
 
 export async function unreadCount(user: CurrentUser) {
