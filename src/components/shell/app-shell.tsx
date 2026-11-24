@@ -69,11 +69,17 @@ function Bell_({ initial }: { initial: number }) {
   const [count, setCount] = useState(initial);
   useEffect(() => setCount(initial), [initial]);
   useEffect(() => {
+    let revision = 0;
+    const read = (event: Event) => { revision++; setCount((event as CustomEvent<number>).detail); };
+    window.addEventListener("teamtrack:notifications-read", read);
     const t = setInterval(async () => {
-      const r = await unreadCountAction();
-      if (r.ok) setCount(r.data);
+      const before = revision;
+      try {
+        const r = await unreadCountAction();
+        if (r.ok && before === revision) setCount(r.data);
+      } catch { /* Keep the last confirmed count until the next successful refresh. */ }
     }, 45_000);
-    return () => clearInterval(t);
+    return () => { clearInterval(t); window.removeEventListener("teamtrack:notifications-read", read); };
   }, []);
   return (
     <Button asChild variant="ghost" size="icon" className="relative size-10" aria-label={`Notifications${count ? ` (${count} unread)` : ""}`}>

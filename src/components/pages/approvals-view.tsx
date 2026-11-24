@@ -5,7 +5,6 @@ import { toast } from "sonner";
 import { ArrowRight, Check, Clock, ShieldAlert, Sparkles, X, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -13,20 +12,18 @@ import { Section, Empty } from "./section";
 import { useWork } from "@/components/work/work-provider";
 import { TimeEntryDialog } from "@/components/work/time-entry-dialog";
 import { decideCorrectionAction, decideManualEntryAction, markReviewedAction } from "@/app/actions/time";
-import { approveProposalAction } from "@/app/actions/items";
+import { useRouter } from "next/navigation";
 import { formatDuration } from "@/lib/domain/time";
 import { fmtDateTime, fmtTime } from "@/lib/format";
-import { DevelopmentDateFields, developmentDatesError } from "@/components/projects/sprint-fields";
+import { ProposalReview } from "@/components/work/proposal-forms";
 import type { approvals } from "@/server/insights";
 
 type D = Awaited<ReturnType<typeof approvals>>;
 
 export function ApprovalsView({ d }: { d: D }) {
   const w = useWork();
+  const router = useRouter();
   const { run, isBusy, busy } = useBusy();
-  const [hours, setHours] = useState<Record<string, string>>({});
-  const [ranges, setRanges] = useState<Record<string, { plannedStartDate: string; plannedFinishDate: string }>>({});
-  const rangeFor = (p: D["proposed"][number]) => ranges[p.id] ?? { plannedStartDate: p.workingDates?.[0] ?? "", plannedFinishDate: p.workingDates?.[5] ?? "" };
   const [edit, setEdit] = useState<{ logId: string; startedAt: string; endedAt: string } | null>(null);
   // BUG-46: rejecting asks for a reason that is sent to the person.
   const [rejecting, setRejecting] = useState<{ key: string; what: string; go: (reason: string) => Promise<{ ok: boolean; error?: string }> } | null>(null);
@@ -83,12 +80,7 @@ export function ApprovalsView({ d }: { d: D }) {
               <Row key={p.id} icon={<Sparkles className="text-primary" />}
                 title={<><button className="font-medium hover:underline" onClick={() => w.openItem(p.id)}>{p.title}</button> <span className="text-muted-foreground">by {p.user}</span></>}
                 meta={`Under “${p.parent}”${p.sprintName ? ` · ${p.sprintName}` : ""}${p.description ? ` · ${p.description}` : ""}`}>
-                <Label className="flex items-center gap-1.5 text-xs font-normal text-muted-foreground">Estimate
-                  <Input type="number" step={0.25} min={0.25} placeholder="hours" aria-label={`Estimate for ${p.title}`} className="h-8 w-20" value={hours[p.id] ?? ""} onChange={(e) => setHours({ ...hours, [p.id]: e.target.value })} />h
-                </Label>
-                <DevelopmentDateFields workingDates={p.workingDates} value={rangeFor(p)} labelSuffix={` for ${p.title}`} onChange={(range) => setRanges({ ...ranges, [p.id]: range })} />
-                <Button size="sm" title={!hours[p.id] ? "Set an estimate first" : developmentDatesError(p.workingDates ?? [], rangeFor(p)) ?? undefined} loading={isBusy(`p-ok:${p.id}`)} disabled={!hours[p.id] || !!developmentDatesError(p.workingDates ?? [], rangeFor(p)) || (busy && !isBusy(`p-ok:${p.id}`))} onClick={() => act(`p-ok:${p.id}`, () => approveProposalAction(p.id, Number(hours[p.id]), true, undefined, rangeFor(p)), "Approved")}><Check />Approve</Button>
-                <Button size="sm" variant="ghost" {...b(`p-no:${p.id}`)} onClick={() => askReject(`p-no:${p.id}`, `the subtask “${p.title}”`, (why) => approveProposalAction(p.id, 0, false, why))}><X />Reject</Button>
+                <ProposalReview proposal={p} onDone={() => router.refresh()} />
               </Row>
             ))}
           </Card>

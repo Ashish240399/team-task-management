@@ -15,6 +15,7 @@ import { validateSubmission, type CommitInput } from "@/lib/domain/submission";
 import { dependencyTransition, type DepAction } from "@/lib/domain/dependencies";
 import { shortSha } from "@/lib/domain/commits";
 import { parseBranch } from "@/lib/domain/branch";
+import { assertExecution } from "./execution";
 
 const oid = (id: string) => {
   if (!Types.ObjectId.isValid(id)) throw new UserError("Not found.");
@@ -160,6 +161,18 @@ export async function stopRunning(user: CurrentUser, pauseReason?: string) {
   return log;
 }
 
+/** A project leaving Active must not keep recording work through an existing timer. */
+export async function pauseProjectTimers(projectId: Types.ObjectId | string, actorId: string) {
+  const logs = await TimeLog.find({ projectId, endedAt: null, source: "timer" });
+  for (const log of logs) {
+    await closeLog(log, "Project is no longer Active");
+    const item = await WorkItem.findById(log.workItemId);
+    if (item && log.kind !== "qa" && item.status === "in_progress") await setStatus(item, "paused");
+    await audit(actorId, "timer", String(log.workItemId), "project_pause", null, { projectId, userId: log.userId });
+    await notify([String(log.userId)], { type: "timer_auto_paused", text: `Your timer was paused because the project is no longer Active.`, href: item ? itemHref(item) : undefined });
+  }
+}
+
 async function beginLog(user: CurrentUser, item: WorkItemDoc, kind: "dev" | "rework" | "qa", confirmSwitch: boolean) {
   const running = await getRunningLog(user.id);
   if (running && running.workItemId.equals(item._id) && running.kind === kind) throw new UserError("Your timer is already running on this item.");
@@ -187,6 +200,7 @@ async function beginLog(user: CurrentUser, item: WorkItemDoc, kind: "dev" | "rew
 export async function startTimer(user: CurrentUser, itemId: string, confirmSwitch = false, branch?: string) {
   const item = await loadItem(itemId);
   await assertCanViewItem(user, item);
+  await assertExecution(item);
   if (item.isProposed) throw new UserError("This subtask is waiting for the admin's approval.");
   if (await hasSubtasks(item._id)) throw new UserError("Track time on the subtasks of this task.");
 
@@ -252,6 +266,7 @@ export async function completeWork(
 ) {
   const item = await loadItem(itemId);
   await assertCanViewItem(user, item);
+  await assertExecution(item);
   if (!canWorkOnItem(user, { assigneeId: item.assigneeId?.toString() })) throw new UserError("Only the assignee can mark this complete.");
   // Tasks started before branches were required must name one before they can be submitted.
   const branchBefore = item.branch ?? null;
@@ -335,6 +350,7 @@ export async function notifyWaitingQa(projectId: Types.ObjectId | string, addedU
 export async function startQa(user: CurrentUser, itemId: string, confirmSwitch = false) {
   const item = await loadItem(itemId);
   await assertCanView(user, item.projectId);
+  await assertExecution(item);
   const subject = await qaSubject(item);
   if (!canQaItem(user, subject)) {
     throw new UserError(subject.developerIds.includes(user.id) || user.isQa ? "You can't QA an item you developed." : "Only QA can test items.");
@@ -354,6 +370,7 @@ export async function startQa(user: CurrentUser, itemId: string, confirmSwitch =
 export async function finishTesting(user: CurrentUser, itemId: string) {
   const item = await loadItem(itemId);
   await assertCanViewItem(user, item);
+  await assertExecution(item);
   if (!canQaItem(user, await qaSubject(item))) throw new UserError("Only eligible QA can finish testing this task.");
   if (!user.isAdmin && !item.qaUserId?.equals(user.id)) throw new UserError("Only the person testing this task can finish testing.");
   const issues = await Issue.find({ workItemId: item._id }, { number: 1, title: 1, status: 1 }).sort({ number: 1 }).lean();
@@ -461,6 +478,7 @@ export async function overrideStatus(user: CurrentUser, itemId: string, status: 
   if (!user.isAdmin) throw new UserError("Only the admin can override a status.");
   if (!reason.trim()) throw new UserError("Give a reason for the override.");
   const item = await loadItem(itemId);
+  if (["in_progress", "ready_for_qa", "in_qa", "qa_failed", "done", "ready_for_prod"].includes(status)) await assertExecution(item);
   const before = item.status;
   await setStatus(item, status);
   await audit(user.id, "workItem", item.id, "status_override", { status: before }, { status, reason });

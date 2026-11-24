@@ -1,0 +1,24 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { act, render, screen } from "@testing-library/react";
+const m = vi.hoisted(() => ({ unread: vi.fn() }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/notifications" }));
+vi.mock("@/app/actions/notifications", () => ({ unreadCountAction: m.unread }));
+vi.mock("@/app/actions/auth", () => ({ logoutAction: vi.fn() }));
+vi.mock("./push-toggle", () => ({ PushToggle: () => null }));
+vi.mock("./account-dialog", () => ({ AccountDialog: () => null }));
+vi.mock("@/components/work/timer-bar", () => ({ TimerBar: () => null }));
+vi.mock("./link-pending", () => ({ LinkIcon: () => null }));
+import { AppShell } from "./app-shell";
+afterEach(() => vi.useRealTimers());
+it("clears the bell immediately and ignores an older poll that finishes after a read", async () => {
+  vi.useFakeTimers();
+  let finish: (result: { ok: true; data: number }) => void = () => {};
+  m.unread.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  render(<AppShell me={{ name: "Dev", username: "dev", roles: ["member"], isAdmin: false, isQa: false }} unread={1}>Notifications</AppShell>);
+  expect(screen.getByRole("link", { name: "Notifications (1 unread)" })).toBeInTheDocument();
+  await act(async () => { vi.advanceTimersByTime(45000); });
+  act(() => { window.dispatchEvent(new CustomEvent("teamtrack:notifications-read", { detail: 0 })); });
+  expect(screen.getByRole("link", { name: "Notifications" })).toBeInTheDocument();
+  await act(async () => { finish({ ok: true, data: 1 }); });
+  expect(screen.getByRole("link", { name: "Notifications" })).toBeInTheDocument();
+});

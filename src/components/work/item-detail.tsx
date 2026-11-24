@@ -32,7 +32,7 @@ import { DependencyList } from "./dependency-list";
 import { useWork, ResponsiveDialog, BranchDialog } from "./work-provider";
 import { ItemFormDialog } from "@/components/projects/item-form";
 import { getItemDetailAction, overrideStatusAction, setBranchAction } from "@/app/actions/work";
-import { addCommentAction, approveProposalAction, deleteCommentAction, editCommentAction, proposeSubtaskAction } from "@/app/actions/items";
+import { addCommentAction, deleteCommentAction, editCommentAction } from "@/app/actions/items";
 import { commentTokens } from "@/lib/domain/comment-text";
 import { formatDuration, formatSpan } from "@/lib/domain/time";
 import { shortSha } from "@/lib/domain/commits";
@@ -40,8 +40,8 @@ import { STATUSES, STATUS_LABEL, type Status } from "@/lib/domain/workflow";
 import { fmtDate, fmtDateTime, fmtTime, hoursLabel, timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { SprintBadge } from "@/components/sprint-badge";
-import { SprintFields, initialSchedule } from "@/components/projects/sprint-fields";
-import { sprintPhases, type SprintRow } from "@/lib/domain/sprints";
+import { ProposalForm, ProposalReview } from "./proposal-forms";
+import { sprintPhases } from "@/lib/domain/sprints";
 
 type Detail = Extract<Awaited<ReturnType<typeof getItemDetailAction>>, { ok: true }>["data"];
 
@@ -151,7 +151,8 @@ function ItemBody({ d, me, reload }: { d: Detail; me: string; reload: () => Prom
           {d.can.admin && <Button variant="outline" size="sm" onClick={() => setEdit(true)}><Pencil />Edit</Button>}
         </div>
         <ItemActions item={item} can={d.can} size="lg" />
-        {item.isProposed && d.can.admin && <ApproveProposal itemId={item.id} onDone={reload} sprints={d.sprints} sprintId={item.sprintId ?? ""} />}
+        {item.isProposed && d.can.admin && <ProposalReview proposal={{ ...item, request: item.proposalRequest, ...d.proposalContext, workingDates: sprint?.workingDates }} onDone={reload} />}
+        {!item.isProposed && item.proposalRequest && <div className="rounded-md border p-3 text-sm"><p className="font-medium">Original developer proposal</p><p>{item.proposalRequest.title} · {item.proposalRequest.estimateHours} h · {item.proposalRequest.plannedStartDate} to {item.proposalRequest.plannedFinishDate}</p><p>{item.proposalRequest.reason}</p></div>}
       </header>
 
       {/* Phones: facts → content → admin/activity. Desktop: content left, all side cards right. */}
@@ -271,7 +272,7 @@ function ItemBody({ d, me, reload }: { d: Detail; me: string; reload: () => Prom
                 ))}
                 {!d.subtasks.length && <p className="py-4 text-center text-sm text-muted-foreground">No subtasks.</p>}
                 {d.can.admin && <Button variant="outline" className="w-full" onClick={() => setAddSub(true)}><Plus />Add subtask</Button>}
-                {d.can.propose && <ProposeSubtask parentId={item.id} onDone={reload} />}
+                {d.can.propose && <ProposeSubtask parentId={item.id} workingDates={sprint?.workingDates ?? []} onDone={reload} />}
               </TabsContent>
             )}
 
@@ -493,7 +494,7 @@ function TimeTab({ d, name, me, onDone }: { d: Detail; name: (id: string | null)
         {!d.segments.length && <li className="px-3 py-6 text-center text-muted-foreground">No time logged yet.</li>}
       </ul>
       {d.can.work && (
-        <Button variant="outline" className="w-full" onClick={() => setManual(true)}>
+        <Button variant="outline" className="w-full" disabled={!!d.item.executionBlockedReason} title={d.item.executionBlockedReason ?? undefined} onClick={() => setManual(true)}>
           <Plus />Add time manually
         </Button>
       )}
@@ -571,57 +572,14 @@ function Comments({ d, name, me, onDone }: { d: Detail; name: (id: string | null
   );
 }
 
-function ProposeSubtask({ parentId, onDone }: { parentId: string; onDone: () => void }) {
+function ProposeSubtask({ parentId, workingDates, onDone }: { parentId: string; workingDates: string[]; onDone: () => void }) {
   const [open, setOpen] = useState(false);
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [pending, start] = useTransition();
-  return (
-    <>
-      <Button variant="outline" className="w-full" onClick={() => setOpen(true)}><Plus />Propose a subtask</Button>
-      <ResponsiveDialog open={open} onOpenChange={setOpen} title="Propose a subtask" description="Found extra work? The admin will approve it and set the estimate.">
-        <form className="space-y-3" onSubmit={(e) => {
-          e.preventDefault();
-          start(async () => {
-            const r = await proposeSubtaskAction(parentId, { title, description });
-            if (!r.ok) return void toast.error(r.error);
-            toast.success("Proposed — waiting for approval");
-            setOpen(false); setTitle(""); setDescription(""); onDone();
-          });
-        }}>
-          <Input className="h-10" autoFocus placeholder="Title" value={title} onChange={(e) => setTitle(e.target.value)} />
-          <Textarea rows={3} placeholder="What's the extra work?" value={description} onChange={(e) => setDescription(e.target.value)} />
-          <Button className="h-11 w-full" disabled={!title.trim()} loading={pending}>Send proposal</Button>
-        </form>
-      </ResponsiveDialog>
-    </>
-  );
-}
-
-function ApproveProposal({ itemId, onDone, sprints, sprintId }: { itemId: string; onDone: () => void; sprints: SprintRow[]; sprintId: string }) {
-  const [hours, setHours] = useState("");
-  const [schedule, setSchedule] = useState(() => initialSchedule(sprints, { sprintId }));
-  const [reason, setReason] = useState("");
-  const { run, isBusy, busy } = useBusy();
-  const go = (approve: boolean) =>
-    run(approve ? "yes" : "no", async () => {
-      const r = await approveProposalAction(itemId, Number(hours), approve, reason, schedule);
-      if (!r.ok) return void toast.error(r.error);
-      toast.success(approve ? "Approved" : "Rejected");
-      onDone();
-    });
-  return (
-    <div className="flex flex-wrap items-end gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3">
-      <div className="w-full"><SprintFields sprints={sprints} value={schedule} onChange={setSchedule} inherited /></div>
-      <div className="space-y-1">
-        <Label htmlFor="ap-h" className="text-xs">Estimate (h)</Label>
-        <Input id="ap-h" type="number" step={0.25} min={0.25} className="h-9 w-24" value={hours} onChange={(e) => setHours(e.target.value)} />
-      </div>
-      <Button size="sm" className="h-9" disabled={!hours || busy} loading={isBusy("yes")} onClick={() => go(true)}>Approve</Button>
-      <Input aria-label="Reason if rejecting proposal" placeholder="Reason if rejecting" value={reason} onChange={(e) => setReason(e.target.value)} />
-      <Button size="sm" variant="ghost" className="h-9" disabled={busy || !reason.trim()} loading={isBusy("no")} onClick={() => go(false)}>Reject</Button>
-    </div>
-  );
+  return <>
+    <Button variant="outline" className="w-full" onClick={() => setOpen(true)}><Plus />Propose a subtask</Button>
+    <ResponsiveDialog open={open} onOpenChange={setOpen} title="Propose a subtask" description="Suggest the effort and development dates. The admin can edit them before approving.">
+      {open && <ProposalForm parentId={parentId} workingDates={workingDates} onDone={() => { setOpen(false); onDone(); }} />}
+    </ResponsiveDialog>
+  </>;
 }
 
 function OverrideStatus({ itemId, current, onDone }: { itemId: string; current: Status; onDone: () => void }) {

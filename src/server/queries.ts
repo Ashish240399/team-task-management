@@ -10,6 +10,9 @@ import { assertCanView, assertCanViewItem, developerIdsOf, getRunningLog, getSet
 import { itemVisibilityFilter } from "./item-access";
 import { projectSprints } from "./sprints";
 import { rollupSchedule } from "@/lib/domain/sprints";
+import { proposalContext } from "./proposals";
+import type { ProposalRequest } from "@/lib/domain/proposals";
+import { executionBlock } from "@/lib/domain/execution";
 import { calendars, getProjection } from "./planning";
 import { capacityOn } from "@/lib/domain/capacity";
 import { originFor, type Origin } from "@/lib/domain/origin";
@@ -23,6 +26,8 @@ import { healthFor } from "@/lib/domain/projection";
 // ── shared plain types for the UI ──────────────────────
 export type UserLite = { id: string; name: string; username: string; roles: string[] };
 export type ItemRow = {
+  executionBlockedReason?: string | null;
+  proposalRequest?: ProposalRequest | null;
   id: string;
   projectId: string;
   sprintId?: string | null;
@@ -129,13 +134,15 @@ export async function approvedLeafItems<T extends { _id: unknown }>(items: T[]):
 async function toRows(items: Record<string, unknown>[], viewer?: CurrentUser): Promise<ItemRow[]> {
   const ids = items.map((i) => i._id as Types.ObjectId);
   // BUG-08: independent lookups in parallel.
-  const [mins, parents, issueRows, admin, parentDocs, sprints] = await Promise.all([
+  const [mins, parents, issueRows, admin, parentDocs, sprints, projects, settings] = await Promise.all([
     itemMinutes(ids),
     WorkItem.find({ parentId: { $in: ids }, isProposed: false }, { parentId: 1, assigneeId: 1, status: 1, estimateHours: 1, plannedStartDate: 1, plannedFinishDate: 1 }).lean(),
     ids.length ? Issue.find({ workItemId: { $in: ids } }, { workItemId: 1, status: 1 }).lean() : Promise.resolve([]),
     adminName(),
     WorkItem.find({ _id: { $in: items.map((i) => i.parentId).filter(Boolean) } }, { title: 1, assigneeId: 1, origin: 1, requestedBy: 1, requestedAt: 1, addedViaCrId: 1, createdAt: 1 }).lean(),
-    Sprint.find({ _id: { $in: [...new Set(items.map((i) => i.sprintId).filter(Boolean))] } }, { name: 1 }).lean(),
+    Sprint.find({ _id: { $in: [...new Set(items.map((i) => i.sprintId).filter(Boolean))] } }, { name: 1, startDate: 1, projectId: 1 }).lean(),
+    Project.find({ _id: { $in: [...new Set(items.map((i) => i.projectId))] } }, { status: 1, startDate: 1, archived: 1 }).lean(),
+    getSettings(),
   ]);
   const parentSet = new Set(parents.map((p) => p.parentId!.toString()));
   const issuesOf = (id: string) => {
@@ -144,13 +151,19 @@ async function toRows(items: Record<string, unknown>[], viewer?: CurrentUser): P
   };
   const parentOf = new Map(parentDocs.map((p) => [p._id.toString(), p]));
   return items.map((i) => {
+    const project = projects.find((p) => String(p._id) === String(i.projectId));
+    const sprint = sprints.find((s) => String(s._id) === String(i.sprintId) && String(s.projectId) === String(i.projectId));
+    const projectDate = project?.startDate ? new Date(project.startDate) : null;
+    const executionBlockedReason = executionBlock(project ? { status: project.status, archived: project.archived, startDate: projectDate && Number.isFinite(projectDate.getTime()) ? projectDate.toISOString().slice(0, 10) : "" } : null, sprint ?? null, workDateOf(new Date(), settings.timezone), !!i.isProposed);
+    const visibleItem = serialize<ItemRow>(i) as ItemRow & { proposalDecision?: unknown; originalPlan?: unknown };
+    if (viewer && !viewer.isAdmin && !viewer.isQa) { delete visibleItem.proposalDecision; delete visibleItem.originalPlan; }
     const m = mins.get(String(i._id));
     const parent = i.parentId ? parentOf.get(String(i.parentId)) : null;
     const parentAccessible = !parent || !viewer || viewer.isAdmin || viewer.isQa || String(parent.assigneeId) === viewer.id;
     const req = parentAccessible ? originFor(i as Parameters<typeof originFor>[0], parent as Parameters<typeof originFor>[1], admin) : { origin: "original" as const, requestedBy: "", requestedAt: new Date(i.createdAt as Date).toISOString() };
     const children = parents.filter((p) => String(p.parentId) === String(i._id) && (!viewer || viewer.isAdmin || viewer.isQa || String(p.assigneeId) === viewer.id));
     const parentSchedule = parentSet.has(String(i._id)) ? rollupSchedule(children) : null;
-    return { ...serialize<ItemRow>(i), ...req, parentTitle: parent?.title ?? null, parentAccessible, ...(parentSchedule ? { status: children.length ? deriveParentStatus(children.map((c) => c.status as Status)) : "todo" as Status, plannedStartDate: parentSchedule.plannedStartDate, plannedFinishDate: parentSchedule.plannedFinishDate, estimateHours: children.reduce((sum, c) => sum + (c.estimateHours ?? 0), 0) } : {}), blockedByItemIds: viewer && !viewer.isAdmin && !viewer.isQa ? [] : serialize<string[]>(i.blockedByItemIds ?? []), hasHiddenBlockers: !!(viewer && !viewer.isAdmin && !viewer.isQa && (i.blockedByItemIds as unknown[] | undefined)?.length), sprintName: sprints.find((s) => String(s._id) === String(i.sprintId))?.name ?? null, issues: issuesOf(String(i._id)), loggedMin: m ? m.dev + m.rework : 0, hasSubtasks: parentSet.has(String(i._id)) };
+    return { ...visibleItem, ...req, executionBlockedReason, parentTitle: parent?.title ?? null, parentAccessible, ...(parentSchedule ? { status: children.length ? deriveParentStatus(children.map((c) => c.status as Status)) : "todo" as Status, plannedStartDate: parentSchedule.plannedStartDate, plannedFinishDate: parentSchedule.plannedFinishDate, estimateHours: children.reduce((sum, c) => sum + (c.estimateHours ?? 0), 0) } : {}), blockedByItemIds: viewer && !viewer.isAdmin && !viewer.isQa ? [] : serialize<string[]>(i.blockedByItemIds ?? []), hasHiddenBlockers: !!(viewer && !viewer.isAdmin && !viewer.isQa && (i.blockedByItemIds as unknown[] | undefined)?.length), sprintName: sprints.find((s) => String(s._id) === String(i.sprintId))?.name ?? null, issues: issuesOf(String(i._id)), loggedMin: m ? m.dev + m.rework : 0, hasSubtasks: parentSet.has(String(i._id)) };
   });
 }
 
@@ -448,6 +461,7 @@ export async function itemDetail(user: CurrentUser, id: string) {
     item: { ...row, hasHiddenBlockers: (item.blockedByItemIds?.length ?? 0) > blockers.length, parentTitle: parent?.title ?? null, projectCode: project.code, projectName: project.name },
     subtasks: subtaskRows,
     sprints: await projectSprints(item.projectId),
+    proposalContext: user.isAdmin && item.isProposed ? await proposalContext(item.parentId, item.assigneeId) : null,
     submissions: serialize<SubmissionView[]>(submissions),
     dependencies: deps,
     comments: serialize<{ id: string; authorId: string; body: string; createdAt: string; editedAt?: string | null }[]>(comments),
@@ -466,9 +480,9 @@ export async function itemDetail(user: CurrentUser, id: string) {
     projectItems: siblings.filter((x) => !x.parentId?.equals(item._id) && !(item.parentId && x._id.equals(item.parentId))).map((x) => ({ id: x._id.toString(), title: x.title, isSubtask: !!x.parentId })),
     issues,
     can: {
-      fixIssues: canWorkOnItem(user, { assigneeId }),
-      qaIssues: canQaItem(user, qaSubj),
-      logIssue: canQaItem(user, qaSubj) && ((item.status === "in_qa" && (user.isAdmin || item.qaUserId?.toString() === user.id)) || item.status === "ready_for_prod"),
+      fixIssues: !row.executionBlockedReason && canWorkOnItem(user, { assigneeId }),
+      qaIssues: !row.executionBlockedReason && canQaItem(user, qaSubj),
+      logIssue: !row.executionBlockedReason && canQaItem(user, qaSubj) && ((item.status === "in_qa" && (user.isAdmin || item.qaUserId?.toString() === user.id)) || item.status === "ready_for_prod"),
       work: canWorkOnItem(user, { assigneeId }),
       raise: !!assigneeId && assigneeId === user.id,
       qa: canQaItem(user, qaSubj) && item.status === "ready_for_qa",

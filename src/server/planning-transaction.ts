@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import mongoose from "mongoose";
 import { connectDb } from "./db";
 import { actor, UserError } from "./auth";
-import { Dependency, Project, WorkItem } from "./models";
+import { Dependency, Issue, Project, TimeCorrection, TimeLog, WorkItem } from "./models";
 
 const effects = new AsyncLocalStorage<(() => Promise<unknown>)[]>();
 
@@ -47,4 +47,25 @@ export async function withDependencyPlanning<T>(dependencyId: string, operation:
   const dep = await Dependency.findById(dependencyId, { projectId: 1 }).lean();
   if (!dep) throw new UserError("That dependency no longer exists.");
   return withProjectPlanning(String(dep.projectId), operation);
+}
+
+export async function withTimeLogPlanning<T>(logId: string, operation: () => Promise<T>): Promise<T> {
+  await connectDb();
+  const log = await TimeLog.findById(logId, { workItemId: 1 }).lean();
+  if (!log) throw new UserError("That time entry no longer exists.");
+  return withItemPlanning(String(log.workItemId), operation);
+}
+
+export async function withTimeCorrectionPlanning<T>(correctionId: string, operation: () => Promise<T>): Promise<T> {
+  await connectDb();
+  const correction = await TimeCorrection.findById(correctionId, { workItemId: 1 }).lean();
+  if (!correction) throw new UserError("That correction no longer exists.");
+  return withItemPlanning(String(correction.workItemId), operation);
+}
+
+export async function withIssuePlanning<T>(issueId: string, operation: () => Promise<T>): Promise<T> {
+  await connectDb();
+  const issue = await Issue.findById(issueId, { workItemId: 1 }).lean();
+  if (!issue) throw new UserError("That issue no longer exists.");
+  return withItemPlanning(String(issue.workItemId), operation);
 }

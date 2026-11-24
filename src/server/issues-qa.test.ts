@@ -1,9 +1,9 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const m = vi.hoisted(() => ({ issue: vi.fn(), item: vi.fn(), setStatus: vi.fn(), subject: vi.fn(), notify: vi.fn(), activity: vi.fn() }));
+const m = vi.hoisted(() => ({ issue: vi.fn(), item: vi.fn(), setStatus: vi.fn(), subject: vi.fn(), notify: vi.fn(), activity: vi.fn(), projectStatus: "active" }));
 vi.mock("server-only", () => ({}));
-vi.mock("./models", () => ({ Issue: { findById: m.issue }, User: {} }));
+vi.mock("./models", () => ({ Issue: { findById: m.issue }, User: {}, Project: { findById: () => ({ lean: async () => ({ status: m.projectStatus, startDate: new Date("2026-01-01") }) }) }, Sprint: { findById: () => ({ lean: async () => ({ projectId: "project", startDate: "2026-01-01" }) }) }, Settings: { findOne: () => ({ lean: async () => null }) } }));
 vi.mock("./auth", () => ({ UserError: class extends Error {} }));
 vi.mock("./audit", () => ({ activity: m.activity, audit: vi.fn(), notify: m.notify }));
 vi.mock("./work", () => ({ assertCanViewItem: vi.fn(), loadItem: m.item, qaSubject: m.subject, setItemStatus: m.setStatus }));
@@ -18,14 +18,14 @@ const admin = { id: ids.admin, name: "Admin", roles: ["admin"], isAdmin: true, i
 
 function setup(itemStatus: string, events: { status: string; by: string }[]) {
   const issue = { _id: new Types.ObjectId(), id: "i", number: 1, title: "Bug", status: "fixed", createdBy: new Types.ObjectId(ids.qa), workItemId: new Types.ObjectId(), events: events.map((e) => ({ kind: "status", ...e })), save: vi.fn() };
-  const item = { id: "w", _id: new Types.ObjectId(), projectId: new Types.ObjectId(), title: "Task", status: itemStatus, assigneeId: ids.dev };
+  const item = { id: "w", _id: new Types.ObjectId(), projectId: "project", sprintId: "sprint", title: "Task", status: itemStatus, assigneeId: ids.dev };
   m.issue.mockResolvedValue(issue);
   m.item.mockResolvedValue(item);
   m.subject.mockResolvedValue({ assigneeId: ids.dev.toString(), developerIds: [ids.dev.toString()] });
   return { issue, item };
 }
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => { vi.clearAllMocks(); m.projectStatus = "active"; });
 
 describe("issue actions (QA bug sheet)", () => {
   it("BUG-44: reopening an issue on a Done task sends it back to QA Failed", async () => {
@@ -45,4 +45,12 @@ describe("issue actions (QA bug sheet)", () => {
     await expect(actOnIssue(admin as never, ISSUE, "verify")).rejects.toThrow(/Someone else/);
     await expect(actOnIssue(qa as never, ISSUE, "verify")).resolves.toBeUndefined();
   });
+});
+
+it.each(["fix", "verify"] as const)("blocks issue %s before recording work on an On hold project", async (action) => {
+  const { issue } = setup("in_qa", [{ status: "fixed", by: ids.dev.toString() }]);
+  if (action === "fix") issue.status = "open";
+  m.projectStatus = "on_hold";
+  await expect(actOnIssue(admin as never, ISSUE, action, "Fixed validation")).rejects.toThrow(/Active/);
+  expect(issue.save).not.toHaveBeenCalled();
 });

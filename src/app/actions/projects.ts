@@ -9,7 +9,7 @@ import { Project, User, WorkItem } from "@/server/models";
 import { FINISHED } from "@/lib/domain/workflow";
 import { saveBaseline } from "@/server/baseline";
 import { getProjection } from "@/server/planning";
-import { notifyWaitingQa } from "@/server/work";
+import { notifyWaitingQa, pauseProjectTimers } from "@/server/work";
 import { dateChangeSchema, projectEditSchema, projectSchema } from "@/lib/validation";
 import type { z } from "zod";
 import { assertProjectSprintBounds } from "@/server/sprints";
@@ -51,6 +51,7 @@ export async function updateProjectAction(id: string, input: z.input<typeof proj
       }
     }
     Object.assign(p, v);
+    if (before.status === "active" && v.status !== "active") await pauseProjectTimers(p._id, admin.id);
     await p.save();
     await audit(admin.id, "project", id, "update", before, v);
     if (v.status === "active" && !p.baselineVersion) {

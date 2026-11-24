@@ -5,6 +5,7 @@ import { connectDb } from "./db";
 import { AuditLog, Baseline, ChangeRequest, Dependency, Issue, Leave, Project, Settings, Sprint, Submission, TimeCorrection, TimeLog, User, WorkItem } from "./models";
 import { UserError, type CurrentUser } from "./auth";
 import { serialize } from "./serialize";
+import { proposalContext } from "./proposals";
 import { calendars, getProjection } from "./planning";
 import { getSettings, assertCanView } from "./work";
 import { itemMinutes, adminName, issueViews, approvedLeafItems } from "./queries";
@@ -252,7 +253,7 @@ export async function approvals() {
   return {
     manual: manual.map((l) => ({ id: l._id.toString(), user: name(l.userId), itemId: l.workItemId.toString(), projectId: l.projectId.toString(), item: title(l.workItemId), startedAt: l.startedAt.toISOString(), endedAt: l.endedAt!.toISOString(), durationMin: l.durationMin, reason: l.reason ?? "" })),
     corrections: corrections.map((c) => ({ id: c._id.toString(), user: name(c.requesterId), itemId: c.workItemId.toString(), projectId: proj(c.workItemId), item: title(c.workItemId), originalStart: c.originalStart?.toISOString() ?? null, originalEnd: c.originalEnd?.toISOString() ?? null, requestedStart: c.requestedStart.toISOString(), requestedEnd: c.requestedEnd.toISOString(), reason: c.reason })),
-    proposed: proposed.map((p) => ({ id: p._id.toString(), title: p.title, description: p.description, user: name(p.proposedBy), projectId: p.projectId.toString(), parent: title(p.parentId), sprintName: sprints.find((s) => String(s._id) === String(p.sprintId))?.name ?? "", workingDates: sprints.find((s) => String(s._id) === String(p.sprintId))?.workingDates ?? [] })),
+    proposed: await Promise.all(proposed.map(async (p) => ({ id: p._id.toString(), title: p.title, description: p.description, estimateHours: p.estimateHours, plannedStartDate: p.plannedStartDate, plannedFinishDate: p.plannedFinishDate, request: p.proposalRequest ? { ...p.proposalRequest, title: p.proposalRequest.title ?? p.title, description: p.proposalRequest.description ?? "", estimateHours: p.proposalRequest.estimateHours ?? 0, reason: p.proposalRequest.reason ?? "" } : null, ...await proposalContext(p.parentId, p.assigneeId), user: name(p.proposedBy), projectId: p.projectId.toString(), parent: title(p.parentId), sprintName: sprints.find((s) => String(s._id) === String(p.sprintId))?.name ?? "", workingDates: sprints.find((s) => String(s._id) === String(p.sprintId))?.workingDates ?? [] }))),
     review: review.map((l) => ({ id: l._id.toString(), user: name(l.userId), itemId: l.workItemId.toString(), projectId: l.projectId.toString(), item: title(l.workItemId), startedAt: l.startedAt.toISOString(), endedAt: l.endedAt?.toISOString() ?? null, durationMin: l.durationMin, workDate: l.workDate })),
   };
 }

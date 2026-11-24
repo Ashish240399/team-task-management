@@ -62,6 +62,12 @@ Create a sprint before adding tasks. Subtasks inherit their task's sprint; appro
 
 Developers see their assignments within their projects. Administrators see and manage all work; QA members retain testing access within their assigned projects. Shared sprint phase dates remain visible to project members.
 
+Developers can propose a subtask with estimated hours, development dates, and a reason. The admin can edit the proposal before approval, review approved siblings and capacity warnings, and explicitly accept any increase in task hours or extension of dates. The original request and task plan remain available for comparison; approved changes on Active projects create a new baseline. Pending proposals do not affect committed work.
+
+Work starts only when the project is **Active** and both the project and sprint start dates have arrived in the app's timezone. Sprint eligibility is automatic on that date. Starting, resuming, completing, QA decisions, and work-recording issue transitions enforce the same rule. Moving a project out of Active pauses running timers. Manual time and corrections must also respect the start dates and require an Active project, including when approving a request; reactivate a completed project before correcting its historical time. Overdue work remains allowed.
+
+Opening Notifications marks the displayed notifications as read and updates the bell promptly. **Mark all as read** also clears older unread notifications outside the displayed list. Failed saves leave the notification unread and show an error.
+
 Existing records are dummy data and are not automatically assigned to sprints. A separate command previews the project/work records that can be cleared:
 
 ```bash

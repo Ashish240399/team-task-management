@@ -12,6 +12,8 @@ import { validateTimeRange } from "@/lib/domain/manual-time";
 import { splitAtMidnight, formatDuration } from "@/lib/domain/time";
 import { correctionSchema, manualEntrySchema } from "@/lib/validation";
 import type { z } from "zod";
+import { assertExecution } from "@/server/execution";
+import { withItemPlanning, withTimeLogPlanning, withTimeCorrectionPlanning } from "@/server/planning-transaction";
 
 const refresh = () => revalidatePath("/", "layout");
 
@@ -31,7 +33,7 @@ async function adminIds() {
 
 /** TMR-9: a forgotten timer. Pending until the admin approves (admin's own entries count straight away). */
 export async function addManualEntryAction(input: z.input<typeof manualEntrySchema>) {
-  return run(async () => {
+  return run(() => withItemPlanning(manualEntrySchema.parse(input).itemId, async () => {
     await connectDb();
     const user = await actor();
     const v = manualEntrySchema.parse(input);
@@ -39,6 +41,7 @@ export async function addManualEntryAction(input: z.input<typeof manualEntrySche
     await assertCanView(user, item.projectId);
     if (!canWorkOnItem(user, { assigneeId: item.assigneeId?.toString() })) throw new UserError("You can only add time to your own items.");
     const { start, end, tz } = await range(v.date, v.start, v.end);
+    await assertExecution(item, start);
     const errors = validateTimeRange({ start, end, now: new Date(), existing: await userLogs(user.id) });
     if (errors.length) throw new UserError(errors.join(" · "));
     const [piece] = splitAtMidnight(start, end, tz);
@@ -59,32 +62,35 @@ export async function addManualEntryAction(input: z.input<typeof manualEntrySche
     await activity(item.id, user.id, `added ${formatDuration(piece.durationMin)} manually (${v.reason})${user.isAdmin ? "" : " — waiting for approval"}`);
     if (!user.isAdmin) await notify(await adminIds(), { type: "manual_entry", text: `${user.name} added ${formatDuration(piece.durationMin)} manually on “${item.title}” — approve it?`, href: "/approvals" });
     refresh();
-  });
+  }));
 }
 
 /** TMR-8: members can't edit time — they ask for a correction. */
 export async function requestCorrectionAction(logId: string, input: z.input<typeof correctionSchema>) {
-  return run(async () => {
+  return run(() => withTimeLogPlanning(logId, async () => {
     await connectDb();
     const user = await actor();
     const v = correctionSchema.parse(input);
     const log = await TimeLog.findById(logId);
     if (!log || !log.userId.equals(user.id)) throw new UserError("You can only correct your own time.");
-    await assertCanViewItem(user, await loadItem(String(log.workItemId)));
+    const item = await loadItem(String(log.workItemId));
+    await assertCanViewItem(user, item);
     if (!log.endedAt) throw new UserError("Stop the timer before asking for a correction.");
     if (await TimeCorrection.exists({ timeLogId: log._id, status: "pending" })) throw new UserError("There's already a correction waiting for this entry.");
     const { start, end } = await range(v.date, v.start, v.end);
+    await assertExecution(item, start);
     const errors = validateTimeRange({ start, end, now: new Date(), existing: await userLogs(user.id), ignoreId: log.id });
     if (errors.length) throw new UserError(errors.join(" · "));
     await TimeCorrection.create({ timeLogId: log._id, workItemId: log.workItemId, requesterId: user.id, originalStart: log.startedAt, originalEnd: log.endedAt, requestedStart: start, requestedEnd: end, reason: v.reason });
     await notify(await adminIds(), { type: "correction", text: `${user.name} asked to correct a time entry: ${v.reason}`, href: "/approvals" });
     refresh();
-  });
+  }));
 }
 
 async function rewriteLog(logId: string, start: Date, end: Date) {
   const log = await TimeLog.findById(logId);
   if (!log) throw new UserError("That time entry no longer exists.");
+  await assertExecution(await loadItem(String(log.workItemId)), start);
   const { timezone } = await getSettings();
   const [first, ...rest] = splitAtMidnight(start, end, timezone);
   const before = { startedAt: log.startedAt, endedAt: log.endedAt, durationMin: log.durationMin };
@@ -96,22 +102,23 @@ async function rewriteLog(logId: string, start: Date, end: Date) {
 }
 
 export async function decideManualEntryAction(logId: string, approve: boolean, note?: string) {
-  return run(async () => {
+  return run(() => withTimeLogPlanning(logId, async () => {
     await connectDb();
     const admin = await adminActor();
     if (!approve && !note?.trim()) throw new UserError("Say why you're rejecting it — the person will see this.");
     const log = await TimeLog.findById(logId);
     if (!log || log.approvalStatus !== "pending") throw new UserError("This entry was already handled.");
+    if (approve) await assertExecution(await loadItem(String(log.workItemId)), log.startedAt);
     log.approvalStatus = approve ? "approved" : "rejected";
     await log.save();
     await audit(admin.id, "timeLog", log.id, approve ? "approve_manual" : "reject_manual", null, note?.trim() ? { reason: note.trim() } : null);
     await notify([log.userId.toString()], { type: "manual_decided", text: `Your manual entry of ${formatDuration(log.durationMin)} was ${approve ? "approved" : "rejected"}${!approve && note?.trim() ? `: ${note.trim()}` : "."}` });
     refresh();
-  });
+  }));
 }
 
 export async function decideCorrectionAction(id: string, approve: boolean, note?: string) {
-  return run(async () => {
+  return run(() => withTimeCorrectionPlanning(id, async () => {
     await connectDb();
     const admin = await adminActor();
     const c = await TimeCorrection.findById(id);
@@ -125,12 +132,12 @@ export async function decideCorrectionAction(id: string, approve: boolean, note?
     await c.save();
     await notify([c.requesterId.toString()], { type: "correction_decided", text: `Your time correction was ${approve ? "approved" : "rejected"}${note ? `: ${note}` : ""}.` });
     refresh();
-  });
+  }));
 }
 
 /** Admin: edit a time entry directly (audited) — e.g. after an auto-pause. */
 export async function adminEditLogAction(logId: string, input: z.input<typeof correctionSchema>) {
-  return run(async () => {
+  return run(() => withTimeLogPlanning(logId, async () => {
     await connectDb();
     const admin = await adminActor();
     const v = correctionSchema.parse(input);
@@ -142,7 +149,7 @@ export async function adminEditLogAction(logId: string, input: z.input<typeof co
     const { before } = await rewriteLog(logId, start, end);
     await audit(admin.id, "timeLog", logId, "edit", before, { startedAt: start, endedAt: end, reason: v.reason });
     refresh();
-  });
+  }));
 }
 
 export async function markReviewedAction(logId: string) {

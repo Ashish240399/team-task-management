@@ -1,16 +1,16 @@
 // @vitest-environment node
 import { beforeEach, expect, it, vi } from "vitest";
 import { Types } from "mongoose";
-const m = vi.hoisted(() => ({ load: vi.fn(), find: vi.fn(), create: vi.fn(), logged: vi.fn(), bulk: vi.fn(), updateMany: vi.fn(), sprint: vi.fn(), leaves: vi.fn(), docs: [] as Record<string, unknown>[] }));
+const m = vi.hoisted(() => ({ load: vi.fn(), find: vi.fn(), create: vi.fn(), logged: vi.fn(), bulk: vi.fn(), updateMany: vi.fn(), sprint: vi.fn(), leaves: vi.fn(), audit: vi.fn(), docs: [] as Record<string, unknown>[] }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/server/planning-transaction", () => ({ withProjectPlanning: async (_: string, fn: () => Promise<unknown>) => fn(), withItemPlanning: async (_: string, fn: () => Promise<unknown>) => fn(), withDependencyPlanning: async (_: string, fn: () => Promise<unknown>) => fn() }));
 
 vi.mock("mongoose", async (original) => ({ ...await original<typeof import("mongoose")>(), startSession: async () => ({ withTransaction: async (fn: () => Promise<unknown>) => fn(), endSession: async () => {} }) }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/server/db", () => ({ connectDb: vi.fn() }));
-vi.mock("@/server/auth", () => ({ adminActor: async () => ({ id: "admin", name: "Admin" }), UserError: class extends Error {} }));
+vi.mock("@/server/auth", () => ({ adminActor: async () => ({ id: "64b000000000000000000001", name: "Admin" }), UserError: class extends Error {} }));
 vi.mock("@/server/action", () => ({ run: async (fn: () => Promise<unknown>) => { try { return { ok: true, data: await fn() }; } catch (e) { return { ok: false, error: (e as Error).message }; } } }));
-vi.mock("@/server/audit", () => ({ audit: vi.fn(), activity: vi.fn(), notify: vi.fn() }));
+vi.mock("@/server/audit", () => ({ audit: m.audit, activity: vi.fn(), notify: vi.fn() }));
 vi.mock("@/server/work", () => ({ loadItem: m.load, recomputeParent: vi.fn() }));
 const projectId = new Types.ObjectId();
 const dev = new Types.ObjectId();
@@ -19,7 +19,7 @@ const second = new Types.ObjectId();
 const oldDates = ["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11"];
 const nextDates = ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18", "2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25"];
 vi.mock("@/server/models", () => ({
-  WorkItem: { find: m.find, exists: async (filter: { isProposed?: boolean }) => m.docs.some((d) => filter.isProposed === undefined || d.isProposed === filter.isProposed), create: m.create, bulkWrite: m.bulk, updateMany: m.updateMany },
+  WorkItem: { find: m.find, exists: async (filter: { isProposed?: boolean }) => m.docs.some((d) => filter.isProposed === undefined || d.isProposed === filter.isProposed), create: m.create, bulkWrite: m.bulk, updateMany: m.updateMany, deleteOne: async () => {} },
   Project: { findById: () => ({ lean: async () => ({ status: "planning", memberIds: [dev] }) }) },
   Sprint: { findById: m.sprint },
   User: { findById: () => ({ lean: async () => ({ name: "Alex Developer", isActive: true, workDays: [1, 2, 3, 4, 5], capacityHoursPerDay: 8 }) }) },
@@ -85,7 +85,7 @@ it("names the child and assignee when its original development dates prevent a m
   expect(m.bulk).not.toHaveBeenCalled();
 });
 it("preserves the parent's remaining scope when approving its first proposed subtask", async () => {
-  const parent = { _id: new Types.ObjectId(), projectId, sprintId: first, estimateHours: 8, title: "Accounts", assigneeId: dev, priority: "medium", plannedStartDate: oldDates[0], plannedFinishDate: oldDates[5] };
+  const parent = { _id: new Types.ObjectId(), projectId, sprintId: first, estimateHours: 8, title: "Accounts", assigneeId: dev, priority: "medium", plannedStartDate: oldDates[0], plannedFinishDate: oldDates[5], save: vi.fn() };
   const proposal = { _id: new Types.ObjectId(), id: "proposal", projectId, sprintId: first, parentId: parent._id, assigneeId: dev, isProposed: true, save: vi.fn() };
   m.docs = [proposal];
   m.load.mockImplementation(async (id) => String(id) === String(parent._id) ? parent : proposal);
@@ -99,4 +99,22 @@ it("does not approve a first split after time has already been logged on the par
   m.load.mockImplementation(async (id) => String(id) === String(parent._id) ? parent : proposal);
   expect(await approveProposalAction(String(proposal._id), 3, true, undefined, { plannedStartDate: oldDates[0], plannedFinishDate: oldDates[1] })).toMatchObject({ ok: false, error: expect.stringMatching(/logged/) });
   expect(proposal.save).not.toHaveBeenCalled();
+});
+
+it("requires explicit scope approval when a proposed subtask grows the parent budget", async () => {
+  const parent = { _id: new Types.ObjectId(), projectId, sprintId: first, estimateHours: 8, title: "Accounts", assigneeId: dev, plannedStartDate: oldDates[0], plannedFinishDate: oldDates[5] };
+  const proposal = { _id: new Types.ObjectId(), id: "proposal", projectId, sprintId: first, parentId: parent._id, assigneeId: dev, isProposed: true, save: vi.fn() };
+  m.docs = [proposal];
+  m.load.mockImplementation(async (id) => String(id) === String(parent._id) ? parent : proposal);
+  expect(await approveProposalAction(String(proposal._id), 12, true, undefined, { plannedStartDate: oldDates[0], plannedFinishDate: oldDates[5] })).toMatchObject({ ok: false, error: expect.stringMatching(/scope|increase/i) });
+  expect(proposal.isProposed).toBe(true);
+  expect(proposal.save).not.toHaveBeenCalled();
+});
+
+it("keeps a legacy proposal's full description and authorship when rejecting it", async () => {
+  const createdAt = new Date("2026-11-20");
+  const proposal = { _id: new Types.ObjectId(), id: "legacy", title: "Validation", description: "Original extra work details", projectId, sprintId: first, parentId: new Types.ObjectId(), proposedBy: dev, createdAt, estimateHours: 0, isProposed: true };
+  m.load.mockResolvedValue(proposal);
+  expect(await approveProposalAction(String(proposal._id), 0, false, "Already covered")).toMatchObject({ ok: true });
+  expect(m.audit).toHaveBeenCalledWith(expect.anything(), "workItem", "legacy", "reject_proposal", expect.objectContaining({ request: expect.objectContaining({ title: "Validation", description: "Original extra work details" }), proposedBy: dev, createdAt }), expect.objectContaining({ reason: "Already covered" }));
 });

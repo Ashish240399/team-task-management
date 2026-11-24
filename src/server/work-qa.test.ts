@@ -12,7 +12,8 @@ vi.mock("./models", () => ({
   WorkItem: { findById: m.item, find: m.waiting, exists: async () => null },
   Issue: { find: m.issues },
   Submission: { find: m.subs, create: m.subCreate },
-  Project: { findById: m.project },
+  Project: { findById: (...args: unknown[]) => { const q = m.project(...args); return { lean: async () => ({ status: "active", startDate: new Date("2026-01-01"), ...await q.lean() }) }; } },
+  Sprint: { findById: () => lean({ projectId: "64b000000000000000000002", startDate: "2026-01-01" }) },
   TimeLog: { find: () => lean([]), findOne: async () => null },
   Settings: { findOne: () => lean(null) },
   Dependency: {},
@@ -25,7 +26,7 @@ const adminId = new Types.ObjectId().toString();
 const qaId = new Types.ObjectId().toString();
 
 function item() {
-  return { _id: new Types.ObjectId(), id: "w", projectId: new Types.ObjectId(), title: "Signup", status: "in_progress", assigneeId: new Types.ObjectId(dev.id), submissionCount: 0, qaCycles: 0, parentId: null, branch: "feature/signup", save: vi.fn() };
+  return { _id: new Types.ObjectId(), id: "w", projectId: new Types.ObjectId("64b000000000000000000002"), sprintId: "64b000000000000000000003", title: "Signup", status: "in_progress", assigneeId: new Types.ObjectId(dev.id), submissionCount: 0, qaCycles: 0, parentId: null, branch: "feature/signup", save: vi.fn() };
 }
 const commit = { url: "https://github.com/acme/web/commit/a1b2c3d4e5", description: "Signup form" };
 

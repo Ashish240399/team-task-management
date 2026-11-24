@@ -10,11 +10,13 @@ export async function unreadCountAction() {
   return run(async () => unreadCount(await actor()));
 }
 
-export async function markReadAction(id?: string) {
+export async function markReadAction(id?: string | string[]) {
   return run(async () => {
     await connectDb();
     const user = await actor();
-    await Notification.updateMany({ userId: user.id, ...(id ? { _id: id } : {}) }, { isRead: true });
+    const filter = Array.isArray(id) ? { _id: { $in: id } } : id ? { _id: id } : {};
+    await Notification.updateMany({ userId: user.id, ...filter }, { isRead: true });
     revalidatePath("/", "layout");
+    return unreadCount(user);
   });
 }

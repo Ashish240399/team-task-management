@@ -1,0 +1,42 @@
+import { beforeEach, expect, it, vi } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+const m = vi.hoisted(() => ({ approve: vi.fn(), propose: vi.fn() }));
+vi.mock("@/app/actions/items", () => ({ approveProposalAction: m.approve, proposeSubtaskAction: m.propose }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+import { ProposalReview, ProposalForm } from "./proposal-forms";
+const dates = ["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11"];
+const request = { title: "Validation", description: "Extra checks", estimateHours: 12, plannedStartDate: dates[0], plannedFinishDate: dates[5], reason: "New edge cases" };
+beforeEach(() => { vi.clearAllMocks(); m.approve.mockResolvedValue({ ok: true }); m.propose.mockResolvedValue({ ok: true }); });
+it("shows the developer request and requires an explicit scope decision before approval", async () => {
+  render(<ProposalReview proposal={{ id: "p", ...request, request, workingDates: dates, parentPlan: { estimateHours: 8, plannedStartDate: dates[0], plannedFinishDate: dates[5] }, approvedChildren: [] }} onDone={vi.fn()} />);
+  expect(screen.getByLabelText("Estimate for Validation")).toHaveValue(12);
+  expect(screen.getByText(/8 h.*12 h/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
+  await userEvent.click(screen.getByRole("checkbox", { name: /approve.*scope/i }));
+  await userEvent.type(screen.getByLabelText(/Decision reason/), "Accept additional validation work");
+  await userEvent.click(screen.getByRole("button", { name: "Approve" }));
+  await waitFor(() => expect(m.approve).toHaveBeenCalledWith("p", 12, true, expect.anything(), expect.objectContaining({ plannedStartDate: dates[0] }), expect.objectContaining({ scopeConfirmed: true, scopeReason: "Accept additional validation work" })));
+});
+it("lets the admin edit the requested estimate before approving within budget", async () => {
+  render(<ProposalReview proposal={{ id: "p", ...request, request, workingDates: dates, parentPlan: { estimateHours: 8, plannedStartDate: dates[0], plannedFinishDate: dates[5] }, approvedChildren: [] }} onDone={vi.fn()} />);
+  const hours = screen.getByLabelText("Estimate for Validation");
+  await userEvent.clear(hours); await userEvent.type(hours, "4");
+  await userEvent.click(screen.getByRole("button", { name: /approve/i }));
+  await waitFor(() => expect(m.approve).toHaveBeenCalledWith("p", 4, true, expect.anything(), expect.anything(), expect.objectContaining({ title: "Validation" })));
+  expect(screen.getByText(/Requested: 12 h/)).toBeInTheDocument();
+});
+it("requires an estimate and reason when developers propose work", async () => {
+  render(<ProposalForm parentId="parent" workingDates={dates} onDone={vi.fn()} />);
+  expect(screen.getByRole("button", { name: "Send proposal" })).toBeDisabled();
+  await userEvent.type(screen.getByLabelText("Subtask title"), "Validation");
+  await userEvent.type(screen.getByLabelText("Estimated hours"), "12");
+  await userEvent.type(screen.getByLabelText("Reason for proposal"), "New edge cases");
+  await userEvent.click(screen.getByRole("button", { name: "Send proposal" }));
+  await waitFor(() => expect(m.propose).toHaveBeenCalledWith("parent", expect.objectContaining({ estimateHours: 12, plannedStartDate: dates[0], plannedFinishDate: dates[5], reason: "New edge cases" })));
+});
+it("shows approved sibling details and competing allocation warnings in the review", () => {
+  render(<ProposalReview proposal={{ id: "p", ...request, request, workingDates: dates, parentPlan: { estimateHours: 8, plannedStartDate: dates[0], plannedFinishDate: dates[5] }, approvedChildren: [{ title: "Existing validation", estimateHours: 8, plannedStartDate: dates[0], plannedFinishDate: dates[5] }], capacity: { assigneeName: "Alex", workDays: [1, 2, 3, 4, 5], hoursPerDay: 8, leaves: [], includeRemainder: false, allocations: [{ estimateHours: 48, plannedStartDate: dates[0], plannedFinishDate: dates[5] }] } } as never} onDone={vi.fn()} />);
+  expect(screen.getByText(/Existing validation/)).toBeInTheDocument();
+  expect(screen.getByRole("alert")).toHaveTextContent(/60 h.*48 h/);
+});

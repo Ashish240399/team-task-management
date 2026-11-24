@@ -7,6 +7,7 @@ import { assertCanViewItem, loadItem, qaSubject, setItemStatus } from "./work";
 import { canQaItem } from "@/lib/domain/permissions";
 import { issueTransition, lastFixedBy, ISSUE_LABEL, type IssueAction, type IssueStatus, type Severity } from "@/lib/domain/issues";
 import { isFinished, transition, type Status } from "@/lib/domain/workflow";
+import { assertExecution } from "./execution";
 
 const href = (item: { projectId: unknown; _id: unknown }) => `/items/${item._id}`;
 
@@ -22,6 +23,7 @@ async function loadIssue(id: string) {
 export async function createIssue(user: CurrentUser, itemId: string, input: { title: string; description: string; severity: Severity }) {
   const item = await loadItem(itemId);
   await assertCanViewItem(user, item);
+  await assertExecution(item);
   const subject = await qaSubject(item);
   if (!canQaItem(user, subject)) {
     throw new UserError(subject.developerIds.includes(user.id) || user.isQa ? "You can't log issues on work you developed." : "Only QA can log issues.");
@@ -51,6 +53,7 @@ export async function createIssue(user: CurrentUser, itemId: string, input: { ti
 export async function actOnIssue(user: CurrentUser, issueId: string, action: IssueAction, comment?: string) {
   const { issue, item } = await loadIssue(issueId);
   await assertCanViewItem(user, item);
+  await assertExecution(item);
   const isDev = user.isAdmin || item.assigneeId?.equals(user.id) === true;
   const isQa = canQaItem(user, await qaSubject(item));
   if (action === "verify" && lastFixedBy(issue.events) === user.id) throw new UserError("Someone else has to verify your fix.");

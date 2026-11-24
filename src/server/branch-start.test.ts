@@ -13,7 +13,8 @@ vi.mock("./models", () => ({
   WorkItem: { findById: m.item, find: () => lean([]), exists: async () => null, updateOne: async () => null },
   Issue: { find: () => lean([]) },
   Submission: { find: () => lean([]) },
-  Project: { findById: () => lean({ memberIds: [ids.dev, ids.other] }) },
+  Project: { findById: () => lean({ status: "active", startDate: new Date("2026-01-01"), memberIds: [ids.dev, ids.other] }) },
+  Sprint: { findById: () => lean({ projectId: "64b000000000000000000002", startDate: "2026-01-01" }) },
   TimeLog: { find: () => lean([]), findOne: async () => null, create: m.logCreate },
   Settings: { findOne: () => lean(null) },
   Dependency: {},
@@ -25,7 +26,7 @@ const dev = { id: ids.dev, name: "Dev", roles: ["member"], isAdmin: false, isQa:
 const other = { id: ids.other, name: "Other", roles: ["member"], isAdmin: false, isQa: false };
 
 function item(extra: Record<string, unknown> = {}) {
-  return { _id: new Types.ObjectId(), id: "w", projectId: new Types.ObjectId(), title: "Signup", status: "todo", assigneeId: new Types.ObjectId(dev.id), submissionCount: 0, qaCycles: 0, parentId: null, branch: null, save: vi.fn(), ...extra };
+  return { _id: new Types.ObjectId(), id: "w", projectId: new Types.ObjectId("64b000000000000000000002"), sprintId: "64b000000000000000000003", title: "Signup", status: "todo", assigneeId: new Types.ObjectId(dev.id), submissionCount: 0, qaCycles: 0, parentId: null, branch: null, save: vi.fn(), ...extra };
 }
 const id = () => new Types.ObjectId().toString();
 

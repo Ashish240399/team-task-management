@@ -1,6 +1,8 @@
 "use client";
 import Link from "next/link";
-import { useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import { Bell, CheckCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -13,29 +15,56 @@ type N = { id: string; type: string; text: string; href: string | null; isRead: 
 
 export function NotificationsView({ items }: { items: N[] }) {
   const [pending, start] = useTransition();
-  const unread = items.filter((n) => !n.isRead).length;
-  const read = (id?: string) => start(async () => { await markReadAction(id); });
+  const router = useRouter();
+  const [readIds, setReadIds] = useState<Set<string>>(() => new Set());
+  const attempted = useRef(new Set<string>());
+  const readQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const isRead = (n: N) => n.isRead || readIds.has(n.id);
+  const saveRead = useCallback((ids?: string[]) => {
+    const operation = readQueue.current.then(async () => {
+    try {
+      const result = await markReadAction(ids);
+      if (!result.ok) { toast.error(result.error); return false; }
+      setReadIds((previous) => new Set([...previous, ...(ids ?? items.map((n) => n.id))]));
+      window.dispatchEvent(new CustomEvent("teamtrack:notifications-read", { detail: result.data }));
+      return true;
+    } catch { toast.error("Could not mark notifications as read. Check your connection and try again."); return false; }
+    });
+    readQueue.current = operation;
+    return operation;
+  }, [items]);
+  useEffect(() => {
+    const ids = items.filter((n) => !n.isRead && !attempted.current.has(n.id)).map((n) => n.id);
+    if (!ids.length) return;
+    ids.forEach((id) => attempted.current.add(id));
+    start(async () => { await saveRead(ids); });
+  }, [items, saveRead]);
+  const read = (ids?: string[]) => start(async () => { await saveRead(ids); });
 
   if (!items.length) return <Empty icon={<Bell className="size-8" />} title="No notifications" hint="Assignments, QA results, mentions and dependency updates show up here." />;
   return (
     <div className="space-y-3">
-      {unread > 0 && <div className="flex justify-end"><Button variant="outline" size="sm" loading={pending} onClick={() => read()}><CheckCheck />Mark all as read</Button></div>}
+      <div className="flex justify-end"><Button variant="outline" size="sm" loading={pending} onClick={() => read()}><CheckCheck />Mark all as read</Button></div>
       <Card className="gap-0 divide-y p-0">
         {items.map((n) => {
           const body = (
             <>
-              <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", n.isRead ? "bg-transparent" : "bg-primary")} />
+              <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", isRead(n) ? "bg-transparent" : "bg-primary")} />
               <span className="min-w-0 flex-1">
-                <span className={cn("block text-sm", !n.isRead && "font-medium")}>{n.text}</span>
+                <span className={cn("block text-sm", !isRead(n) && "font-medium")}>{n.text}</span>
                 <span className="text-xs text-muted-foreground">{timeAgo(n.createdAt)}</span>
               </span>
             </>
           );
           const cls = "flex gap-3 px-4 py-3 hover:bg-muted/50";
           return n.href ? (
-            <Link key={n.id} href={n.href} className={cls} onClick={() => !n.isRead && read(n.id)}>{body}</Link>
+            <Link key={n.id} href={n.href} className={cls} onClick={(event) => {
+              if (isRead(n)) return;
+              event.preventDefault();
+              start(async () => { if (await saveRead([n.id])) router.push(n.href!); });
+            }}>{body}</Link>
           ) : (
-            <button key={n.id} className={cn(cls, "w-full text-left")} onClick={() => !n.isRead && read(n.id)}>{body}</button>
+            <button key={n.id} className={cn(cls, "w-full text-left")} onClick={() => !isRead(n) && read([n.id])}>{body}</button>
           );
         })}
       </Card>

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { expect, it, vi } from "vitest";
 
-const m = vi.hoisted(() => ({ project: vi.fn(), items: vi.fn(), users: vi.fn() }));
+const m = vi.hoisted(() => ({ project: vi.fn(), items: vi.fn(), users: vi.fn(), pause: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/server/planning-transaction", () => ({ withProjectPlanning: async (_: string, fn: () => Promise<unknown>) => fn(), withItemPlanning: async (_: string, fn: () => Promise<unknown>) => fn(), withDependencyPlanning: async (_: string, fn: () => Promise<unknown>) => fn() }));
 
@@ -12,7 +12,7 @@ vi.mock("@/server/action", () => ({ run: async (fn: () => Promise<unknown>) => {
 vi.mock("@/server/audit", () => ({ notify: vi.fn(), audit: vi.fn() }));
 vi.mock("@/server/baseline", () => ({ saveBaseline: vi.fn() }));
 vi.mock("@/server/planning", () => ({ getProjection: vi.fn() }));
-vi.mock("@/server/work", () => ({ notifyWaitingQa: vi.fn() }));
+vi.mock("@/server/work", () => ({ notifyWaitingQa: vi.fn(), pauseProjectTimers: m.pause }));
 vi.mock("@/server/models", () => ({ Project: { findById: m.project }, WorkItem: { find: m.items }, User: { find: m.users } }));
 
 import { updateProjectAction } from "./projects";
@@ -37,4 +37,11 @@ it("BUG-06 allows removing a member with no open items", async () => {
   const r = await updateProjectAction("p", edit);
   expect(r.ok).toBe(true);
   expect(p.save).toHaveBeenCalled();
+});
+
+it("stops running work when an Active project is put On hold", async () => {
+  const p = { _id: "p", name: "QA-TEST", status: "active", priority: "medium", memberIds: edit.memberIds, baselineVersion: 1, save: vi.fn() };
+  m.project.mockResolvedValue(p); m.items.mockReturnValue(lean([]));
+  expect(await updateProjectAction("p", { ...edit, status: "on_hold" })).toMatchObject({ ok: true });
+  expect(m.pause).toHaveBeenCalledWith("p", "admin");
 });

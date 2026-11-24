@@ -83,6 +83,12 @@ export const itemSchema = z.object({
 export const proposeSchema = z.object({
   title: z.string().trim().min(1, "Enter a title").max(200, "Keep the title under 200 characters"),
   description: z.string().trim().default(""),
+  estimateHours: itemSchema.shape.estimateHours,
+  plannedStartDate: calendarDate,
+  plannedFinishDate: calendarDate,
+  reason: z.string().trim().min(1, "Explain why this subtask is needed").max(2000),
+}).refine((value) => value.plannedFinishDate >= value.plannedStartDate, {
+  message: "Development finish must be on or after its start", path: ["plannedFinishDate"],
 });
 
 export const dependencySchema = z.object({

@@ -9,6 +9,7 @@ import { dependencySchema } from "@/lib/validation";
 import type { CommitInput } from "@/lib/domain/submission";
 import type { DepAction } from "@/lib/domain/dependencies";
 import type { Status } from "@/lib/domain/workflow";
+import { withItemPlanning } from "@/server/planning-transaction";
 
 const ctx = async () => {
   await connectDb();
@@ -20,7 +21,7 @@ const done = <T>(x: T) => {
 };
 
 export async function startTimerAction(itemId: string, confirmSwitch = false, branch?: string) {
-  return run(async () => done(await work.startTimer(await ctx(), itemId, confirmSwitch, branch)));
+  return run(async () => done(await withItemPlanning(itemId, async () => work.startTimer(await ctx(), itemId, confirmSwitch, branch))));
 }
 
 export async function setBranchAction(itemId: string, branch: string) {
@@ -32,15 +33,15 @@ export async function pauseTimerAction(reason?: string) {
 }
 
 export async function completeAction(itemId: string, input: { commits: CommitInput[]; fixDescription?: string; note?: string; qaReady: boolean; branch?: string }) {
-  return run(async () => done(await work.completeWork(await ctx(), itemId, input)));
+  return run(async () => done(await withItemPlanning(itemId, async () => work.completeWork(await ctx(), itemId, input))));
 }
 
 export async function startQaAction(itemId: string, confirmSwitch = false) {
-  return run(async () => done(await work.startQa(await ctx(), itemId, confirmSwitch)));
+  return run(async () => done(await withItemPlanning(itemId, async () => work.startQa(await ctx(), itemId, confirmSwitch))));
 }
 
 export async function finishTestingAction(itemId: string) {
-  return run(async () => done(await work.finishTesting(await ctx(), itemId)));
+  return run(async () => done(await withItemPlanning(itemId, async () => work.finishTesting(await ctx(), itemId))));
 }
 
 export async function raiseDependencyAction(itemId: string, input: { providerId: string; description: string; neededBy?: string; keepWorking: boolean }) {
@@ -56,7 +57,7 @@ export async function dependencyAction(depId: string, action: DepAction, note?: 
 }
 
 export async function overrideStatusAction(itemId: string, status: Status, reason: string) {
-  return run(async () => done(await work.overrideStatus(await ctx(), itemId, status, reason)));
+  return run(async () => done(await withItemPlanning(itemId, async () => work.overrideStatus(await ctx(), itemId, status, reason))));
 }
 
 export async function getItemDetailAction(itemId: string) {

@@ -12,7 +12,7 @@ import type { Status } from "@/lib/domain/workflow";
 import { cn } from "@/lib/utils";
 
 type Props = {
-  item: { id: string; title: string; status: Status; hasSubtasks?: boolean; isProposed?: boolean };
+  item: { id: string; title: string; status: Status; hasSubtasks?: boolean; isProposed?: boolean; executionBlockedReason?: string | null };
   can: { work: boolean; qa: boolean; recordQa: boolean; raise?: boolean };
   size?: "sm" | "lg";
   className?: string;
@@ -30,7 +30,8 @@ export function ItemActions({ item, can, size = "sm", className }: Props) {
     const variant = primary ? "default" : "outline";
     const key = { start: `start:${item.id}`, resume: `start:${item.id}`, resumeQa: `start:${item.id}`, startRework: `start:${item.id}`, startQa: `qa:${item.id}`, pause: "pause", complete: `complete:${item.id}`, raiseDependency: `dep:${item.id}`, logIssue: `log:${item.id}`, finishTesting: `finish:${item.id}` }[a];
     const loading = w.isBusy(key);
-    const common = { disabled: w.pending && !loading, loading, className: cn(h, big && "flex-1 sm:flex-none") };
+    const blocked = !!item.executionBlockedReason && !["pause", "raiseDependency", "logIssue"].includes(a);
+    const common = { disabled: (w.pending && !loading) || blocked, loading, title: blocked ? item.executionBlockedReason! : undefined, className: cn(h, big && "flex-1 sm:flex-none") };
     switch (a) {
       case "start":
         return <Button key={a} variant={variant} {...common} onClick={() => w.start(item.id)}><Play />Start</Button>;
@@ -55,7 +56,7 @@ export function ItemActions({ item, can, size = "sm", className }: Props) {
     }
   };
 
-  return <div className={cn("flex flex-wrap items-center gap-2", className)}>{acts.map((a, i) => btn(a, i === 0))}</div>;
+  return <div className={cn("flex flex-wrap items-center gap-2", className)}>{acts.map((a, i) => btn(a, i === 0))}{item.executionBlockedReason && <p className="w-full text-xs text-muted-foreground" role="status">{item.executionBlockedReason}</p>}</div>;
 }
 
 /** TMR-2: pause with an optional one-tap reason. */

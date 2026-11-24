@@ -14,7 +14,7 @@ vi.mock("@/server/planning", () => ({ calendars: vi.fn(), getProjection: async (
 vi.mock("@/server/work", () => ({ assertCanViewItem: async () => ({ memberIds: [devId], code: "P", name: "Project" }), getSettings: async () => ({ timezone: "Asia/Kolkata" }) }));
 vi.mock("@/server/models", () => ({
   WorkItem: { findById: () => query(item), find: (filter: { _id?: { $in?: Types.ObjectId[] } }) => query(filter._id?.$in?.some((id) => m.blockers.some((b) => b._id.equals(id))) ? m.blockers : []), distinct: async () => [] },
-  ChangeRequest: { distinct: async () => [] }, Project: { distinct: async () => [] },
+  ChangeRequest: { distinct: async () => [] }, Project: { distinct: async () => [], find: () => query([{ _id: projectId, status: "active", startDate: new Date("2026-01-01") }]) },
   User: { find: () => query([]), findOne: () => query({ name: "Admin" }) },
   Activity: { find: () => query(m.activities) }, TimeLog: { find: () => query([]), aggregate: async () => [] },
   Sprint: { find: () => query([]) }, Submission: { find: () => query([]) }, Dependency: { find: () => query([]) },
@@ -52,6 +52,19 @@ it("shows blocker activity when every referenced title is visible", async () => 
   item.blockedByItemIds = [m.blockers[0]._id];
   setActivity('set “blocked by” “API”');
   expect((await itemDetail(dev, String(itemId))).activity[0].text).toBe('set “blocked by” “API”');
+});
+
+it("does not expose parent or hidden sibling planning snapshots to a developer", async () => {
+  const fixture = item as typeof item & { proposalDecision?: unknown; originalPlan?: unknown; proposalRequest?: unknown };
+  fixture.proposalDecision = { before: { estimateHours: 80 }, after: { impact: { resultingHours: 100 } } };
+  fixture.originalPlan = { estimateHours: 80 };
+  fixture.proposalRequest = { title: "My request", estimateHours: 4 };
+  try {
+    const detail = await itemDetail(dev, String(itemId));
+    expect(detail.item).not.toHaveProperty("proposalDecision");
+    expect(detail.item).not.toHaveProperty("originalPlan");
+    expect(detail.item.proposalRequest).toMatchObject({ title: "My request", estimateHours: 4 });
+  } finally { delete fixture.proposalDecision; delete fixture.originalPlan; delete fixture.proposalRequest; }
 });
 
 it("masks ambiguous blocker activity containing an embedded quote in a hidden title", async () => {
