@@ -2,11 +2,11 @@
 import { revalidatePath } from "next/cache";
 import { fromZonedTime } from "date-fns-tz";
 import { connectDb } from "@/server/db";
+import { assertCanView, assertCanViewItem, getSettings, loadItem } from "@/server/work";
 import { actor, adminActor, UserError } from "@/server/auth";
 import { run } from "@/server/action";
 import { activity, audit, notify } from "@/server/audit";
 import { TimeCorrection, TimeLog, User } from "@/server/models";
-import { assertCanView, getSettings, loadItem } from "@/server/work";
 import { canWorkOnItem } from "@/lib/domain/permissions";
 import { validateTimeRange } from "@/lib/domain/manual-time";
 import { splitAtMidnight, formatDuration } from "@/lib/domain/time";
@@ -70,6 +70,7 @@ export async function requestCorrectionAction(logId: string, input: z.input<type
     const v = correctionSchema.parse(input);
     const log = await TimeLog.findById(logId);
     if (!log || !log.userId.equals(user.id)) throw new UserError("You can only correct your own time.");
+    await assertCanViewItem(user, await loadItem(String(log.workItemId)));
     if (!log.endedAt) throw new UserError("Stop the timer before asking for a correction.");
     if (await TimeCorrection.exists({ timeLogId: log._id, status: "pending" })) throw new UserError("There's already a correction waiting for this entry.");
     const { start, end } = await range(v.date, v.start, v.end);

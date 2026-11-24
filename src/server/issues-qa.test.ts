@@ -6,7 +6,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("./models", () => ({ Issue: { findById: m.issue }, User: {} }));
 vi.mock("./auth", () => ({ UserError: class extends Error {} }));
 vi.mock("./audit", () => ({ activity: m.activity, audit: vi.fn(), notify: m.notify }));
-vi.mock("./work", () => ({ assertCanView: vi.fn(), loadItem: m.item, qaSubject: m.subject, setItemStatus: m.setStatus }));
+vi.mock("./work", () => ({ assertCanViewItem: vi.fn(), loadItem: m.item, qaSubject: m.subject, setItemStatus: m.setStatus }));
 
 import { Types } from "mongoose";
 import { actOnIssue } from "./issues";

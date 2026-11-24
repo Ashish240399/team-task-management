@@ -12,6 +12,11 @@ export function canWorkOnItem(u: Actor, item: { assigneeId?: string | null }) {
   return isAdmin(u) || (!!item.assigneeId && item.assigneeId === u.id);
 }
 
+/** Project membership is checked separately at the server boundary. */
+export function canViewItem(u: Actor, item: { assigneeId?: string | null }) {
+  return isAdmin(u) || isQa(u) || canWorkOnItem(u, item);
+}
+
 /** WF-3 / D5: nobody — admin included — may QA work they submitted. */
 export function canQaItem(u: Actor, item: { assigneeId?: string | null; developerIds?: readonly string[] }) {
   if (item.developerIds?.includes(u.id)) return false;

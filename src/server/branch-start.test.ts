@@ -69,7 +69,7 @@ describe("branch is required to start work", () => {
 
   it("does not ask the QA tester for a branch", async () => {
     m.item.mockResolvedValue(item({ status: "in_qa", qaUserId: new Types.ObjectId(other.id) }));
-    const r = await startTimer(other as never, id());
+    const r = await startTimer({ ...other, roles: ["qa"], isQa: true } as never, id());
     expect(r).toEqual({ needsConfirm: false });
   });
 });

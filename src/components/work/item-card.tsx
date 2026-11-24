@@ -12,6 +12,7 @@ import type { ItemRow } from "@/server/queries";
 import { cn } from "@/lib/utils";
 import { OriginTag } from "@/components/origin-tag";
 import { IssueBadge } from "./issue-sheet";
+import { SprintBadge } from "@/components/sprint-badge";
 
 /** summary: a past-activity card (BUG-38) — current status only, no progress bar or issue counts. */
 export function ItemCard({ item, can, extra, summary }: { item: ItemRow; can: { work: boolean; qa: boolean; recordQa: boolean }; extra?: React.ReactNode; summary?: boolean }) {
@@ -24,6 +25,7 @@ export function ItemCard({ item, can, extra, summary }: { item: ItemRow; can: { 
       <button className="space-y-1.5 text-left" onClick={() => w.openItem(item.id)}>
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           {item.projectCode && <span className="font-semibold text-foreground/70">{item.projectCode}</span>}
+          <SprintBadge name={item.sprintName} />
           {item.parentTitle && (
             <span className="flex items-center gap-1 truncate"><CornerDownRight className="size-3" />{item.parentTitle}</span>
           )}

@@ -1,4 +1,5 @@
 "use server";
+import { withProjectPlanning } from "@/server/planning-transaction";
 import { revalidatePath } from "next/cache";
 import { Types } from "mongoose";
 import { connectDb } from "@/server/db";
@@ -13,6 +14,7 @@ import { type Change } from "@/lib/domain/change-request";
 import { blockedByError } from "@/lib/domain/blocking";
 import { changeRequestSchema } from "@/lib/validation";
 import type { z } from "zod";
+import { validateItemSchedule } from "@/server/sprints";
 
 const refresh = () => revalidatePath("/", "layout");
 
@@ -20,6 +22,7 @@ export async function previewChangeRequestAction(projectId: string, changes: Cha
   return run(async () => {
     await connectDb();
     await adminActor();
+    for (const change of changes) if (change.kind === "add") await validateItemSchedule(projectId, change);
     const p = await preview(projectId, changes);
     const users = await User.find({ _id: { $in: p.workload.map((w) => w.personId) } }, { name: 1 }).lean();
     return { ...p, workload: p.workload.map((w) => ({ ...w, name: users.find((u) => u._id.toString() === w.personId)?.name ?? "" })) };
@@ -28,7 +31,7 @@ export async function previewChangeRequestAction(projectId: string, changes: Cha
 
 /** CHG-1..5: apply a grouped scope change, save a new baseline, notify affected people. */
 export async function applyChangeRequestAction(projectId: string, input: z.input<typeof changeRequestSchema>) {
-  return run(async () => {
+  return run(() => withProjectPlanning(projectId, async () => {
     await connectDb();
     const admin = await adminActor();
     const v = changeRequestSchema.parse(input);
@@ -38,6 +41,7 @@ export async function applyChangeRequestAction(projectId: string, input: z.input
     const memberIds = project.memberIds.map(String);
 
     for (const c of v.changes) {
+      if (c.kind === "add") await validateItemSchedule(projectId, c);
       if (c.kind === "add" && !memberIds.includes(c.assigneeId)) throw new UserError(`Add the assignee of “${c.title}” to the project first.`);
       if (c.kind !== "add") {
         const it = await WorkItem.findOne({ _id: c.itemId, projectId });
@@ -46,6 +50,7 @@ export async function applyChangeRequestAction(projectId: string, input: z.input
         if (c.kind === "reestimate" && (await WorkItem.exists({ parentId: it._id, isProposed: false }))) {
           throw new UserError(`“${it.title}” gets its hours from its subtasks — edit the subtasks instead.`);
         }
+        if (c.kind === "reestimate") await validateItemSchedule(projectId, { sprintId: String(it.sprintId), assigneeId: String(it.assigneeId), estimateHours: c.estimateHours, plannedStartDate: it.plannedStartDate, plannedFinishDate: it.plannedFinishDate });
         if (c.kind === "remove") {
           const ids = [it._id, ...(await WorkItem.find({ parentId: it._id }, { _id: 1 }).lean()).map((k) => k._id)];
           if (await TimeLog.exists({ workItemId: { $in: ids } })) throw new UserError(`“${it.title}” has logged time — re-estimate it instead of removing it.`);
@@ -61,7 +66,7 @@ export async function applyChangeRequestAction(projectId: string, input: z.input
     const affected = new Set<string>();
     for (const c of v.changes) {
       if (c.kind === "add") {
-        const item = await WorkItem.create({ projectId, parentId: null, type: "task", title: c.title, description: c.description ?? "", assigneeId: c.assigneeId, estimateHours: c.estimateHours, priority: c.priority, addedViaCrId: cr._id, tags: ["Added mid-project"], origin: v.origin, requestedBy: v.requestedBy, requestedAt });
+        const item = await WorkItem.create({ projectId, sprintId: c.sprintId, plannedStartDate: c.plannedStartDate, plannedFinishDate: c.plannedFinishDate, parentId: null, type: "task", title: c.title, description: c.description ?? "", assigneeId: c.assigneeId, estimateHours: c.estimateHours, priority: c.priority, addedViaCrId: cr._id, tags: ["Added mid-project"], origin: v.origin, requestedBy: v.requestedBy, requestedAt });
         await activity(item.id, admin.id, `added via change request “${v.title}” (est ${c.estimateHours} h)`);
         await recomputeParent(item.parentId);
         affected.add(c.assigneeId);
@@ -85,7 +90,7 @@ export async function applyChangeRequestAction(projectId: string, input: z.input
     await notify([...affected], { type: "scope_change", text: `${project.name}: scope changed — “${v.title}” (requested by ${v.requestedBy}). Check your assignments.`, href: `/projects/${projectId}` }, admin.id);
     refresh();
     return { baseline: to };
-  });
+  }));
 }
 
 /** §5.10.8: drag to reorder a person's queue. */

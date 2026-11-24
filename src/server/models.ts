@@ -67,6 +67,7 @@ const projectSchema = new Schema(
     memberIds: [{ type: ObjectId, ref: "User" }],
     archived: { type: Boolean, default: false },
     baselineVersion: { type: Number, default: 0 },
+    planningVersion: { type: Number, default: 0 },
     requestedBy: { type: String, default: null },
     requestedAt: { type: Date, default: null },
     health: { type: String, enum: ["on_track", "at_risk", "will_miss", null], default: null },
@@ -78,10 +79,24 @@ const projectSchema = new Schema(
 export const Project = model("Project", projectSchema);
 export type ProjectDoc = InferSchemaType<typeof projectSchema> & { _id: mongoose.Types.ObjectId };
 
+// The calendar is a snapshot: changing settings or holidays never moves a committed sprint.
+const sprintSchema = new Schema({
+  projectId: { type: ObjectId, ref: "Project", required: true, index: true },
+  name: { type: String, required: true, trim: true, maxlength: 100 },
+  startDate: { type: String, required: true },
+  workingDates: { type: [String], required: true, validate: { validator: (dates: string[]) => dates.length === 10, message: "A sprint needs ten working dates." } },
+}, { timestamps: true });
+sprintSchema.index({ projectId: 1, startDate: 1 }, { unique: true });
+sprintSchema.index({ projectId: 1, name: 1 }, { unique: true, collation: { locale: "en", strength: 2 } });
+export const Sprint = model("Sprint", sprintSchema);
+
 // ── work items (tasks & subtasks) ──────────────────────
 const workItemSchema = new Schema(
   {
     projectId: { type: ObjectId, ref: "Project", required: true, index: true },
+    sprintId: { type: ObjectId, ref: "Sprint", required: true, index: true },
+    plannedStartDate: { type: String, default: null },
+    plannedFinishDate: { type: String, default: null },
     parentId: { type: ObjectId, ref: "WorkItem", default: null, index: true },
     type: { type: String, enum: ["task", "subtask"], default: "task" },
     title: { type: String, required: true, trim: true },

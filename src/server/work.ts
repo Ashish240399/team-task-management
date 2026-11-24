@@ -5,7 +5,8 @@ import { Dependency, Issue, Project, Settings, Submission, TimeLog, User, WorkIt
 import { UserError, type CurrentUser } from "./auth";
 import { activity, audit, notify } from "./audit";
 import { transition, deriveParentStatus, isFinished, STATUS_LABEL, type Action, type Status } from "@/lib/domain/workflow";
-import { canQaItem, canViewProject, canWorkOnItem } from "@/lib/domain/permissions";
+import { canQaItem, canViewProject, canViewItem, canWorkOnItem } from "@/lib/domain/permissions";
+import { rollupSchedule } from "@/lib/domain/sprints";
 import { closeSegment } from "@/lib/domain/timer";
 import { workDateOf } from "@/lib/domain/time";
 import { crossedThresholds } from "@/lib/domain/workload";
@@ -46,6 +47,12 @@ export async function assertCanView(user: CurrentUser, projectId: Types.ObjectId
   return p;
 }
 
+export async function assertCanViewItem(user: CurrentUser, item: { projectId: Types.ObjectId | string; assigneeId?: Types.ObjectId | null }) {
+  const project = await assertCanView(user, item.projectId);
+  if (!canViewItem(user, { assigneeId: item.assigneeId?.toString() })) throw new UserError("You don't have access to this task.");
+  return project;
+}
+
 /** Everyone who has submitted work on these items (BUG-01: they can't QA it). */
 export async function developerIdsOf(itemIds: Types.ObjectId[]) {
   const subs = await Submission.find({ workItemId: { $in: itemIds } }, { workItemId: 1, developerId: 1 }).lean();
@@ -78,10 +85,11 @@ async function hasSubtasks(itemId: Types.ObjectId) {
 /** WF-10: keep a parent task's status in sync with its subtasks. */
 export async function recomputeParent(parentId: Types.ObjectId | null | undefined) {
   if (!parentId) return;
-  const kids = await WorkItem.find({ parentId, isProposed: false }, { status: 1 }).lean();
+  const kids = await WorkItem.find({ parentId, isProposed: false }, { status: 1, plannedStartDate: 1, plannedFinishDate: 1 }).lean();
   if (!kids.length) return;
   const status = deriveParentStatus(kids.map((k) => k.status as Status));
-  await WorkItem.updateOne({ _id: parentId }, { status, completedAt: isFinished(status) ? new Date() : null });
+  const { plannedStartDate, plannedFinishDate } = rollupSchedule(kids);
+  await WorkItem.updateOne({ _id: parentId }, { status, plannedStartDate, plannedFinishDate, completedAt: isFinished(status) ? new Date() : null });
 }
 
 export async function setItemStatus(item: InstanceType<typeof WorkItem>, status: Status) {
@@ -178,11 +186,12 @@ async function beginLog(user: CurrentUser, item: WorkItemDoc, kind: "dev" | "rew
  *  A developer must name their git branch before dev work starts; without one we return needsBranch. */
 export async function startTimer(user: CurrentUser, itemId: string, confirmSwitch = false, branch?: string) {
   const item = await loadItem(itemId);
-  await assertCanView(user, item.projectId);
+  await assertCanViewItem(user, item);
   if (item.isProposed) throw new UserError("This subtask is waiting for the admin's approval.");
   if (await hasSubtasks(item._id)) throw new UserError("Track time on the subtasks of this task.");
 
   if (item.status === "in_qa") {
+    if (!canQaItem(user, await qaSubject(item))) throw new UserError("Only eligible QA can resume testing this task.");
     if (!item.qaUserId?.equals(user.id) && !user.isAdmin) throw new UserError("Someone else is testing this item.");
     return (await beginLog(user, item, "qa", confirmSwitch)) ?? { needsConfirm: false as const };
   }
@@ -242,6 +251,7 @@ export async function completeWork(
   input: { commits: CommitInput[]; fixDescription?: string; note?: string; qaReady: boolean; branch?: string },
 ) {
   const item = await loadItem(itemId);
+  await assertCanViewItem(user, item);
   if (!canWorkOnItem(user, { assigneeId: item.assigneeId?.toString() })) throw new UserError("Only the assignee can mark this complete.");
   // Tasks started before branches were required must name one before they can be submitted.
   const branchBefore = item.branch ?? null;
@@ -343,6 +353,8 @@ export async function startQa(user: CurrentUser, itemId: string, confirmSwitch =
 /** QA finishes a test round: Ready for prod when nothing is left to fix, otherwise back to the developer. */
 export async function finishTesting(user: CurrentUser, itemId: string) {
   const item = await loadItem(itemId);
+  await assertCanViewItem(user, item);
+  if (!canQaItem(user, await qaSubject(item))) throw new UserError("Only eligible QA can finish testing this task.");
   if (!user.isAdmin && !item.qaUserId?.equals(user.id)) throw new UserError("Only the person testing this task can finish testing.");
   const issues = await Issue.find({ workItemId: item._id }, { number: 1, title: 1, status: 1 }).sort({ number: 1 }).lean();
   const gate = finishTestingGate(issues.map((i) => i.status as IssueStatus));
@@ -406,6 +418,7 @@ export async function raiseDependency(user: CurrentUser, itemId: string, input: 
 export async function actOnDependency(user: CurrentUser, depId: string, action: DepAction, note?: string) {
   const dep = await Dependency.findById(oid(depId));
   if (!dep) throw new UserError("That dependency no longer exists.");
+  await assertCanView(user, dep.projectId);
   const r = dependencyTransition(
     { status: dep.status as never, requesterId: dep.requesterId.toString(), providerId: dep.providerId.toString() },
     action,

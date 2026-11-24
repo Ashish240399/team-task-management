@@ -15,6 +15,9 @@ import { fmtDate, timeAgo } from "@/lib/format";
 import type { DepRow } from "@/server/queries";
 import { useWork } from "./work-provider";
 import { cn } from "@/lib/utils";
+import { SprintFields, initialSchedule } from "@/components/projects/sprint-fields";
+import { sprintChoicesAction } from "@/app/actions/sprints";
+import type { SprintRow } from "@/lib/domain/sprints";
 
 const STYLE = {
   open: "bg-destructive/10 text-destructive",
@@ -100,14 +103,20 @@ function ConvertButton({ d }: { d: DepRow }) {
   const [title, setTitle] = useState(d.description.slice(0, 80));
   const [hours, setHours] = useState("");
   const [pending, start] = useTransition();
+  const [sprints, setSprints] = useState<SprintRow[]>([]);
+  const [schedule, setSchedule] = useState(() => initialSchedule([]));
   return (
     <>
-      <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>Make it a task</Button>
+      <Button size="sm" variant="ghost" loading={pending} onClick={() => start(async () => {
+        const r = await sprintChoicesAction(d.projectId);
+        if (!r.ok) return void toast.error(r.error);
+        setSprints(r.data); setSchedule(initialSchedule(r.data)); setOpen(true);
+      })}>Make it a task</Button>
       <ResponsiveDialog open={open} onOpenChange={setOpen} title="Convert to a task" description={`A task for ${d.providerName}. “${d.itemTitle}” will wait for it.`}>
         <form className="space-y-3" onSubmit={(e) => {
           e.preventDefault();
           start(async () => {
-            const r = await convertDependencyAction(d.id, { title, estimateHours: Number(hours) });
+            const r = await convertDependencyAction(d.id, { title, estimateHours: Number(hours), ...schedule });
             if (!r.ok) return void toast.error(r.error);
             toast.success("Task created");
             setOpen(false);
@@ -115,7 +124,8 @@ function ConvertButton({ d }: { d: DepRow }) {
         }}>
           <div className="space-y-2"><Label htmlFor={`cv-t-${d.id}`}>Title</Label><Input id={`cv-t-${d.id}`} className="h-10" value={title} onChange={(e) => setTitle(e.target.value)} /></div>
           <div className="space-y-2"><Label htmlFor={`cv-h-${d.id}`}>Estimate (hours)</Label><Input id={`cv-h-${d.id}`} type="number" step={0.25} min={0.25} className="h-10 w-28" value={hours} onChange={(e) => setHours(e.target.value)} /></div>
-          <Button className="h-11 w-full" disabled={!title.trim() || !hours} loading={pending}>Create task</Button>
+          <SprintFields sprints={sprints} value={schedule} onChange={setSchedule} />
+          <Button className="h-11 w-full" disabled={!title.trim() || !hours || !schedule.sprintId} loading={pending}>Create task</Button>
         </form>
       </ResponsiveDialog>
     </>

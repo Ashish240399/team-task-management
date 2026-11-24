@@ -17,6 +17,7 @@ import type { projectReport } from "@/server/insights";
 import type { Health } from "@/lib/domain/projection";
 import { cn } from "@/lib/utils";
 import { LateWorkSummary } from "./late-work-summary";
+import { SprintBadge } from "@/components/sprint-badge";
 
 type R = Awaited<ReturnType<typeof projectReport>>;
 
@@ -26,8 +27,8 @@ export function ProjectReport({ r, health, finish, deadline }: { r: R; health: H
   const est = r.rows.reduce((s, x) => s + x.estimateMin, 0);
   const act = r.rows.reduce((s, x) => s + x.actualMin, 0);
   const fails = r.loop.filter((l) => l.qaResult === "fail").length;
-  const csvItems = [["Item", "Assignee", "Status", "Branch", "Type", "Requested by", "Requested on", "Estimate (h)", "Dev (h)", "Rework (h)", "QA (h)", "Actual (h)", "Variance %", "QA fails"], ...r.rows.map((x) => [x.title, x.assignee, STATUS_LABEL[x.status as Status], x.branch, ORIGIN_LABEL[x.origin], x.requestedBy, x.requestedAt, x.estimateMin / 60, +(x.devMin / 60).toFixed(2), +(x.reworkMin / 60).toFixed(2), +(x.qaMin / 60).toFixed(2), +(x.actualMin / 60).toFixed(2), x.variancePct, x.qaFails])];
-  const csvLoop = [["Item", "Branch", "Submission", "Developer", "Submitted", "Commits", "Fix description", "QA result", "QA reason", "QA by"], ...r.loop.map((l) => [l.itemTitle, l.branch, l.number, l.developer, csvDateTime(l.submittedAt), l.commits.map((c) => `${c.url} (${c.description})`).join(" | "), l.fixDescription, labelOf(l.qaResult), l.qaReason, l.qaBy])];
+  const csvItems = [["Item", "Sprint", "Assignee", "Status", "Branch", "Type", "Requested by", "Requested on", "Estimate (h)", "Dev (h)", "Rework (h)", "QA (h)", "Actual (h)", "Variance %", "QA fails"], ...r.rows.map((x) => [x.title, x.sprintName, x.assignee, STATUS_LABEL[x.status as Status], x.branch, ORIGIN_LABEL[x.origin], x.requestedBy, x.requestedAt, x.estimateMin / 60, +(x.devMin / 60).toFixed(2), +(x.reworkMin / 60).toFixed(2), +(x.qaMin / 60).toFixed(2), +(x.actualMin / 60).toFixed(2), x.variancePct, x.qaFails])];
+  const csvLoop = [["Item", "Sprint", "Branch", "Submission", "Developer", "Submitted", "Commits", "Fix description", "QA result", "QA reason", "QA by"], ...r.loop.map((l) => [l.itemTitle, l.sprintName, l.branch, l.number, l.developer, csvDateTime(l.submittedAt), l.commits.map((c) => `${c.url} (${c.description})`).join(" | "), l.fixDescription, labelOf(l.qaResult), l.qaReason, l.qaBy])];
 
   return (
     <div className="space-y-6">
@@ -48,7 +49,7 @@ export function ProjectReport({ r, health, finish, deadline }: { r: R; health: H
             <TableBody>
               {r.rows.map((x) => (
                 <TableRow key={x.id} className="cursor-pointer" onClick={() => w.openItem(x.id)}>
-                  <TableCell className="max-w-56"><span className="block truncate font-medium">{x.title}</span><span className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">{x.assignee}<OriginTag origin={x.origin} requestedBy={x.requestedBy} /></span></TableCell>
+                  <TableCell className="max-w-56"><span className="block truncate font-medium">{x.title}</span><span className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground"><SprintBadge name={x.sprintName} />{x.assignee}<OriginTag origin={x.origin} requestedBy={x.requestedBy} /></span></TableCell>
                   <TableCell className="hidden sm:table-cell"><StatusBadge status={x.status as Status} /></TableCell>
                   <TableCell className="hidden max-w-40 md:table-cell"><span className="block truncate font-mono text-xs" title={x.branch || undefined}>{x.branch || <span className="text-muted-foreground">—</span>}</span></TableCell>
                   <TableCell className="text-right tabular-nums">{formatDuration(x.estimateMin)}</TableCell>
@@ -69,6 +70,7 @@ export function ProjectReport({ r, health, finish, deadline }: { r: R; health: H
             <div key={i} className="space-y-1 px-4 py-3 text-sm">
               <div className="flex flex-wrap items-center gap-2">
                 <button className="font-medium hover:underline" onClick={() => w.openItem(l.itemId)}>{l.itemTitle}</button>
+                <SprintBadge name={l.sprintName} />
                 <span className="text-muted-foreground">#{l.number} · {l.developer} · {fmtDateTime(l.submittedAt)}</span>
                 <Badge className={cn("ml-auto border-0", l.qaResult === "pass" ? "bg-success/15 text-success" : l.qaResult === "fail" ? "bg-destructive/10 text-destructive" : "bg-muted text-muted-foreground")}>{l.qaResult === "pass" ? "Passed" : l.qaResult === "fail" ? "Failed" : l.qaResult === "not_required" ? "No QA" : "Pending"}</Badge>
               </div>

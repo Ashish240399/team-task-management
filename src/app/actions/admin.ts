@@ -1,4 +1,5 @@
 "use server";
+import { withDependencyPlanning } from "@/server/planning-transaction";
 import { revalidatePath } from "next/cache";
 import { connectDb } from "@/server/db";
 import { actor, adminActor, UserError } from "@/server/auth";
@@ -12,6 +13,8 @@ import { parseCommitLink } from "@/lib/domain/commits";
 import { leaveSchema, settingsSchema } from "@/lib/validation";
 import { dayRangeLabel } from "@/lib/format";
 import type { z } from "zod";
+import { validateItemSchedule } from "@/server/sprints";
+import type { DevelopmentRange } from "@/lib/domain/sprints";
 
 const refresh = () => revalidatePath("/", "layout");
 
@@ -65,8 +68,8 @@ export async function setWorkDaysAction(userId: string, workDays: number[]) {
 }
 
 /** DEP-6: the request is real work → a task for the provider, in one click. */
-export async function convertDependencyAction(depId: string, input: { title: string; estimateHours: number }) {
-  return run(async () => {
+export async function convertDependencyAction(depId: string, input: { title: string; estimateHours: number; sprintId?: string } & DevelopmentRange) {
+  return run(() => withDependencyPlanning(depId, async () => {
     await connectDb();
     const admin = await adminActor();
     const dep = await Dependency.findById(depId);
@@ -75,12 +78,13 @@ export async function convertDependencyAction(depId: string, input: { title: str
     if (!input.title.trim()) throw new UserError("Give the task a title.");
     if (!(input.estimateHours > 0) || !Number.isInteger(input.estimateHours * 4)) throw new UserError("Set an estimate in 0.25 h steps.");
     const requesterItem = await loadItem(dep.workItemId.toString());
+    const schedule = await validateItemSchedule(dep.projectId, { ...input, assigneeId: String(dep.providerId) });
     // BUG-57: on an Active project new work goes through a change request (recorded, baselined, previewed).
     const project = await Project.findById(dep.projectId, { status: 1, name: 1, baselineVersion: 1 });
     const requester = await User.findById(dep.requesterId, { name: 1 }).lean();
     let crId: unknown = null;
     if (project?.status === "active") {
-      const change = { kind: "add" as const, tempId: "dep", title: input.title.trim(), assigneeId: dep.providerId.toString(), estimateHours: input.estimateHours, priority: requesterItem.priority };
+      const change = { kind: "add" as const, tempId: "dep", title: input.title.trim(), assigneeId: dep.providerId.toString(), estimateHours: input.estimateHours, priority: requesterItem.priority, ...schedule };
       const pv = await previewProjectChanges(dep.projectId.toString(), [change]);
       const cr = await ChangeRequest.create({
         projectId: dep.projectId,
@@ -100,6 +104,7 @@ export async function convertDependencyAction(depId: string, input: { title: str
       crId = cr._id;
     }
     const task = await WorkItem.create({
+      ...schedule,
       projectId: dep.projectId,
       title: input.title.trim(),
       description: `From a dependency raised on “${requesterItem.title}”: ${dep.description}`,
@@ -129,7 +134,7 @@ export async function convertDependencyAction(depId: string, input: { title: str
     await notify([dep.providerId.toString()], { type: "assigned", text: `You were assigned “${task.title}” (${input.estimateHours} h) — from a dependency.`, href: `/items/${task.id}` }, admin.id);
     refresh();
     return { id: task.id as string };
-  });
+  }));
 }
 
 /** SUB-8: only the admin can fix a wrongly pasted commit link; the fix is audited. */

@@ -2,7 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { Types } from "mongoose";
 import { connectDb } from "./db";
-import { Leave, Project, TimeLog, User, WorkItem } from "./models";
+import { Leave, Project, Sprint, TimeLog, User, WorkItem } from "./models";
 import { getSettings } from "./work";
 import { project, type PItem, type PPerson } from "@/lib/domain/projection";
 import { workDateOf } from "@/lib/domain/time";
@@ -22,10 +22,8 @@ export async function actualHours(ids: Types.ObjectId[]) {
 }
 
 export async function calendars() {
-  const [users, leaves] = await Promise.all([
-    User.find({ isActive: true }, { name: 1, roles: 1, capacityHoursPerDay: 1, workDays: 1 }).lean(),
-    Leave.find({}).lean(),
-  ]);
+  const users = await User.find({ isActive: true }, { name: 1, roles: 1, capacityHoursPerDay: 1, workDays: 1 }).lean();
+  const leaves = await Leave.find({}).lean();
   const holidays: DateRange[] = leaves.filter((l) => !l.userId).map((l) => ({ from: l.from, to: l.to }));
   const people: (PPerson & { name: string; roles: string[] })[] = users.map((u) => ({
     id: u._id.toString(),
@@ -41,13 +39,13 @@ export async function calendars() {
 /** Inputs for the scheduler: every unfinished leaf item in live projects. */
 export async function planningInput() {
   await connectDb();
-  // Perf: settings, projects and calendars don't depend on each other.
-  const [settings, projects, cal] = await Promise.all([
-    getSettings(),
-    Project.find({ status: { $in: LIVE }, archived: false }, { startDate: 1, deadline: 1, name: 1, code: 1, status: 1 }).lean(),
-    calendars(),
-  ]);
+  // These reads also run inside planning transactions, where operations must be sequential.
+  const settings = await getSettings();
+  const projects = await Project.find({ status: { $in: LIVE }, archived: false }, { startDate: 1, deadline: 1, name: 1, code: 1, status: 1 }).lean();
+  const cal = await calendars();
   const all = await WorkItem.find({ projectId: { $in: projects.map((p) => p._id) }, isProposed: false }).lean();
+  const sprints = await Sprint.find({ projectId: { $in: projects.map((p) => p._id) } }).lean();
+  const devDeadlines = new Map(sprints.map((s) => [String(s._id), s.workingDates[5]]));
   const parentIds = new Set(all.filter((i) => i.parentId).map((i) => i.parentId!.toString()));
   const childrenOf = (id: string) => all.filter((i) => i.parentId?.toString() === id).map((i) => i._id.toString());
   const leaves = all.filter((i) => !parentIds.has(i._id.toString()));
@@ -64,6 +62,9 @@ export async function planningInput() {
     priority: i.priority as PItem["priority"],
     queueOrder: i.queueOrder ?? 0,
     createdAt: (i.createdAt as Date).toISOString(),
+    plannedStartDate: i.plannedStartDate,
+    plannedFinishDate: i.plannedFinishDate,
+    developmentDeadline: devDeadlines.get(String(i.sprintId)),
     // A "blocked by" a parent task means: wait for all of its subtasks.
     blockedByItemIds: (i.blockedByItemIds ?? []).flatMap((b: Types.ObjectId) => (parentIds.has(b.toString()) ? childrenOf(b.toString()) : [b.toString()])),
   }));

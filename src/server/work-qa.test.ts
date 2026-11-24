@@ -33,7 +33,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   m.issues.mockReturnValue(lean([]));
   m.subs.mockReturnValue(lean([]));
-  m.project.mockReturnValue(lean({ name: "Alpha", memberIds: [] }));
+  m.project.mockReturnValue(lean({ name: "Alpha", memberIds: [dev.id] }));
 });
 
 describe("BUG-41: items sent to QA with no QA tester on the project", () => {

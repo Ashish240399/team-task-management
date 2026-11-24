@@ -39,6 +39,9 @@ import { shortSha } from "@/lib/domain/commits";
 import { STATUSES, STATUS_LABEL, type Status } from "@/lib/domain/workflow";
 import { fmtDate, fmtDateTime, fmtTime, hoursLabel, timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { SprintBadge } from "@/components/sprint-badge";
+import { SprintFields, initialSchedule } from "@/components/projects/sprint-fields";
+import { sprintPhases, type SprintRow } from "@/lib/domain/sprints";
 
 type Detail = Extract<Awaited<ReturnType<typeof getItemDetailAction>>, { ok: true }>["data"];
 
@@ -98,6 +101,8 @@ function ItemBody({ d, me, reload }: { d: Detail; me: string; reload: () => Prom
   const issueTotals = issueCounts(d.issues.map((i) => i.status));
   const w = useWork();
   const { item } = d;
+  const sprint = d.sprints.find((s) => s.id === item.sprintId);
+  const phases = sprint ? sprintPhases(sprint.workingDates) : null;
   const [edit, setEdit] = useState(false);
   const [addSub, setAddSub] = useState(false);
   const name = (id: string | null) => d.users.find((u) => u.id === id)?.name ?? "—";
@@ -116,10 +121,11 @@ function ItemBody({ d, me, reload }: { d: Detail; me: string; reload: () => Prom
         <Link href="/projects" className="hover:text-foreground hover:underline">Projects</Link>
         <ChevronRight className="size-3.5" />
         <Link href={`/projects/${item.projectId}`} className="max-w-[16rem] truncate hover:text-foreground hover:underline"><span className="font-semibold text-foreground/70">{item.projectCode}</span> {item.projectName}</Link>
+        {sprint && <><ChevronRight className="size-3.5" /><Link href={`/projects/${item.projectId}?sprint=${sprint.id}`} className="hover:underline">{sprint.name}</Link></>}
         {item.parentId && (
           <>
             <ChevronRight className="size-3.5" />
-            <button className="max-w-[16rem] truncate hover:text-foreground hover:underline" onClick={() => w.openItem(item.parentId!)}>{item.parentTitle}</button>
+            {item.parentAccessible === false ? <span className="max-w-[16rem] truncate">{item.parentTitle}</span> : <button className="max-w-[16rem] truncate hover:text-foreground hover:underline" onClick={() => w.openItem(item.parentId!)}>{item.parentTitle}</button>}
           </>
         )}
       </nav>
@@ -132,19 +138,20 @@ function ItemBody({ d, me, reload }: { d: Detail; me: string; reload: () => Prom
             <h1 className="text-2xl font-semibold leading-tight tracking-tight [overflow-wrap:anywhere]">{item.title}</h1>
             <div className="flex flex-wrap items-center gap-2">
               <StatusBadge status={item.status} />
+              <SprintBadge name={item.sprintName} />
               <PriorityBadge priority={item.priority} />
               {item.isProposed && <Badge variant="outline">Proposed — awaiting approval</Badge>}
               {!item.qaRequired && <Badge variant="outline">No QA</Badge>}
               <OriginTag origin={item.origin} requestedBy={item.requestedBy} />
             </div>
-            <p className="text-sm text-muted-foreground first-letter:uppercase">
+            {item.requestedBy && <p className="text-sm text-muted-foreground first-letter:uppercase">
               {item.type === "subtask" && "Task "}requested by <b className="font-medium text-foreground">{item.requestedBy}</b> · {fmtDateTime(item.requestedAt)} · {ORIGIN_LABEL[item.origin]}
-            </p>
+            </p>}
           </div>
           {d.can.admin && <Button variant="outline" size="sm" onClick={() => setEdit(true)}><Pencil />Edit</Button>}
         </div>
         <ItemActions item={item} can={d.can} size="lg" />
-        {item.isProposed && d.can.admin && <ApproveProposal itemId={item.id} onDone={reload} />}
+        {item.isProposed && d.can.admin && <ApproveProposal itemId={item.id} onDone={reload} sprints={d.sprints} sprintId={item.sprintId ?? ""} />}
       </header>
 
       {/* Phones: facts → content → admin/activity. Desktop: content left, all side cards right. */}
@@ -152,6 +159,7 @@ function ItemBody({ d, me, reload }: { d: Detail; me: string; reload: () => Prom
         <aside className="space-y-4 lg:col-start-2 lg:row-start-1">
           <Card className="gap-4 p-4">
             <h2 className="text-sm font-semibold">Details</h2>
+            {phases && <div className="space-y-1 rounded-md border bg-muted/30 p-3 text-xs"><p className="font-semibold">{sprint!.name}</p><p>Development: {item.plannedStartDate && item.plannedFinishDate ? `${fmtDate(item.plannedStartDate)} – ${fmtDate(item.plannedFinishDate)}` : "Unplanned"}</p><p>QA + fixes: {fmtDate(phases.qaStart)} – {fmtDate(phases.qaEnd)}</p><p>Deployment: {fmtDate(phases.deployDate)}</p></div>}
             <dl className="grid grid-cols-2 gap-3 text-sm">
               <div><dt className="text-xs text-muted-foreground">Assignee</dt><dd className="truncate font-medium">{assignee}</dd></div>
               <div><dt className="text-xs text-muted-foreground">Estimate</dt><dd className="font-medium">{hoursLabel(estimateHours)}{item.hasSubtasks && <span className="text-xs font-normal text-muted-foreground"> (subtasks)</span>}</dd></div>
@@ -182,7 +190,7 @@ function ItemBody({ d, me, reload }: { d: Detail; me: string; reload: () => Prom
             </div>
           </Card>
 
-          {(d.plan || d.blockedBy.length > 0 || d.can.admin) && (
+          {(d.plan || d.blockedBy.length > 0 || item.hasHiddenBlockers || d.can.admin) && (
             <Card className="gap-3 p-4 text-sm">
               <h2 className="text-sm font-semibold">Schedule</h2>
               {d.plan && !isFinished(item.status) && (
@@ -191,7 +199,7 @@ function ItemBody({ d, me, reload }: { d: Detail; me: string; reload: () => Prom
                   <p className="pl-6 text-muted-foreground">{hoursLabel(d.plan.remainingHours)} left{d.plan.overEstimate && <Badge variant="outline" className="ml-2 text-destructive">Over estimate</Badge>}</p>
                 </div>
               )}
-              {(d.blockedBy.length > 0 || d.can.admin) && (
+              {(d.blockedBy.length > 0 || item.hasHiddenBlockers || d.can.admin) && (
                 <div className="space-y-1.5">
                   <p className="flex items-center gap-2 text-muted-foreground"><Link2 className="size-4" />Can&rsquo;t start until{d.can.admin && <span className="ml-auto"><BlockedByEditor d={d} onDone={reload} /></span>}</p>
                   <div className="flex flex-wrap gap-1.5 pl-6">
@@ -200,7 +208,8 @@ function ItemBody({ d, me, reload }: { d: Detail; me: string; reload: () => Prom
                         {b.title} {isFinished(b.status) ? "✓" : ""}
                       </button>
                     ))}
-                    {!d.blockedBy.length && <span className="text-xs text-muted-foreground">Nothing — can start any time</span>}
+                    {item.hasHiddenBlockers && <span className="text-xs text-muted-foreground">Waiting on work outside your assignments.</span>}
+                    {!d.blockedBy.length && !item.hasHiddenBlockers && <span className="text-xs text-muted-foreground">Nothing — can start any time</span>}
                   </div>
                 </div>
               )}
@@ -282,8 +291,8 @@ function ItemBody({ d, me, reload }: { d: Detail; me: string; reload: () => Prom
         </div>
       </div>
 
-      {edit && <ItemFormDialog open onOpenChange={(o) => { setEdit(o); if (!o) reload(); }} projectId={item.projectId} members={d.members} initial={item} lockEstimate={d.projectStatus === "active" && !item.isProposed && item.type === "task"} requesters={d.requesters} adminName={d.adminName} projectStatus={d.projectStatus} isSubtask={item.type === "subtask"} />}
-      {addSub && <ItemFormDialog open onOpenChange={(o) => { setAddSub(o); if (!o) reload(); }} projectId={item.projectId} parentId={item.id} parentTitle={item.title} members={d.members} initial={{ assigneeId: item.assigneeId, qaRequired: item.qaRequired, priority: item.priority }} requesters={d.requesters} adminName={d.adminName} projectStatus={d.projectStatus} isSubtask />}
+      {edit && <ItemFormDialog open onOpenChange={(o) => { setEdit(o); if (!o) reload(); }} projectId={item.projectId} members={d.members} initial={item} lockEstimate={item.hasSubtasks || (d.projectStatus === "active" && !item.isProposed && item.type === "task")} requesters={d.requesters} adminName={d.adminName} projectStatus={d.projectStatus} isSubtask={item.type === "subtask"} sprints={d.sprints} parentHasSubtasks={item.hasSubtasks} />}
+      {addSub && <ItemFormDialog open onOpenChange={(o) => { setAddSub(o); if (!o) reload(); }} projectId={item.projectId} parentId={item.id} parentTitle={item.title} members={d.members} initial={{ assigneeId: item.assigneeId, qaRequired: item.qaRequired, priority: item.priority, sprintId: item.sprintId, plannedStartDate: item.plannedStartDate, plannedFinishDate: item.plannedFinishDate }} requesters={d.requesters} adminName={d.adminName} projectStatus={d.projectStatus} isSubtask sprints={d.sprints} />}
     </div>
   );
 }
@@ -589,24 +598,28 @@ function ProposeSubtask({ parentId, onDone }: { parentId: string; onDone: () => 
   );
 }
 
-function ApproveProposal({ itemId, onDone }: { itemId: string; onDone: () => void }) {
+function ApproveProposal({ itemId, onDone, sprints, sprintId }: { itemId: string; onDone: () => void; sprints: SprintRow[]; sprintId: string }) {
   const [hours, setHours] = useState("");
+  const [schedule, setSchedule] = useState(() => initialSchedule(sprints, { sprintId }));
+  const [reason, setReason] = useState("");
   const { run, isBusy, busy } = useBusy();
   const go = (approve: boolean) =>
     run(approve ? "yes" : "no", async () => {
-      const r = await approveProposalAction(itemId, Number(hours), approve);
+      const r = await approveProposalAction(itemId, Number(hours), approve, reason, schedule);
       if (!r.ok) return void toast.error(r.error);
       toast.success(approve ? "Approved" : "Rejected");
       onDone();
     });
   return (
     <div className="flex flex-wrap items-end gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3">
+      <div className="w-full"><SprintFields sprints={sprints} value={schedule} onChange={setSchedule} inherited /></div>
       <div className="space-y-1">
         <Label htmlFor="ap-h" className="text-xs">Estimate (h)</Label>
         <Input id="ap-h" type="number" step={0.25} min={0.25} className="h-9 w-24" value={hours} onChange={(e) => setHours(e.target.value)} />
       </div>
       <Button size="sm" className="h-9" disabled={!hours || busy} loading={isBusy("yes")} onClick={() => go(true)}>Approve</Button>
-      <Button size="sm" variant="ghost" className="h-9" disabled={busy} loading={isBusy("no")} onClick={() => go(false)}>Reject</Button>
+      <Input aria-label="Reason if rejecting proposal" placeholder="Reason if rejecting" value={reason} onChange={(e) => setReason(e.target.value)} />
+      <Button size="sm" variant="ghost" className="h-9" disabled={busy || !reason.trim()} loading={isBusy("no")} onClick={() => go(false)}>Reject</Button>
     </div>
   );
 }

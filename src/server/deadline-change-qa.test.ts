@@ -3,6 +3,8 @@ import { expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ project: vi.fn(), projection: vi.fn(), notify: vi.fn(), audit: vi.fn() }));
 vi.mock("server-only", () => ({}));
+vi.mock("@/server/planning-transaction", () => ({ withProjectPlanning: async (_: string, fn: () => Promise<unknown>) => fn(), withItemPlanning: async (_: string, fn: () => Promise<unknown>) => fn(), withDependencyPlanning: async (_: string, fn: () => Promise<unknown>) => fn() }));
+
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/server/db", () => ({ connectDb: vi.fn() }));
 vi.mock("@/server/auth", () => ({ adminActor: async () => ({ id: "admin", name: "QA Admin" }), UserError: class extends Error {} }));
@@ -10,7 +12,7 @@ vi.mock("@/server/action", () => ({ run: async (fn: () => Promise<unknown>) => (
 vi.mock("@/server/audit", () => ({ notify: mocks.notify, audit: mocks.audit }));
 vi.mock("@/server/baseline", () => ({ saveBaseline: vi.fn() }));
 vi.mock("@/server/planning", () => ({ getProjection: mocks.projection }));
-vi.mock("@/server/models", () => ({ Project: { findById: mocks.project }, User: { find: () => ({ lean: async () => [{ _id: "admin" }] }) }, WorkItem: { bulkWrite: vi.fn() } }));
+vi.mock("@/server/models", () => ({ Project: { findById: mocks.project }, User: { find: () => ({ lean: async () => [{ _id: "admin" }] }) }, WorkItem: { bulkWrite: vi.fn() }, Sprint: { find: () => ({ lean: async () => [] }) } }));
 
 import { changeProjectDateAction } from "@/app/actions/projects";
 import { persistProjections } from "./jobs";

@@ -15,6 +15,7 @@ import type { ItemRow } from "@/server/queries";
 import { cn } from "@/lib/utils";
 import { OriginTag } from "@/components/origin-tag";
 import { IssueBadge } from "@/components/work/issue-sheet";
+import { SprintBadge } from "@/components/sprint-badge";
 
 const COLUMNS: { id: string; title: string; statuses: Status[]; target: Status }[] = [
   { id: "todo", title: "To Do", statuses: ["todo"], target: "todo" },
@@ -94,6 +95,7 @@ function BoardCard({ i, memberName, canDrag }: { i: ItemRow; memberName: (id: st
     >
       <button onClick={() => w.openItem(i.id)} className="block w-full space-y-2 p-3 pr-8 text-left">
         <p className="line-clamp-4 text-sm font-medium leading-snug [overflow-wrap:anywhere]">{i.title}</p>
+        <SprintBadge name={i.sprintName} />
         <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
           <span className="truncate">{memberName(i.assigneeId)}</span>
           <span>{formatDuration(i.loggedMin)} / {hoursLabel(i.estimateHours)}</span>

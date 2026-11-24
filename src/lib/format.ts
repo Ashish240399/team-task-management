@@ -15,6 +15,8 @@ export function initials(name: string) {
     .join("");
 }
 
+export const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
+
 /** BUG-59: hours read the same as every other duration in the app, e.g. "11 h 1 m", "45 m". */
 export const hoursLabel = (h: number) => {
   const m = Math.round(h * 60);

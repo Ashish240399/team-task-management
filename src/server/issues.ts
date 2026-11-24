@@ -3,7 +3,7 @@ import { Types } from "mongoose";
 import { Issue, User } from "./models";
 import { UserError, type CurrentUser } from "./auth";
 import { activity, audit, notify } from "./audit";
-import { assertCanView, loadItem, qaSubject, setItemStatus } from "./work";
+import { assertCanViewItem, loadItem, qaSubject, setItemStatus } from "./work";
 import { canQaItem } from "@/lib/domain/permissions";
 import { issueTransition, lastFixedBy, ISSUE_LABEL, type IssueAction, type IssueStatus, type Severity } from "@/lib/domain/issues";
 import { isFinished, transition, type Status } from "@/lib/domain/workflow";
@@ -21,7 +21,7 @@ async function loadIssue(id: string) {
 /** QA (not on their own work) or the admin logs an issue while testing, or on a Ready-for-prod task (regression). */
 export async function createIssue(user: CurrentUser, itemId: string, input: { title: string; description: string; severity: Severity }) {
   const item = await loadItem(itemId);
-  await assertCanView(user, item.projectId);
+  await assertCanViewItem(user, item);
   const subject = await qaSubject(item);
   if (!canQaItem(user, subject)) {
     throw new UserError(subject.developerIds.includes(user.id) || user.isQa ? "You can't log issues on work you developed." : "Only QA can log issues.");
@@ -50,7 +50,7 @@ export async function createIssue(user: CurrentUser, itemId: string, input: { ti
 
 export async function actOnIssue(user: CurrentUser, issueId: string, action: IssueAction, comment?: string) {
   const { issue, item } = await loadIssue(issueId);
-  await assertCanView(user, item.projectId);
+  await assertCanViewItem(user, item);
   const isDev = user.isAdmin || item.assigneeId?.equals(user.id) === true;
   const isQa = canQaItem(user, await qaSubject(item));
   if (action === "verify" && lastFixedBy(issue.events) === user.id) throw new UserError("Someone else has to verify your fix.");
@@ -75,7 +75,7 @@ export async function actOnIssue(user: CurrentUser, issueId: string, action: Iss
 
 export async function commentOnIssue(user: CurrentUser, issueId: string, comment: string) {
   const { issue, item } = await loadIssue(issueId);
-  await assertCanView(user, item.projectId);
+  await assertCanViewItem(user, item);
   issue.events.push({ kind: "comment", by: new Types.ObjectId(user.id), at: new Date(), comment: comment.trim() });
   await issue.save();
   const others = [issue.createdBy.toString(), item.assigneeId?.toString()];

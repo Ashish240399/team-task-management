@@ -15,11 +15,14 @@ export type PItem = {
   queueOrder: number;
   createdAt: string;
   blockedByItemIds: string[];
+  plannedStartDate?: string | null;
+  plannedFinishDate?: string | null;
+  developmentDeadline?: string | null;
 };
 export type PPerson = WorkCalendar & { id: string };
 export type PProject = { id: string; startDate: string; deadline: string };
 
-export type ItemProjection = { start: string | null; finish: string | null; remainingHours: number; overEstimate: boolean };
+export type ItemProjection = { start: string | null; finish: string | null; remainingHours: number; overEstimate: boolean; missesDevelopment?: boolean };
 export type ProjectProjection = { finish: string | null; health: Health };
 
 type Input = {
@@ -70,7 +73,6 @@ export function project(input: Input) {
     pending.delete(next.id);
   }
 
-  const cursor = new Map<string, Pos>();
   const finishPos = new Map<string, Pos>();
   const items: Record<string, ItemProjection> = {};
   // BUG-05: hours the scheduler puts on each person's days, so windows can count only what falls inside.
@@ -80,9 +82,10 @@ export function project(input: Input) {
     const person = people.get(it.assigneeId!)!;
     const proj = projects.get(it.projectId);
     const { remaining, over } = remainingFor(it.estimateHours, it.actualHours, input.overRemainderPct);
-    let pos: Pos = cursor.get(person.id) ?? { date: input.today, used: 0 };
+    let pos: Pos = { date: input.today, used: 0 };
     const earliest = proj && proj.startDate > input.today ? proj.startDate : input.today;
     pos = later(pos, { date: earliest, used: 0 });
+    if (it.plannedStartDate) pos = later(pos, { date: it.plannedStartDate, used: 0 });
     for (const b of deps.get(it.id)!) {
       const f = finishPos.get(b);
       if (f) pos = later(pos, f);
@@ -96,6 +99,7 @@ export function project(input: Input) {
       start = finish = date;
     } else {
       for (let guard = 0; guard < MAX_DAYS; guard++) {
+        used = Math.max(used, allocation[person.id]?.[date] ?? 0);
         const avail = capacityOn(date, person, input.holidays) - used;
         if (avail > 1e-9) {
           const take = Math.min(avail, left);
@@ -114,9 +118,9 @@ export function project(input: Input) {
       }
     }
     const end = { date, used };
-    cursor.set(person.id, end);
     finishPos.set(it.id, end);
     items[it.id] = { start, finish, remainingHours: Math.round(remaining * 100) / 100, overEstimate: over };
+    if (it.developmentDeadline) items[it.id].missesDevelopment = !finish || finish > it.developmentDeadline;
   }
 
   const projOut: Record<string, ProjectProjection> = {};

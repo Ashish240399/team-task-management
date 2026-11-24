@@ -32,7 +32,7 @@ npm run dev                  # http://localhost:3000 — sign in with SEED_ADMIN
 
 | Variable | Purpose |
 |---|---|
-| `MONGODB_URI` | Atlas connection string (include a database name, e.g. `/teamtrack`). In Atlas → Network Access, allow your IP (and `0.0.0.0/0` for Vercel). |
+| `MONGODB_URI` | MongoDB replica-set connection string, including a database name, e.g. `/teamtrack`. Use Atlas or a local replica set as described below. In Atlas → Network Access, allow your IP (and `0.0.0.0/0` for Vercel). |
 | `CREDENTIAL_ENC_KEY` | 32 random bytes, base64 — encrypts viewable passwords. **Never change it after users exist** or their stored passwords can't be revealed. |
 | `SESSION_SECRET` | Random string (reserved). |
 | `APP_TIMEZONE` | Defaults to `Asia/Kolkata`. |
@@ -40,9 +40,41 @@ npm run dev                  # http://localhost:3000 — sign in with SEED_ADMIN
 | `CRON_SECRET` | Protects `/api/cron` (Vercel sends it automatically). |
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` / `VAPID_SUBJECT` | Optional browser push. |
 
+MongoDB must be a **replica set** (Atlas qualifies) or a sharded cluster. Planning writes use transactions to keep task, subtask, sprint, and change-request updates consistent. A standalone local `mongod` rejects these writes with `Transaction numbers are only allowed on a replica set member or mongos`.
+
+For a new local development database, start MongoDB with `mongod --replSet rs0 --bind_ip localhost --dbpath <your-local-db-directory>`, then run `mongosh --eval 'rs.initiate()'` once and wait for the node to become primary. Set `MONGODB_URI=mongodb://localhost:27017/teamtrack?replicaSet=rs0` in `.env.local`. This setup is manual; the app does not initialize or reconfigure MongoDB.
+
 ## Deploy to Vercel
 
 Import the repo, add the same environment variables and deploy. Sign in once with the seed admin credentials to create the admin. `vercel.json` schedules the daily job (auto-pause safety net, projection refresh, deadline/risk alerts, weekly backup reminder). In MongoDB Atlas → Network Access, allow `0.0.0.0/0` (Vercel has no fixed IPs on the free plan).
+
+## Sprint planning
+
+Open a project and use **Create sprint**. The **Sprints** tab is the default project view: each sprint shows its tasks, subtasks, progress, and delivery dates. Use the sprint filter within Sprints, List, Board, or Timeline; the selection is stored in the URL. Issues, Changes, Report, and the project header show project-wide information. Sprint names also appear on work cards, task details, and project reports/CSVs. An administrator can delete an empty sprint from its Edit dialog after confirming; move all its tasks and proposals first.
+
+Each sprint snapshots **10 working days** from Settings → default working week and shared holidays:
+
+- Days 1–6: development, with planned start/finish dates and hour estimates for tasks and subtasks.
+- Days 7–9: QA and developer bug fixes, using the existing issues and rework workflow.
+- Day 10: deployment.
+
+Create a sprint before adding tasks. Subtasks inherit their task's sprint; approved subtasks roll their dates up to the task. The server rejects development dates outside the six development days and estimates above the assignee's available capacity, including personal leave. The timeline distinguishes planned development from the forecast; sprint cards warn when forecast work extends past its assigned date range or has no capacity. A task with subtasks can move to another sprint after explicitly confirming the date shift; changing a sprint's dates offers the same option and rechecks capacity. MongoDB Atlas transactions serialize changes to a project's plan and keep related updates together.
+
+Developers see their assignments within their projects. Administrators see and manage all work; QA members retain testing access within their assigned projects. Shared sprint phase dates remain visible to project members.
+
+Existing records are dummy data and are not automatically assigned to sprints. A separate command previews the project/work records that can be cleared:
+
+```bash
+npm run reset:project-data
+```
+
+After reviewing the database name and counts, explicitly execute the reset with:
+
+```bash
+npm run reset:project-data -- --confirm-reset-project-data
+```
+
+This clears projects, sprints, tasks, time logs, submissions, issues, dependencies, comments, activity, baselines, change requests, time corrections, and notifications. It preserves accounts, credentials, sessions, settings, leave/holidays, push subscriptions, and audit history. The app never runs this reset automatically.
 
 ## Tests
 

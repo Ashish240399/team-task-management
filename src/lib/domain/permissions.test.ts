@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { isAdmin, isQa, canViewProject, canWorkOnItem, canQaItem } from "./permissions";
+import { isAdmin, isQa, canViewProject, canViewItem, canWorkOnItem, canQaItem } from "./permissions";
 
 const admin = { id: "a", roles: ["admin"] };
 const dev = { id: "d", roles: ["member"] };
@@ -7,6 +7,13 @@ const qa = { id: "q", roles: ["member", "qa"] };
 const project = { memberIds: ["d", "q"] };
 
 describe("permissions", () => {
+  it("developers can read only their assignments while admin and QA retain visibility", () => {
+    expect(canViewItem(dev, { assigneeId: "other" })).toBe(false);
+    expect(canViewItem(dev, { assigneeId: null })).toBe(false);
+    expect(canViewItem(dev, { assigneeId: "d" })).toBe(true);
+    expect(canViewItem(admin, { assigneeId: "other" })).toBe(true);
+    expect(canViewItem(qa, { assigneeId: "other" })).toBe(true);
+  });
   it("knows roles", () => {
     expect(isAdmin(admin)).toBe(true);
     expect(isAdmin(dev)).toBe(false);

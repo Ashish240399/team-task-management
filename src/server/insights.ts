@@ -2,12 +2,12 @@ import "server-only";
 import { FINISHED, isFinished } from "@/lib/domain/workflow";
 import { Types } from "mongoose";
 import { connectDb } from "./db";
-import { AuditLog, Baseline, ChangeRequest, Dependency, Issue, Leave, Project, Settings, Submission, TimeCorrection, TimeLog, User, WorkItem } from "./models";
+import { AuditLog, Baseline, ChangeRequest, Dependency, Issue, Leave, Project, Settings, Sprint, Submission, TimeCorrection, TimeLog, User, WorkItem } from "./models";
 import { UserError, type CurrentUser } from "./auth";
 import { serialize } from "./serialize";
 import { calendars, getProjection } from "./planning";
 import { getSettings, assertCanView } from "./work";
-import { itemMinutes, adminName, issueViews } from "./queries";
+import { itemMinutes, adminName, issueViews, approvedLeafItems } from "./queries";
 import { lateSummary, originFor } from "@/lib/domain/origin";
 import { computeMetrics, type MetricItem, type Metrics } from "@/lib/domain/metrics";
 import { auditChanges } from "@/lib/domain/audit-view";
@@ -15,7 +15,8 @@ import { buildTimesheet } from "@/lib/domain/timesheet";
 import { workload } from "@/lib/domain/workload";
 import { addDays, capacityBetween, daysBetween } from "@/lib/domain/capacity";
 import { workDateOf, startOfWorkDate } from "@/lib/domain/time";
-import type { Health } from "@/lib/domain/projection";
+import { healthFor, type Health } from "@/lib/domain/projection";
+import { itemVisibilityFilter } from "./item-access";
 
 // ── plan / projection for one project ──────────────────
 export async function projectPlan(user: CurrentUser, projectId: string) {
@@ -25,15 +26,20 @@ export async function projectPlan(user: CurrentUser, projectId: string) {
   const p = await Project.findById(projectId).lean();
   if (!p) throw new UserError("Project not found.");
   const [crs, baselines] = await Promise.all([
-    ChangeRequest.find({ projectId }).sort({ appliedAt: -1 }).lean(),
-    Baseline.find({ projectId }, { items: 0 }).sort({ version: 1 }).lean(),
+    user.isAdmin || user.isQa ? ChangeRequest.find({ projectId }).sort({ appliedAt: -1 }).lean() : Promise.resolve([]),
+    user.isAdmin || user.isQa ? Baseline.find({ projectId }, { items: 0 }).sort({ version: 1 }).lean() : Promise.resolve([]),
   ]);
   const items: Record<string, { start: string | null; finish: string | null; overEstimate: boolean; remainingHours: number }> = {};
-  for (const [id, v] of Object.entries(proj.items)) if (proj.input.items.find((i) => i.id === id)?.projectId === projectId) items[id] = v;
+  for (const [id, v] of Object.entries(proj.items)) {
+    const item = proj.input.items.find((i) => i.id === id);
+    if (item?.projectId === projectId && (user.isAdmin || user.isQa || item.assigneeId === user.id)) items[id] = v;
+  }
+  const scopedFinish = Object.values(items).map((i) => i.finish).filter((d): d is string => !!d).sort().at(-1) ?? null;
+  const scoped = !user.isAdmin && !user.isQa;
   return {
     today: proj.input.today,
-    finish: proj.projects[projectId]?.finish ?? null,
-    health: (proj.projects[projectId]?.health ?? "on_track") as Health,
+    finish: scoped ? scopedFinish : proj.projects[projectId]?.finish ?? null,
+    health: scoped ? healthFor(scopedFinish, p.deadline.toISOString().slice(0, 10), proj.input.settings.deadlineBufferDays) : (proj.projects[projectId]?.health ?? "on_track") as Health,
     items,
     changeRequests: serialize<{ id: string; title: string; reason: string; origin: string | null; requestedBy: string | null; requestedAt: string | null; changes: { kind: string; title?: string; itemId?: string; estimateHours?: number }[]; appliedAt: string; baselineFrom: number; baselineTo: number; finishBefore: string | null; finishAfter: string | null; hoursBefore: number; hoursAfter: number }[]>(crs),
     baselines: serialize<{ id: string; version: number; totalHours: number; projectedFinish: string | null; createdAt: string; deadline: string }[]>(baselines),
@@ -172,13 +178,13 @@ export async function timesheet(user: CurrentUser, from: string, to: string, onl
 export async function projectReport(user: CurrentUser, projectId: string) {
   await connectDb();
   const p = await assertCanView(user, projectId);
-  const items = await WorkItem.find({ projectId, isProposed: false }).sort({ createdAt: 1 }).lean();
-  const parents = new Set(items.filter((i) => i.parentId).map((i) => i.parentId!.toString()));
-  const leaves = items.filter((i) => !parents.has(i._id.toString()));
-  const [mins, subs, users] = await Promise.all([
+  const items = await WorkItem.find({ projectId, isProposed: false, ...itemVisibilityFilter(user) }).sort({ createdAt: 1 }).lean();
+  const leaves = await approvedLeafItems(items);
+  const [mins, subs, users, sprints] = await Promise.all([
     itemMinutes(leaves.map((l) => l._id)),
-    Submission.find({ projectId }).sort({ workItemId: 1, number: 1 }).lean(),
+    Submission.find({ projectId, workItemId: { $in: leaves.map((i) => i._id) } }).sort({ workItemId: 1, number: 1 }).lean(),
     User.find({}, { name: 1 }).lean(),
+    Sprint.find({ projectId }, { name: 1 }).lean(),
   ]);
   const name = (id?: Types.ObjectId | null) => (id ? users.find((u) => u._id.equals(id))?.name ?? "" : "");
   const admin = await adminName();
@@ -189,6 +195,8 @@ export async function projectReport(user: CurrentUser, projectId: string) {
     return {
       id: i._id.toString(),
       title: i.title,
+      sprintId: i.sprintId?.toString() ?? null,
+      sprintName: sprints.find((s) => String(s._id) === String(i.sprintId))?.name ?? "",
       assignee: name(i.assigneeId),
       status: i.status,
       branch: i.branch ?? "",
@@ -207,6 +215,7 @@ export async function projectReport(user: CurrentUser, projectId: string) {
   const loop = subs.map((s) => ({
     itemId: s.workItemId.toString(),
     itemTitle: items.find((i) => i._id.equals(s.workItemId))?.title ?? "",
+    sprintName: sprints.find((sprint) => String(sprint._id) === String(items.find((i) => i._id.equals(s.workItemId))?.sprintId))?.name ?? "",
     branch: items.find((i) => i._id.equals(s.workItemId))?.branch ?? "",
     number: s.number,
     developer: name(s.developerId),
@@ -217,7 +226,7 @@ export async function projectReport(user: CurrentUser, projectId: string) {
     qaReason: s.qa?.reason ?? null,
     qaBy: name(s.qa?.userId),
   }));
-  const issues = await issueViews({ projectId: p._id });
+  const issues = await issueViews({ projectId: p._id, workItemId: { $in: items.map((i) => i._id) } });
   return { project: { id: p._id.toString(), name: p.name, code: p.code }, rows, loop, late, issues };
 }
 
@@ -232,9 +241,10 @@ export async function approvals() {
   ]);
   const itemIds = [...manual, ...corrections, ...review].map((x) => x.workItemId);
   const parentIds = proposed.map((p) => p.parentId).filter(Boolean);
-  const [items, users] = await Promise.all([
+  const [items, users, sprints] = await Promise.all([
     WorkItem.find({ _id: { $in: [...itemIds, ...parentIds] } }, { title: 1, projectId: 1 }).lean(),
     User.find({}, { name: 1 }).lean(),
+    Sprint.find({ _id: { $in: proposed.map((p) => p.sprintId) } }).lean(),
   ]);
   const title = (id: unknown) => items.find((i) => i._id.equals(id as Types.ObjectId))?.title ?? "";
   const proj = (id: unknown) => items.find((i) => i._id.equals(id as Types.ObjectId))?.projectId.toString() ?? "";
@@ -242,7 +252,7 @@ export async function approvals() {
   return {
     manual: manual.map((l) => ({ id: l._id.toString(), user: name(l.userId), itemId: l.workItemId.toString(), projectId: l.projectId.toString(), item: title(l.workItemId), startedAt: l.startedAt.toISOString(), endedAt: l.endedAt!.toISOString(), durationMin: l.durationMin, reason: l.reason ?? "" })),
     corrections: corrections.map((c) => ({ id: c._id.toString(), user: name(c.requesterId), itemId: c.workItemId.toString(), projectId: proj(c.workItemId), item: title(c.workItemId), originalStart: c.originalStart?.toISOString() ?? null, originalEnd: c.originalEnd?.toISOString() ?? null, requestedStart: c.requestedStart.toISOString(), requestedEnd: c.requestedEnd.toISOString(), reason: c.reason })),
-    proposed: proposed.map((p) => ({ id: p._id.toString(), title: p.title, description: p.description, user: name(p.proposedBy), projectId: p.projectId.toString(), parent: title(p.parentId) })),
+    proposed: proposed.map((p) => ({ id: p._id.toString(), title: p.title, description: p.description, user: name(p.proposedBy), projectId: p.projectId.toString(), parent: title(p.parentId), sprintName: sprints.find((s) => String(s._id) === String(p.sprintId))?.name ?? "", workingDates: sprints.find((s) => String(s._id) === String(p.sprintId))?.workingDates ?? [] })),
     review: review.map((l) => ({ id: l._id.toString(), user: name(l.userId), itemId: l.workItemId.toString(), projectId: l.projectId.toString(), item: title(l.workItemId), startedAt: l.startedAt.toISOString(), endedAt: l.endedAt?.toISOString() ?? null, durationMin: l.durationMin, workDate: l.workDate })),
   };
 }

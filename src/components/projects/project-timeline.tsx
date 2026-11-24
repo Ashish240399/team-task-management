@@ -17,7 +17,7 @@ const DAY = 28; // px per day
 export function ProjectTimeline({ tree, plan, today, startDate, deadline, memberName }: { tree: TreeNode[]; plan: Proj; today: string; startDate: string; deadline: string; memberName: (id: string | null) => string }) {
   const w = useWork();
   const rows: (ItemRow & { depth: number; node?: TreeNode })[] = tree.flatMap((t) => [{ ...t, depth: 0, node: t }, ...t.children.filter((c) => !c.isProposed).map((c) => ({ ...c, depth: 1 }))]);
-  const range = ganttRange({ today, startDate, deadline, finishes: Object.values(plan).map((p) => p.finish) });
+  const range = ganttRange({ today, startDate, deadline, finishes: [...Object.values(plan).map((p) => p.finish), ...rows.map((r) => r.plannedFinishDate ?? null)] });
   const pos = (d: string) => daysBetween(range.from, d) * DAY;
   const span = (t: TreeNode) => {
     const kids = t.children.map((c) => plan[c.id]).filter(Boolean);
@@ -34,9 +34,9 @@ export function ProjectTimeline({ tree, plan, today, startDate, deadline, member
         <div className="w-44 shrink-0 border-r sm:w-60">
           <div className="h-10 border-b bg-muted/40" />
           {rows.map((r) => (
-            <button key={r.id} onClick={() => w.openItem(r.id)} className={cn("flex h-11 w-full flex-col justify-center border-b px-3 text-left hover:bg-muted/50", r.depth && "pl-6")}>
+            <button key={r.id} disabled={r.isContext} onClick={() => w.openItem(r.id)} className={cn("flex h-11 w-full flex-col justify-center border-b px-3 text-left hover:bg-muted/50", r.depth && "pl-6")}>
               <span className={cn("truncate text-sm", r.depth === 0 && "font-medium")}>{r.title}</span>
-              <span className="flex min-w-0 items-center gap-1 text-[11px] text-muted-foreground"><span className="truncate">{memberName(r.assigneeId)}</span><OriginTag origin={r.origin} requestedBy={r.requestedBy} className="h-4 px-1 text-[10px]" /></span>
+              <span className="flex min-w-0 items-center gap-1 text-[11px] text-muted-foreground"><span className="truncate">{r.sprintName} · {memberName(r.assigneeId)}</span><OriginTag origin={r.origin} requestedBy={r.requestedBy} className="h-4 px-1 text-[10px]" /></span>
             </button>
           ))}
         </div>
@@ -59,14 +59,17 @@ export function ProjectTimeline({ tree, plan, today, startDate, deadline, member
             {rows.map((r) => {
               const p = r.node ? span(r.node) : plan[r.id];
               const b = p ? bar(range.from, p.start, p.finish) : null;
+              const planned = bar(range.from, r.plannedStartDate ?? null, r.plannedFinishDate ?? null);
               const late = p?.finish && p.finish > deadline;
               return (
                 <div key={r.id} className="relative h-11 border-b">
+                  {planned && <div title={`Planned development: ${r.plannedStartDate} → ${r.plannedFinishDate}`} className="absolute bottom-0.5 h-1.5 rounded bg-emerald-500" style={{ left: planned.offset * DAY + 2, width: Math.max(planned.length * DAY - 4, 8) }} />}
                   {isFinished(r.status) ? (
                     <span className="absolute left-2 top-3 text-xs text-success">✓ {r.status === "ready_for_prod" ? "Ready for prod" : "Done"}</span>
                   ) : b ? (
                     <button
                       onClick={() => w.openItem(r.id)}
+                      disabled={r.isContext}
                       title={`${p!.start} → ${p!.finish}`}
                       className={cn("absolute top-2.5 h-6 rounded-md text-left text-[10px] font-medium text-white shadow-sm", r.depth === 0 ? "bg-primary/70" : "bg-primary", late && "bg-destructive", p!.overEstimate && "ring-2 ring-warning")}
                       style={{ left: b.offset * DAY + 2, width: Math.max(b.length * DAY - 4, 8) }}
@@ -84,6 +87,7 @@ export function ProjectTimeline({ tree, plan, today, startDate, deadline, member
       </div>
       <div className="flex flex-wrap gap-4 border-t px-4 py-2 text-xs text-muted-foreground">
         <span className="flex items-center gap-1"><span className="size-2.5 rounded-sm bg-primary" />Projected</span>
+        <span className="flex items-center gap-1"><span className="size-2.5 rounded-sm bg-emerald-500" />Planned development</span>
         <span className="flex items-center gap-1"><span className="size-2.5 rounded-sm bg-destructive" />Finishes after deadline</span>
         <span className="flex items-center gap-1"><span className="size-2.5 rounded-sm ring-2 ring-warning" />Over estimate</span>
         <span>Dates are calculated from hours, capacity, leave and holidays.</span>

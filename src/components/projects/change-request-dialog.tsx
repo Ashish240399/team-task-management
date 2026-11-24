@@ -20,12 +20,14 @@ import { PRIORITIES } from "@/lib/validation";
 import { fmtDate, hoursLabel } from "@/lib/format";
 import type { ItemRow, UserLite } from "@/server/queries";
 import { cn } from "@/lib/utils";
+import { SprintFields, initialSchedule, type ScheduleValue } from "./sprint-fields";
+import type { SprintRow } from "@/lib/domain/sprints";
 
 type Preview = Extract<Awaited<ReturnType<typeof previewChangeRequestAction>>, { ok: true }>["data"];
-type NewRow = { tempId: string; title: string; assigneeId: string; estimateHours: string; priority: (typeof PRIORITIES)[number] };
+type NewRow = { tempId: string; title: string; assigneeId: string; estimateHours: string; priority: (typeof PRIORITIES)[number] } & ScheduleValue;
 
 /** Screen 11: Change Request editor + preview (CHG-1, CHG-2). */
-export function ChangeRequestDialog({ open, onOpenChange, projectId, items, members, deadline, requesters, adminName }: { open: boolean; onOpenChange: (o: boolean) => void; projectId: string; items: ItemRow[]; members: UserLite[]; deadline: string; requesters: string[]; adminName: string }) {
+export function ChangeRequestDialog({ open, onOpenChange, projectId, items, members, deadline, requesters, adminName, sprints = [], initialSprintId }: { open: boolean; onOpenChange: (o: boolean) => void; projectId: string; items: ItemRow[]; members: UserLite[]; deadline: string; requesters: string[]; adminName: string; sprints?: SprintRow[]; initialSprintId?: string }) {
   const { run, isBusy, busy } = useBusy();
   const [title, setTitle] = useState("");
   const [reason, setReason] = useState("");
@@ -50,7 +52,7 @@ export function ChangeRequestDialog({ open, onOpenChange, projectId, items, memb
       const orig = items.find((i) => i.id === id);
       if (!removed.has(id) && h !== "" && Number(h) !== orig?.estimateHours) out.push({ kind: "reestimate", itemId: id, estimateHours: Number(h) });
     }
-    for (const a of adds) out.push({ kind: "add", tempId: a.tempId, title: a.title, assigneeId: a.assigneeId, estimateHours: Number(a.estimateHours), priority: a.priority });
+    for (const a of adds) out.push({ kind: "add", tempId: a.tempId, title: a.title, assigneeId: a.assigneeId, estimateHours: Number(a.estimateHours), priority: a.priority, sprintId: a.sprintId, plannedStartDate: a.plannedStartDate, plannedFinishDate: a.plannedFinishDate });
     return out;
   }, [re, removed, adds, items]);
 
@@ -134,12 +136,14 @@ export function ChangeRequestDialog({ open, onOpenChange, projectId, items, memb
                   <SelectContent>{PRIORITIES.map((p) => <SelectItem key={p} value={p} className="capitalize">{p}</SelectItem>)}</SelectContent>
                 </Select>
                 <Button type="button" variant="ghost" size="icon-sm" className="size-9 justify-self-end" aria-label="Remove row" onClick={() => { setAdds(adds.filter((_, j) => j !== idx)); dirty(); }}><Trash2 /></Button>
+                <div className="col-span-full"><SprintFields sprints={sprints} value={a} onChange={set} /></div>
               </div>
             );
           })}
-          <Button type="button" variant="outline" className="w-full" onClick={() => { setAdds([...adds, { tempId: crypto.randomUUID().slice(0, 8), title: "", assigneeId: "", estimateHours: "", priority: "medium" }]); dirty(); }}>
+          <Button type="button" variant="outline" className="w-full" disabled={!sprints.length} title={!sprints.length ? "Create a sprint before adding tasks" : undefined} onClick={() => { setAdds([...adds, { tempId: crypto.randomUUID().slice(0, 8), title: "", assigneeId: "", estimateHours: "", priority: "medium", ...initialSchedule(sprints, { sprintId: initialSprintId || undefined }) }]); dirty(); }}>
             <Plus />Add task
           </Button>
+          {!sprints.length && <p className="text-center text-xs text-muted-foreground">Create a sprint before adding tasks to this change request.</p>}
         </section>
 
         {preview && (

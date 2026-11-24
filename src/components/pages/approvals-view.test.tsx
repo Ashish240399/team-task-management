@@ -43,3 +43,9 @@ describe("Approvals", () => {
     expect(correctionDelta("2026-11-21T04:00:00Z", "2026-11-21T05:00:00Z", "2026-11-21T04:30:00Z", "2026-11-21T05:00:00Z")).toBe("−30 m");
   });
 });
+
+it("uses the sprint working-day picker for proposal approval and disables scheduling without a calendar", () => {
+  render(<ApprovalsView d={d as never} />);
+  expect(screen.getByRole("combobox", { name: "Development start for Email check" })).toBeDisabled();
+  expect(screen.getByRole("combobox", { name: "Development finish for Email check" })).toBeDisabled();
+});

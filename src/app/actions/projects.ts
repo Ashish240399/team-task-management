@@ -1,4 +1,5 @@
 "use server";
+import { withProjectPlanning } from "@/server/planning-transaction";
 import { revalidatePath } from "next/cache";
 import { connectDb } from "@/server/db";
 import { adminActor, UserError } from "@/server/auth";
@@ -11,6 +12,7 @@ import { getProjection } from "@/server/planning";
 import { notifyWaitingQa } from "@/server/work";
 import { dateChangeSchema, projectEditSchema, projectSchema } from "@/lib/validation";
 import type { z } from "zod";
+import { assertProjectSprintBounds } from "@/server/sprints";
 
 const day = (d: string) => new Date(`${d}T00:00:00Z`);
 
@@ -30,7 +32,7 @@ export async function createProjectAction(input: z.input<typeof projectSchema>) 
 }
 
 export async function updateProjectAction(id: string, input: z.input<typeof projectEditSchema>) {
-  return run(async () => {
+  return run(() => withProjectPlanning(id, async () => {
     await connectDb();
     const admin = await adminActor();
     const v = projectEditSchema.parse(input);
@@ -58,12 +60,12 @@ export async function updateProjectAction(id: string, input: z.input<typeof proj
     await notify(added, { type: "added_to_project", text: `You were added to ${p.name}`, href: `/projects/${id}` }, admin.id);
     await notifyWaitingQa(p._id, added);
     revalidatePath("/", "layout");
-  });
+  }));
 }
 
 /** PRJ-3: admin-only date change with history and member notification. */
 export async function changeProjectDateAction(id: string, input: z.input<typeof dateChangeSchema>) {
-  return run(async () => {
+  return run(() => withProjectPlanning(id, async () => {
     await connectDb();
     const admin = await adminActor();
     const v = dateChangeSchema.parse(input);
@@ -73,6 +75,7 @@ export async function changeProjectDateAction(id: string, input: z.input<typeof 
     const start = v.field === "startDate" ? to : p.startDate;
     const deadline = v.field === "deadline" ? to : p.deadline;
     if (deadline < start) throw new UserError(v.field === "startDate" ? "The start must be on or before the deadline." : "The deadline must be on or after the start date.");
+    await assertProjectSprintBounds(id, start, deadline);
     const from = p[v.field];
     p.dateHistory.push({ field: v.field, from, to, reason: v.reason, by: admin.id, at: new Date() });
     p[v.field] = to;
@@ -83,5 +86,5 @@ export async function changeProjectDateAction(id: string, input: z.input<typeof 
     const label = v.field === "deadline" ? "deadline" : "start date";
     await notify(p.memberIds.map(String), { type: "project_dates", text: `${p.name}: ${label} changed to ${v.to} (${v.reason})`, href: `/projects/${id}` }, admin.id);
     revalidatePath("/", "layout");
-  });
+  }));
 }

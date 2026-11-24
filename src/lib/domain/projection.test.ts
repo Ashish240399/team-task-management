@@ -104,6 +104,15 @@ describe("project (§5.10)", () => {
 });
 
 describe("finished work (Ready for prod)", () => {
+  it("fits current sprint work into earlier free days when future work has higher priority", () => {
+    const r = project({ ...base, items: [item({ id: "future", priority: "critical", plannedStartDate: "2026-12-07", estimateHours: 8 }), item({ id: "current", plannedStartDate: "2026-11-23", estimateHours: 8 })], people, projects });
+    expect(r.items.current).toMatchObject({ start: "2026-11-23", finish: "2026-11-23" });
+    expect(r.items.future.start).toBe("2026-12-07");
+  });
+  it("does not schedule a sprint task before its planned development start", () => {
+    const r = project({ ...base, items: [item({ id: "sprint", plannedStartDate: "2026-11-26", developmentDeadline: "2026-11-26", estimateHours: 16 })], people, projects });
+    expect(r.items.sprint).toMatchObject({ start: "2026-11-26", finish: "2026-11-27", missesDevelopment: true });
+  });
   it("doesn't schedule Ready-for-prod items", () => {
     const r = project({ ...base, items: [item({ id: "rp", status: "ready_for_prod" })], people, projects });
     expect(r.items.rp).toBeUndefined();

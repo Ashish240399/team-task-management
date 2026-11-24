@@ -1,0 +1,88 @@
+import "server-only";
+import { Types } from "mongoose";
+import { Leave, Project, Sprint, User, WorkItem } from "./models";
+import { UserError } from "./auth";
+import { getSettings } from "./work";
+import { serialize } from "./serialize";
+import { buildSprintDates, developmentRangeError, shiftDevelopmentRange, sprintPhases, type DevelopmentRange, type SprintRow } from "@/lib/domain/sprints";
+import { capacityOn } from "@/lib/domain/capacity";
+import { sprintSchema } from "@/lib/validation";
+
+type ScheduleInput = DevelopmentRange & { sprintId?: string | null; assigneeId: string; estimateHours: number };
+type Parent = { projectId: unknown; sprintId?: unknown };
+const dateOf = (value: Date | string) => new Date(value).toISOString().slice(0, 10);
+
+export async function projectSprints(projectId: string | Types.ObjectId): Promise<SprintRow[]> {
+  return serialize(await Sprint.find({ projectId }).sort({ startDate: 1 }).lean());
+}
+
+export async function loadProjectSprint(projectId: string | Types.ObjectId, sprintId: string) {
+  if (!Types.ObjectId.isValid(sprintId)) throw new UserError("Choose a sprint from this project.");
+  const sprint = await Sprint.findById(sprintId).lean();
+  if (!sprint || String(sprint.projectId) !== String(projectId)) throw new UserError("Choose a sprint from this project.");
+  return sprint;
+}
+
+/** One boundary for every path creating or rescheduling committed work. */
+export async function validateItemSchedule(projectId: string | Types.ObjectId, input: ScheduleInput, parent?: Parent | null, draftWorkingDates?: readonly string[]) {
+  if (parent && String(parent.projectId) !== String(projectId)) throw new UserError("The parent task belongs to a different project.");
+  if (parent && input.sprintId && input.sprintId !== String(parent.sprintId)) throw new UserError("Subtasks must inherit their task's sprint.");
+  const sprintId = parent ? String(parent.sprintId ?? "") : input.sprintId;
+  if (!sprintId || !Types.ObjectId.isValid(sprintId)) throw new UserError("Choose a sprint before creating or scheduling work.");
+  const sprint = await loadProjectSprint(projectId, sprintId);
+  const workingDates = draftWorkingDates ?? sprint.workingDates as string[];
+  const rangeError = developmentRangeError(workingDates, input);
+  if (rangeError) throw new UserError(rangeError);
+  const person = await User.findById(input.assigneeId, { isActive: 1, workDays: 1, capacityHoursPerDay: 1 }).lean();
+  const project = await Project.findById(projectId, { memberIds: 1 }).lean();
+  const leave = await Leave.find({ $or: [{ userId: input.assigneeId }, { userId: null }] }).lean();
+  if (!project?.memberIds.some((id: Types.ObjectId) => String(id) === input.assigneeId)) throw new UserError("Add the assignee to this project first.");
+  if (!person?.isActive) throw new UserError("Choose an active project member.");
+  const calendar = { workDays: person.workDays?.length ? person.workDays : [1, 2, 3, 4, 5], hoursPerDay: person.capacityHoursPerDay ?? 8, leaves: leave.map((l) => ({ from: l.from, to: l.to })) };
+  const capacity = workingDates.slice(0, 6).filter((d) => d >= input.plannedStartDate! && d <= input.plannedFinishDate!).reduce((sum, d) => sum + capacityOn(d, calendar, []), 0);
+  if (!Number.isFinite(input.estimateHours) || input.estimateHours <= 0 || input.estimateHours > capacity) throw new UserError(`The estimate exceeds the assignee's ${capacity} h capacity in these development dates. Adjust the dates, estimate or assignee.`);
+  return { sprintId, plannedStartDate: input.plannedStartDate!, plannedFinishDate: input.plannedFinishDate! };
+}
+
+export async function validateSprintDraft(projectId: string, input: { name: string; startDate: string; rescheduleWork?: boolean }, sprintId?: string) {
+  if (!Types.ObjectId.isValid(projectId) || (sprintId && !Types.ObjectId.isValid(sprintId))) throw new UserError("Project or sprint not found.");
+  const value = sprintSchema.parse(input);
+  const project = await Project.findById(projectId).lean();
+  const settings = await getSettings();
+  const holidays = await Leave.find({ userId: null }).lean();
+  const siblings = await Sprint.find({ projectId }).lean();
+  const existing = sprintId ? await Sprint.findById(sprintId).lean() : null;
+  if (!project) throw new UserError("Project not found.");
+  if (sprintId && (!existing || String(existing.projectId) !== projectId)) throw new UserError("Sprint not found in this project.");
+  if (siblings.some((s) => String(s._id) !== sprintId && s.name.localeCompare(value.name, "en", { sensitivity: "accent" }) === 0)) throw new UserError("A sprint with this name already exists in this project. Choose a different name.");
+  let workingDates: string[];
+  try { workingDates = existing?.startDate === value.startDate ? [...existing.workingDates] : buildSprintDates(value.startDate, settings.defaultWorkDays, holidays.map((h) => ({ from: h.from, to: h.to }))); }
+  catch (error) { throw new UserError((error as Error).message); }
+  const end = sprintPhases(workingDates).endDate;
+  if (value.startDate < dateOf(project.startDate) || end > dateOf(project.deadline)) throw new UserError("The sprint must fit between the project's start date and deadline.");
+  if (siblings.some((s) => String(s._id) !== sprintId && value.startDate <= s.workingDates[9] && end >= s.startDate)) throw new UserError("This sprint overlaps another sprint in the project.");
+  const scheduleUpdates: { id: string; plannedStartDate: string; plannedFinishDate: string }[] = [];
+  if (sprintId) {
+    const items = await WorkItem.find({ sprintId }).lean();
+    if (!value.rescheduleWork) {
+      const affected = items.filter((item) => !item.isProposed && developmentRangeError(workingDates, item));
+      if (affected.length) throw new UserError(`${affected.length} committed item schedule${affected.length === 1 ? " falls" : "s fall"} outside the new development dates. Select “Shift existing development schedules” to move the work with this sprint.`);
+    }
+    const parents = new Set(items.filter((i) => !i.isProposed && i.parentId).map((i) => String(i.parentId)));
+    for (const item of items) {
+      if (item.isProposed) continue;
+      const shifted = value.rescheduleWork && existing && existing.startDate !== value.startDate ? shiftDevelopmentRange(existing.workingDates, workingDates, item) : { plannedStartDate: item.plannedStartDate!, plannedFinishDate: item.plannedFinishDate! };
+      if (developmentRangeError(workingDates, shifted)) throw new UserError(`Reschedule “${item.title ?? "existing work"}” before changing these sprint dates.`);
+      if (value.rescheduleWork && existing?.startDate !== value.startDate) {
+        if (!parents.has(String(item._id))) await validateItemSchedule(projectId, { ...shifted, sprintId, assigneeId: String(item.assigneeId), estimateHours: item.estimateHours }, null, workingDates);
+        scheduleUpdates.push({ id: String(item._id), ...shifted });
+      }
+    }
+  }
+  return { name: value.name, startDate: value.startDate, projectId, workingDates, scheduleUpdates };
+}
+
+export async function assertProjectSprintBounds(projectId: string, startDate: Date, deadline: Date) {
+  const sprints = await Sprint.find({ projectId }).lean();
+  if (sprints.some((s) => s.startDate < dateOf(startDate) || s.workingDates[9] > dateOf(deadline))) throw new UserError("Reschedule the project's sprints before moving these dates inside a sprint.");
+}

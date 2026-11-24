@@ -3,6 +3,8 @@ import { expect, it, vi } from "vitest";
 
 const m = vi.hoisted(() => ({ project: vi.fn(), items: vi.fn(), users: vi.fn() }));
 vi.mock("server-only", () => ({}));
+vi.mock("@/server/planning-transaction", () => ({ withProjectPlanning: async (_: string, fn: () => Promise<unknown>) => fn(), withItemPlanning: async (_: string, fn: () => Promise<unknown>) => fn(), withDependencyPlanning: async (_: string, fn: () => Promise<unknown>) => fn() }));
+
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/server/db", () => ({ connectDb: vi.fn() }));
 vi.mock("@/server/auth", () => ({ adminActor: async () => ({ id: "admin", name: "Admin" }), UserError: class extends Error {} }));

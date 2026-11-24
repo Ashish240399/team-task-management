@@ -1,5 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { formatElapsed, initials, hoursLabel, dayRangeLabel } from "./format";
+import { formatElapsed, initials, hoursLabel, dayRangeLabel, plural } from "./format";
+
+describe("plural", () => {
+  it.each([[0, "task", "0 tasks"], [1, "task", "1 task"], [2, "subtask", "2 subtasks"]] as const)("formats %i %s", (count, noun, expected) => {
+    expect(plural(count, noun)).toBe(expected);
+  });
+});
 
 describe("formatElapsed", () => {
   it.each([

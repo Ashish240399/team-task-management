@@ -16,6 +16,7 @@ import { decideCorrectionAction, decideManualEntryAction, markReviewedAction } f
 import { approveProposalAction } from "@/app/actions/items";
 import { formatDuration } from "@/lib/domain/time";
 import { fmtDateTime, fmtTime } from "@/lib/format";
+import { DevelopmentDateFields, developmentDatesError } from "@/components/projects/sprint-fields";
 import type { approvals } from "@/server/insights";
 
 type D = Awaited<ReturnType<typeof approvals>>;
@@ -24,6 +25,8 @@ export function ApprovalsView({ d }: { d: D }) {
   const w = useWork();
   const { run, isBusy, busy } = useBusy();
   const [hours, setHours] = useState<Record<string, string>>({});
+  const [ranges, setRanges] = useState<Record<string, { plannedStartDate: string; plannedFinishDate: string }>>({});
+  const rangeFor = (p: D["proposed"][number]) => ranges[p.id] ?? { plannedStartDate: p.workingDates?.[0] ?? "", plannedFinishDate: p.workingDates?.[5] ?? "" };
   const [edit, setEdit] = useState<{ logId: string; startedAt: string; endedAt: string } | null>(null);
   // BUG-46: rejecting asks for a reason that is sent to the person.
   const [rejecting, setRejecting] = useState<{ key: string; what: string; go: (reason: string) => Promise<{ ok: boolean; error?: string }> } | null>(null);
@@ -79,11 +82,12 @@ export function ApprovalsView({ d }: { d: D }) {
             {d.proposed.map((p) => (
               <Row key={p.id} icon={<Sparkles className="text-primary" />}
                 title={<><button className="font-medium hover:underline" onClick={() => w.openItem(p.id)}>{p.title}</button> <span className="text-muted-foreground">by {p.user}</span></>}
-                meta={`Under “${p.parent}”${p.description ? ` · ${p.description}` : ""}`}>
+                meta={`Under “${p.parent}”${p.sprintName ? ` · ${p.sprintName}` : ""}${p.description ? ` · ${p.description}` : ""}`}>
                 <Label className="flex items-center gap-1.5 text-xs font-normal text-muted-foreground">Estimate
                   <Input type="number" step={0.25} min={0.25} placeholder="hours" aria-label={`Estimate for ${p.title}`} className="h-8 w-20" value={hours[p.id] ?? ""} onChange={(e) => setHours({ ...hours, [p.id]: e.target.value })} />h
                 </Label>
-                <Button size="sm" title={hours[p.id] ? undefined : "Set an estimate first"} loading={isBusy(`p-ok:${p.id}`)} disabled={!hours[p.id] || (busy && !isBusy(`p-ok:${p.id}`))} onClick={() => act(`p-ok:${p.id}`, () => approveProposalAction(p.id, Number(hours[p.id]), true), "Approved")}><Check />Approve</Button>
+                <DevelopmentDateFields workingDates={p.workingDates} value={rangeFor(p)} labelSuffix={` for ${p.title}`} onChange={(range) => setRanges({ ...ranges, [p.id]: range })} />
+                <Button size="sm" title={!hours[p.id] ? "Set an estimate first" : developmentDatesError(p.workingDates ?? [], rangeFor(p)) ?? undefined} loading={isBusy(`p-ok:${p.id}`)} disabled={!hours[p.id] || !!developmentDatesError(p.workingDates ?? [], rangeFor(p)) || (busy && !isBusy(`p-ok:${p.id}`))} onClick={() => act(`p-ok:${p.id}`, () => approveProposalAction(p.id, Number(hours[p.id]), true, undefined, rangeFor(p)), "Approved")}><Check />Approve</Button>
                 <Button size="sm" variant="ghost" {...b(`p-no:${p.id}`)} onClick={() => askReject(`p-no:${p.id}`, `the subtask “${p.title}”`, (why) => approveProposalAction(p.id, 0, false, why))}><X />Reject</Button>
               </Row>
             ))}

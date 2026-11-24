@@ -1,6 +1,7 @@
 import "server-only";
 import { Activity, AuditLog, Notification } from "./models";
 import { sendPush } from "./push";
+import { deferPlanningEffect } from "./planning-transaction";
 
 export async function audit(actorId: string, entity: string, entityId: string | null, action: string, before?: unknown, after?: unknown) {
   await AuditLog.create({ actorId, entity, entityId, action, before: before ?? null, after: after ?? null });
@@ -14,5 +15,6 @@ export async function notify(userIds: (string | null | undefined)[], n: { type: 
   const ids = [...new Set(userIds.filter((x): x is string => !!x && x !== exceptId))];
   if (!ids.length) return;
   await Notification.insertMany(ids.map((userId) => ({ userId, ...n })));
-  await sendPush(ids, { title: "TeamTrack", body: n.text, url: n.href ?? "/notifications" });
+  const push = () => sendPush(ids, { title: "TeamTrack", body: n.text, url: n.href ?? "/notifications" });
+  if (!deferPlanningEffect(push)) await push();
 }

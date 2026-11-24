@@ -1,7 +1,15 @@
 import { z } from "zod";
+import { isCalendarDate } from "./domain/sprints";
 
 const objectId = (msg: string) => z.string().regex(/^[0-9a-f]{24}$/i, msg);
 const isoDate = (msg: string) => z.string().regex(/^\d{4}-\d{2}-\d{2}$/, msg);
+const calendarDate = z.string().refine(isCalendarDate, "Pick a valid date");
+export const sprintSchema = z.object({ name: z.string().trim().min(1, "Enter a sprint name").max(100), startDate: calendarDate, rescheduleWork: z.boolean().default(false) });
+export const scheduleFields = z.object({
+  sprintId: objectId("Pick a sprint").optional(),
+  plannedStartDate: calendarDate.nullable().optional(),
+  plannedFinishDate: calendarDate.nullable().optional(),
+});
 export const PRIORITIES = ["low", "medium", "high", "critical"] as const;
 export const PROJECT_STATUSES = ["planning", "active", "on_hold", "completed", "cancelled"] as const;
 
@@ -69,7 +77,8 @@ export const itemSchema = z.object({
     .max(500)
     .refine((h) => Number.isInteger(h * 4), "Use 0.25 hour steps (15 minutes)"),
   qaRequired: z.boolean().default(true),
-}).merge(requestFields.partial());
+  rescheduleSubtasks: z.boolean().default(false),
+}).merge(requestFields.partial()).merge(scheduleFields);
 
 export const proposeSchema = z.object({
   title: z.string().trim().min(1, "Enter a title").max(200, "Keep the title under 200 characters"),
@@ -132,6 +141,9 @@ const change = z.discriminatedUnion("kind", [
     assigneeId: objectId("Pick who will do each new item"),
     estimateHours: hours(),
     priority: z.enum(PRIORITIES),
+    sprintId: scheduleFields.shape.sprintId,
+    plannedStartDate: scheduleFields.shape.plannedStartDate,
+    plannedFinishDate: scheduleFields.shape.plannedFinishDate,
   }),
   z.object({ kind: z.literal("remove"), itemId: objectId("Invalid item") }),
   z.object({ kind: z.literal("reestimate"), itemId: objectId("Invalid item"), estimateHours: hours() }),
