@@ -251,6 +251,7 @@ const auditSchema = new Schema({
   entity: { type: String, required: true },
   entityId: { type: String, default: null },
   action: { type: String, required: true },
+  assistantCommandId: { type: String, default: null, index: true },
   before: { type: Schema.Types.Mixed, default: null },
   after: { type: Schema.Types.Mixed, default: null },
   at: { type: Date, default: () => new Date() },

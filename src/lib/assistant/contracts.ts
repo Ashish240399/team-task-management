@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { commandPreviewSchema } from "./command-contracts";
 
 export const conversationIdSchema = z.string().regex(/^[a-f\d]{24}$/i);
 export const chatRequestSchema = z.object({
@@ -20,7 +21,8 @@ export const chatMessageSchema = z.object({
   handoffs: z.array(handoffSchema).max(6).default([]),
 }).strict();
 export const conversationSchema = z.object({
-  id: conversationIdSchema, messages: z.array(chatMessageSchema).max(40),
+  id: conversationIdSchema, messages: z.array(chatMessageSchema).max(42),
+  command: commandPreviewSchema.nullable().optional(),
 }).strict();
 export type Handoff = z.infer<typeof handoffSchema>;
 export type AssistantReply = z.infer<typeof assistantReplySchema>;

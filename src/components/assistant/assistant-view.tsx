@@ -1,12 +1,14 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight, ArrowUp, Bot, FolderKanban, Loader2, LockKeyhole, MessageSquareText, ShieldCheck, Sparkles, Trash2, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { conversationSchema, redactSecrets, type AssistantAvailability, type ChatMessage, type Conversation } from "@/lib/assistant/contracts";
+import { CommandCard, SensitiveResult } from "./command-card";
 
 const starters = [
   { icon: FolderKanban, text: "Which projects need attention?", hint: "Check status, deadlines and health" },
@@ -48,6 +50,7 @@ function Message({ message }: { message: ChatMessage }) {
 }
 
 export function AssistantView({ availability, adminName }: { availability: AssistantAvailability; adminName: string }) {
+  const router = useRouter();
   const [conversation, setConversation] = useState<Conversation | null>(null);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(true);
@@ -56,6 +59,7 @@ export function AssistantView({ availability, adminName }: { availability: Assis
   const [error, setError] = useState("");
   const [unavailable, setUnavailable] = useState(false);
   const [pendingText, setPendingText] = useState("");
+  const [sensitiveResult, setSensitiveResult] = useState<string | null>(null);
   const end = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const inFlight = useRef(false);
@@ -78,18 +82,55 @@ export function AssistantView({ availability, adminName }: { availability: Assis
     const message = input.trim();
     if (!availability.enabled || loading || inFlight.current || !message || message.length > 4000) return;
     inFlight.current = true;
-    setBusy(true); setError(""); setPendingText(redactSecrets(message));
+    setBusy(true); setError(""); setSensitiveResult(null); setPendingText(redactSecrets(message));
     const abort = new AbortController();
     controller.current = abort;
     try {
       const response = await fetch("/api/admin-assistant", { method: "POST", headers: { "content-type": "application/json" }, signal: abort.signal,
         body: JSON.stringify({ message, ...(conversation ? { conversationId: conversation.id } : {}) }) });
-      const next = conversationSchema.parse(await readResponse(response));
-      if (!abort.signal.aborted) { setConversation(next); setInput(""); setUnavailable(false); }
+      const body = await readResponse(response);
+      const { sensitiveResult: secret, signedOut, ...publicConversation } = body;
+      const next = conversationSchema.parse(publicConversation);
+      if (!abort.signal.aborted) {
+        setConversation(next); setInput(""); setUnavailable(false);
+        if (typeof secret === "string") setSensitiveResult(secret);
+        if (signedOut) window.location.assign("/login");
+        else if (next.command?.status === "succeeded" && (conversation?.command?.id !== next.command.id || conversation.command.status !== "succeeded")) router.refresh();
+      }
     } catch (e) {
       if (!abort.signal.aborted) {
         setError(e instanceof Error && e.name !== "ZodError" ? e.message : "The response could not be read. Please try again.");
         if (e instanceof AssistantRequestError && e.status === 404) setUnavailable(true);
+      }
+    } finally {
+      inFlight.current = false;
+      if (!abort.signal.aborted) { setBusy(false); setPendingText(""); composer.current?.focus(); }
+    }
+  }
+
+  async function decide(decision: "confirm" | "cancel", secretValues?: Record<string, string>) {
+    if (!conversation?.command || inFlight.current) return;
+    inFlight.current = true; setBusy(true); setError(""); setSensitiveResult(null); setPendingText(decision === "confirm" ? "Confirm action" : "Cancel action");
+    const abort = new AbortController(); controller.current = abort;
+    try {
+      const command = conversation.command;
+      const body = await readResponse(await fetch("/api/admin-assistant", { method: "PATCH", headers: { "content-type": "application/json" }, signal: abort.signal,
+        body: JSON.stringify({ conversationId: conversation.id, commandId: command.id, revision: command.revision, decision, ...(secretValues ? { secretValues } : {}) }) }));
+      if (!abort.signal.aborted) {
+        const next = conversationSchema.parse(body.conversation);
+        setConversation(next);
+        if (typeof body.sensitiveResult === "string") setSensitiveResult(body.sensitiveResult);
+        if (body.signedOut) window.location.assign("/login");
+        else if (next.command?.status === "succeeded") router.refresh();
+      }
+    } catch (e) {
+      if (!abort.signal.aborted) {
+        setError(e instanceof Error && e.name !== "ZodError" ? e.message : "The action result could not be read. Check its status before trying again.");
+        // A network failure can happen after execution. Restore the server's recorded status before another approval.
+        try {
+          const restored = await readResponse(await fetch("/api/admin-assistant", { cache: "no-store", signal: abort.signal }));
+          if (restored.conversation && !abort.signal.aborted) setConversation(conversationSchema.parse(restored.conversation));
+        } catch { /* The same command ID remains in place; the server will refuse duplicate execution. */ }
       }
     } finally {
       inFlight.current = false;
@@ -102,7 +143,7 @@ export function AssistantView({ availability, adminName }: { availability: Assis
     inFlight.current = true; setClearing(true); setError("");
     try {
       await readResponse(await fetch("/api/admin-assistant", { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ conversationId: conversation.id }) }));
-      setConversation(null); setInput(""); setUnavailable(false); composer.current?.focus();
+      setConversation(null); setInput(""); setSensitiveResult(null); setUnavailable(false); composer.current?.focus();
     } catch (e) { setError(e instanceof Error ? e.message : "The chat could not be cleared. Please try again."); }
     finally { inFlight.current = false; setClearing(false); }
   }
@@ -138,9 +179,12 @@ export function AssistantView({ availability, adminName }: { availability: Assis
             <div ref={end} />
           </div>
 
+          {conversation?.command && <div className="border-t p-4 sm:px-6"><CommandCard command={conversation.command} conversationId={conversation.id} busy={busy || loading || clearing} onDecision={decide} /></div>}
+          {sensitiveResult && <div className="border-t p-4 sm:px-6"><SensitiveResult value={sensitiveResult} onClose={() => setSensitiveResult(null)} /></div>}
+
           <form className="space-y-2 border-t p-4 sm:px-6" onSubmit={event => { event.preventDefault(); void send(); }}>
             {error && <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
-            {unavailable && <Button type="button" variant="outline" size="sm" onClick={() => { setConversation(null); setError(""); setUnavailable(false); composer.current?.focus(); }}>Start new chat</Button>}
+            {unavailable && <Button type="button" variant="outline" size="sm" onClick={() => { setConversation(null); setSensitiveResult(null); setError(""); setUnavailable(false); composer.current?.focus(); }}>Start new chat</Button>}
             <div className="relative">
               <Textarea ref={composer} aria-label="Message the assistant" placeholder="Ask about a project, your team, or an admin task…" value={input} onChange={event => setInput(event.target.value)} disabled={disabled} maxLength={4000} rows={3} className="min-h-24 resize-none rounded-xl pr-14" onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} />
               <Button type="submit" aria-label="Send message" size="icon" className="absolute bottom-3 right-3 size-8 rounded-lg" disabled={disabled || !input.trim()}>{busy ? <Loader2 className="size-4 animate-spin" /> : <ArrowUp className="size-4" />}</Button>
@@ -150,7 +194,7 @@ export function AssistantView({ availability, adminName }: { availability: Assis
         </section>
 
         <aside className="space-y-4" aria-label="About the assistant">
-          <div className="space-y-4 rounded-2xl border p-5"><div className="flex items-center gap-2 text-sm font-semibold"><ShieldCheck className="size-4 text-primary" aria-hidden="true" />You stay in control</div><p className="text-sm leading-relaxed text-muted-foreground">This first version reads project and team information. Changes open in the existing forms for you to review and finish.</p><div className="border-t pt-3 text-xs leading-relaxed text-muted-foreground">The assistant cannot make changes from chat yet.</div></div>
+          <div className="space-y-4 rounded-2xl border p-5"><div className="flex items-center gap-2 text-sm font-semibold"><ShieldCheck className="size-4 text-primary" aria-hidden="true" />You stay in control</div><p className="text-sm leading-relaxed text-muted-foreground">Describe an Admin action. I’ll ask for any missing details, keep your answers, and prepare the exact change for review.</p><div className="border-t pt-3 text-xs leading-relaxed text-muted-foreground">Confirm here to carry out the action. You can correct details or cancel before it runs.</div></div>
           <div className="space-y-3 rounded-2xl border p-5"><div className="flex items-center gap-2 text-sm font-semibold"><LockKeyhole className="size-4 text-primary" aria-hidden="true" />A private workspace</div><p className="text-xs leading-relaxed text-muted-foreground">Chat access is tied to your Admin session. Chats expire after 7 days; clear a chat here at any time.</p><p className="text-xs leading-relaxed text-muted-foreground">Relevant messages and tool results are sent to OpenAI. Keep passwords and keys in the app’s secure controls.</p></div>
           <div className="px-2"><p className="mb-2 text-xs font-medium text-muted-foreground">Your admin pages</p>{[{ href: "/projects", label: "Projects & sprints" }, { href: "/users", label: "Team & logins" }, { href: "/approvals", label: "Approvals" }, { href: "/settings", label: "Settings & backups" }].map(link => <Link key={link.href} href={link.href} className="flex items-center justify-between rounded-lg py-2 text-sm text-muted-foreground hover:text-foreground">{link.label}<ArrowRight className="size-3.5" aria-hidden="true" /></Link>)}</div>
         </aside>

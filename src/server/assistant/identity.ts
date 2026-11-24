@@ -19,10 +19,8 @@ export async function verifyAssistantIdentity(identity: AssistantIdentity) {
   const user = await adminActor();
   if (user.id !== identity.userId) throw new AssistantError("Your session has changed. Refresh and try again.", 401);
   // adminActor is cached per React request. Check mutable authorization again after every provider/tool wait.
-  const [session, activeAdmin] = await Promise.all([
-    Session.exists({ tokenHash: identity.sessionHash, userId: identity.userId, expiresAt: { $gt: new Date() } }),
-    User.exists({ _id: identity.userId, isActive: true, roles: "admin" }),
-  ]);
+  const session = await Session.exists({ tokenHash: identity.sessionHash, userId: identity.userId, expiresAt: { $gt: new Date() } });
+  const activeAdmin = await User.exists({ _id: identity.userId, isActive: true, roles: "admin" });
   if (!session || !activeAdmin) throw new AssistantError("Your Admin session has ended. Please sign in again.", 401);
   return user;
 }

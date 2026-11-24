@@ -22,3 +22,10 @@ it("rejects revoked roles and inactive accounts despite a cached actor", async (
   await expect(verifyAssistantIdentity({ userId: "admin", sessionHash: "hash" })).rejects.toMatchObject({ status: 401 });
   expect(m.user).toHaveBeenCalledWith({ _id: "admin", isActive: true, roles: "admin" });
 });
+it("checks session and role sequentially so confirmation can reuse a MongoDB transaction session", async () => {
+  const order: string[] = [];
+  m.session.mockImplementation(async () => { order.push("session:start"); await Promise.resolve(); order.push("session:done"); return { _id: "session" }; });
+  m.user.mockImplementation(async () => { order.push("user"); return { _id: "admin" }; });
+  await verifyAssistantIdentity({ userId: "admin", sessionHash: "hash" });
+  expect(order).toEqual(["session:start", "session:done", "user"]);
+});

@@ -2,9 +2,11 @@ import "server-only";
 import { Activity, AuditLog, Notification } from "./models";
 import { sendPush } from "./push";
 import { deferPlanningEffect } from "./planning-transaction";
+import { currentAssistantCommandId } from "./assistant/audit-context";
 
 export async function audit(actorId: string, entity: string, entityId: string | null, action: string, before?: unknown, after?: unknown) {
-  await AuditLog.create({ actorId, entity, entityId, action, before: before ?? null, after: after ?? null });
+  const assistantCommandId = currentAssistantCommandId();
+  await AuditLog.create({ actorId, entity, entityId, action, before: before ?? null, after: after ?? null, ...(assistantCommandId ? { assistantCommandId } : {}) });
 }
 
 export async function activity(workItemId: string, actorId: string, text: string) {

@@ -12,10 +12,10 @@ export function createAssistantModel(): ModelPort {
     apiKey: process.env.OPENAI_API_KEY!, model: process.env.OPENAI_MODEL!,
     useResponsesApi: true, maxTokens: 1500, maxRetries: 0, timeout: 45_000,
     modelKwargs: { store: false },
-  }).bindTools(toolDefinitions.map(t => ({
+  }).bindTools(toolDefinitions.filter(t => t.name !== "open_admin_operation").map(t => ({
     type: "function" as const,
     function: { name: t.name, description: t.description, parameters: z.toJSONSchema(t.schema, { target: "draft-7" }) },
-  })), { parallel_tool_calls: false, include: ["reasoning.encrypted_content"] });
+  })), { strict: false, parallel_tool_calls: false, include: ["reasoning.encrypted_content"] });
   return {
     async invoke(messages, signal) {
       const input = messages.map(m => {

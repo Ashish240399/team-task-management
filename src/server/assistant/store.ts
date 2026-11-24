@@ -30,7 +30,7 @@ export async function latestConversation(identity: AssistantIdentity) {
   return doc ? dto(doc) : null;
 }
 
-export async function acquireConversation(identity: AssistantIdentity, id?: string) {
+export async function acquireConversation(identity: AssistantIdentity, id?: string, isDecision = false) {
   await connectDb();
   const leaseId = randomUUID();
   const leaseUntil = new Date(Date.now() + 90_000);
@@ -39,7 +39,7 @@ export async function acquireConversation(identity: AssistantIdentity, id?: stri
     return { id: String(doc._id), leaseId, messages: [] as ChatMessage[] };
   }
   const doc = await AssistantConversation.findOneAndUpdate(
-    { _id: id, ...ownership(identity), turns: { $lt: 20 }, leaseUntil: { $lte: new Date() } },
+    { _id: id, ...ownership(identity), turns: { $lt: isDecision ? 21 : 20 }, leaseUntil: { $lte: new Date() } },
     { $set: { leaseId, leaseUntil } }, { new: true },
   );
   if (!doc) {

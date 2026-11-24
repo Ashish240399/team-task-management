@@ -9,10 +9,10 @@ import { CsvButton } from "@/components/csv-button";
 import { useWork } from "@/components/work/work-provider";
 import { formatDuration } from "@/lib/domain/time";
 import { shortSha } from "@/lib/domain/commits";
-import { STATUS_LABEL, type Status } from "@/lib/domain/workflow";
-import { ORIGIN_LABEL } from "@/lib/domain/origin";
+import { type Status } from "@/lib/domain/workflow";
 import { OriginTag } from "@/components/origin-tag";
-import { csvDateTime, fmtDate, fmtDateTime, labelOf } from "@/lib/format";
+import { fmtDate, fmtDateTime } from "@/lib/format";
+import { projectItemsCsvRows, qaLoopsCsvRows } from "@/lib/report-csv";
 import type { projectReport } from "@/server/insights";
 import type { Health } from "@/lib/domain/projection";
 import { cn } from "@/lib/utils";
@@ -27,8 +27,8 @@ export function ProjectReport({ r, health, finish, deadline }: { r: R; health: H
   const est = r.rows.reduce((s, x) => s + x.estimateMin, 0);
   const act = r.rows.reduce((s, x) => s + x.actualMin, 0);
   const fails = r.loop.filter((l) => l.qaResult === "fail").length;
-  const csvItems = [["Item", "Sprint", "Assignee", "Status", "Branch", "Type", "Requested by", "Requested on", "Estimate (h)", "Dev (h)", "Rework (h)", "QA (h)", "Actual (h)", "Variance %", "QA fails"], ...r.rows.map((x) => [x.title, x.sprintName, x.assignee, STATUS_LABEL[x.status as Status], x.branch, ORIGIN_LABEL[x.origin], x.requestedBy, x.requestedAt, x.estimateMin / 60, +(x.devMin / 60).toFixed(2), +(x.reworkMin / 60).toFixed(2), +(x.qaMin / 60).toFixed(2), +(x.actualMin / 60).toFixed(2), x.variancePct, x.qaFails])];
-  const csvLoop = [["Item", "Sprint", "Branch", "Submission", "Developer", "Submitted", "Commits", "Fix description", "QA result", "QA reason", "QA by"], ...r.loop.map((l) => [l.itemTitle, l.sprintName, l.branch, l.number, l.developer, csvDateTime(l.submittedAt), l.commits.map((c) => `${c.url} (${c.description})`).join(" | "), l.fixDescription, labelOf(l.qaResult), l.qaReason, l.qaBy])];
+  const csvItems = projectItemsCsvRows(r);
+  const csvLoop = qaLoopsCsvRows(r);
 
   return (
     <div className="space-y-6">

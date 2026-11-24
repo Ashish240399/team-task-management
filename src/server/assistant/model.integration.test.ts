@@ -23,6 +23,7 @@ it("preserves Responses reasoning and function-call state through the real LangC
   expect(result).toEqual({ text: "No teammates were found.", handoffs: [] });
   expect(requests).toHaveLength(2);
   expect(requests[0]).toMatchObject({ store: false, include: ["reasoning.encrypted_content"] });
+  expect(requests[0].tools).toEqual(expect.arrayContaining([expect.objectContaining({ name: "prepare_admin_action", strict: false })]));
   expect(requests[1].input).toEqual(expect.arrayContaining([
     expect.objectContaining({ type: "reasoning", id: "rs_fixture", encrypted_content: "opaque-reasoning-fixture" }),
     expect.objectContaining({ type: "function_call", call_id: "call_fixture", name: "search_team" }),

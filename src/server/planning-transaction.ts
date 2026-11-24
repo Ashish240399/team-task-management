@@ -1,11 +1,31 @@
 import "server-only";
 import { AsyncLocalStorage } from "node:async_hooks";
-import mongoose from "mongoose";
+import mongoose, { type ClientSession } from "mongoose";
 import { connectDb } from "./db";
 import { actor, UserError } from "./auth";
 import { Dependency, Issue, Project, TimeCorrection, TimeLog, WorkItem } from "./models";
 
 const effects = new AsyncLocalStorage<(() => Promise<unknown>)[]>();
+const mutationSessions = new AsyncLocalStorage<ClientSession>();
+
+/** Share one transaction across command snapshots, existing actions and result persistence. */
+export async function withMutationTransaction<T>(operation: () => Promise<T>): Promise<T> {
+  if (mutationSessions.getStore()) return operation();
+  await connectDb();
+  mongoose.set("transactionAsyncLocalStorage", true);
+  let committedEffects: (() => Promise<unknown>)[] = [];
+  const result = await mongoose.connection.transaction(session => {
+    // Mongoose may retry the callback; only the committed attempt's queue may escape.
+    const queue: (() => Promise<unknown>)[] = [];
+    return mutationSessions.run(session, () => effects.run(queue, async () => {
+      const value = await operation();
+      committedEffects = queue;
+      return value;
+    }));
+  });
+  for (const effect of committedEffects) await effect();
+  return result;
+}
 
 /** Queue push delivery after commit, including when MongoDB retries a transaction. */
 export function deferPlanningEffect(effect: () => Promise<unknown>): boolean {
@@ -17,22 +37,13 @@ export function deferPlanningEffect(effect: () => Promise<unknown>): boolean {
 
 /** Every structural/schedule mutation locks the same project before reading its plan. */
 export async function withProjectPlanning<T>(projectId: string, operation: () => Promise<T>): Promise<T> {
-  await connectDb();
-  const user = await actor();
-  mongoose.set("transactionAsyncLocalStorage", true);
-  let committedEffects: (() => Promise<unknown>)[] = [];
-  const result = await mongoose.connection.transaction(async (session) => {
-    const queue: (() => Promise<unknown>)[] = [];
-    return effects.run(queue, async () => {
-      const locked = await Project.updateOne({ _id: projectId, ...(!user.isAdmin ? { memberIds: user.id } : {}) }, { $inc: { planningVersion: 1 } }, { session });
-      if (!locked.matchedCount) throw new UserError("You don't have access to this project.");
-      const value = await operation();
-      committedEffects = queue;
-      return value;
-    });
+  return withMutationTransaction(async () => {
+    const user = await actor();
+    const session = mutationSessions.getStore()!;
+    const locked = await Project.updateOne({ _id: projectId, ...(!user.isAdmin ? { memberIds: user.id } : {}) }, { $inc: { planningVersion: 1 } }, { session });
+    if (!locked.matchedCount) throw new UserError("You don't have access to this project.");
+    return operation();
   });
-  for (const effect of committedEffects) await effect();
-  return result;
 }
 
 export async function withItemPlanning<T>(itemId: string, operation: () => Promise<T>): Promise<T> {

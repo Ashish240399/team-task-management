@@ -9,6 +9,11 @@ import { acquireConversation, consumeRateLimit, deleteConversation, latestConver
 import { AssistantError, assertAssistantEnabled } from "@/server/assistant/policy";
 import { runAssistant } from "@/server/assistant/agent";
 import { createAssistantModel } from "@/server/assistant/model";
+import { commandsFor, resolveFor } from "@/server/assistant/runtime";
+import { deleteConversationCommands } from "@/server/assistant/command-repository";
+import { commandDecisionSchema, type CommandPreview } from "@/lib/assistant/command-contracts";
+import type { AssistantIdentity } from "@/server/assistant/store";
+import type { AssistantReply, ChatMessage } from "@/lib/assistant/contracts";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -52,7 +57,8 @@ async function readBody(request: Request) {
 export async function GET() {
   return respond(async () => {
     const identity = await assistantIdentity();
-    return json({ conversation: await latestConversation(identity) });
+    const conversation = await latestConversation(identity);
+    return json({ conversation: conversation ? { ...conversation, command: await (await commandsFor(identity)).current(conversation.id) } : null });
   });
 }
 
@@ -63,23 +69,66 @@ export async function POST(request: Request) {
     const input = chatRequestSchema.parse(await readBody(request));
     assertAssistantEnabled();
     await consumeRateLimit(identity);
-    const conversation = await acquireConversation(identity, input.conversationId);
+    const explicitDecision = /^(confirm(?: action)?|cancel(?: action)?|never mind)[.!]?$/i.test(input.message);
+    const conversation = await acquireConversation(identity, input.conversationId, explicitDecision);
     let saved = false;
     try {
       const message = redactSecrets(input.message);
+      const commands = await commandsFor(identity);
+      const pending = await commands.current(conversation.id);
+      if (explicitDecision && pending) {
+        if (/^(cancel|never mind)/i.test(message)) {
+          const command = await commands.cancel(conversation.id, pending.id, pending.revision);
+          const result = await saveCommandReply(identity, conversation, command, message);
+          saved = true; return json(result);
+        }
+        if (pending.status === "ready" && !pending.secretFields.length || ["succeeded", "failed", "unknown", "awaiting_browser"].includes(pending.status)) {
+          const result = await commands.confirm(conversation.id, pending.id, pending.revision);
+          const updated = await saveCommandReply(identity, conversation, result.command, message);
+          saved = true;
+          return json({ ...updated, ...("sensitiveResult" in result ? { sensitiveResult: result.sensitiveResult } : {}), ...("signedOut" in result ? { signedOut: result.signedOut } : {}) });
+        }
+      }
       const { timezone } = await getSettings();
       const reply = await runAssistant([...conversation.messages, { role: "user", text: message, handoffs: [] }], {
         authorize: () => verifyAssistantIdentity(identity),
         reads: { projects: projectCards, users: usersAdmin, project: projectDetail, item: itemDetail },
         model: createAssistantModel(), timezone, today: workDateOf(new Date(), timezone),
+        pendingCommand: pending,
+        actions: { describe: commands.describe, query: commands.query, prepare: (operation, fields) => commands.prepare(conversation.id, operation, fields), cancel: async () => { const command = await commands.current(conversation.id); if (!command) throw new AssistantError("There is no pending action to cancel.", 409); return commands.cancel(conversation.id, command.id, command.revision); } },
+        resolve: resolveFor(identity),
       }, AbortSignal.any([request.signal, AbortSignal.timeout(55_000)]));
       await verifyAssistantIdentity(identity);
       await saveReply(identity, conversation.id, conversation.leaseId, message, reply);
       saved = true;
-      return json({ id: conversation.id, messages: [...conversation.messages, { role: "user", text: message, handoffs: [] }, { role: "assistant", ...reply }] });
+      return json({ id: conversation.id, messages: [...conversation.messages, { role: "user", text: message, handoffs: [] }, { role: "assistant", ...reply }], command: await commands.current(conversation.id) });
     } finally {
       if (!saved) await releaseConversation(identity, conversation.id, conversation.leaseId).catch(() => {});
     }
+  });
+}
+
+async function saveCommandReply(identity: AssistantIdentity, conversation: { id: string; leaseId: string; messages: ChatMessage[] }, command: CommandPreview, message: string) {
+  const reply: AssistantReply = { text: command.result?.text ?? (command.status === "needs_input" ? command.missing.map(m => m.message).join("\n") : "Review the action details below."), handoffs: [] };
+  await saveReply(identity, conversation.id, conversation.leaseId, message, reply);
+  return { id: conversation.id, messages: [...conversation.messages, { role: "user" as const, text: message, handoffs: [] }, { role: "assistant" as const, ...reply }], command };
+}
+
+export async function PATCH(request: Request) {
+  return respond(async () => {
+    sameOrigin(request);
+    const identity = await assistantIdentity();
+    const input = commandDecisionSchema.parse(await readBody(request));
+    if (input.decision === "confirm") { assertAssistantEnabled(); await consumeRateLimit(identity); }
+    const conversation = await acquireConversation(identity, input.conversationId, true);
+    let saved = false;
+    try {
+      const commands = await commandsFor(identity);
+      const result = input.decision === "confirm" ? await commands.confirm(conversation.id, input.commandId, input.revision, input.secretValues) : { command: await commands.cancel(conversation.id, input.commandId, input.revision) };
+      const updated = await saveCommandReply(identity, conversation, result.command, input.decision === "confirm" ? "Confirm action" : "Cancel action");
+      saved = true;
+      return json({ conversation: updated, ...("sensitiveResult" in result ? { sensitiveResult: result.sensitiveResult } : {}), ...("signedOut" in result ? { signedOut: result.signedOut } : {}) });
+    } finally { if (!saved) await releaseConversation(identity, conversation.id, conversation.leaseId).catch(() => {}); }
   });
 }
 
@@ -89,6 +138,7 @@ export async function DELETE(request: Request) {
     const identity = await assistantIdentity();
     const input = z.object({ conversationId: conversationIdSchema }).strict().parse(await readBody(request));
     await deleteConversation(identity, input.conversationId);
+    await deleteConversationCommands(identity, input.conversationId);
     return json({ ok: true });
   });
 }

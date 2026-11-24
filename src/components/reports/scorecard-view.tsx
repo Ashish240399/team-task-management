@@ -6,6 +6,7 @@ import { Card } from "@/components/ui/card";
 import { CsvButton } from "@/components/csv-button";
 import { METRICS, Trend } from "./metrics-grid";
 import type { scorecard } from "@/server/insights";
+import { scorecardCsvRows } from "@/lib/report-csv";
 
 type SC = Awaited<ReturnType<typeof scorecard>>;
 
@@ -14,7 +15,7 @@ export function ScorecardView({ sc, from, to }: { sc: SC; from: string; to: stri
   const [sort, setSort] = useState<{ i: number; dir: 1 | -1 } | null>(null);
   const rows = [...sc.rows];
   if (sort) rows.sort((a, b) => ((METRICS[sort.i].value(a.current) ?? -Infinity) - (METRICS[sort.i].value(b.current) ?? -Infinity)) * sort.dir);
-  const csv = [["Person", ...METRICS.map((m) => m.label), "Sample (items done)"], ...sc.rows.map((r) => [r.name, ...METRICS.map((m) => m.value(r.current)), r.current.throughput.items])];
+  const csv = scorecardCsvRows(sc);
   return (
     <div className="space-y-3">
       <div className="flex justify-end"><CsvButton filename={`scorecard-${from}-${to}.csv`} rows={csv} /></div>

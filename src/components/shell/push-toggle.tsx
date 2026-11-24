@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BellRing } from "lucide-react";
 import { toast } from "sonner";
 import { Switch } from "@/components/ui/switch";
@@ -16,20 +16,28 @@ function urlBase64ToUint8Array(base64: string) {
 }
 
 /** NTF-3: opt in to browser push on this device. Hidden where push isn't available. */
-export function PushToggle({ compact }: { compact?: boolean }) {
+export function PushToggle({ compact, desiredState }: { compact?: boolean; desiredState?: boolean }) {
   const [supported, setSupported] = useState(false);
   const [on, setOn] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [subscriptionState, setSubscriptionState] = useState<"loading" | "ready" | "error">("loading");
+  const inFlight = useRef(false);
 
   useEffect(() => {
     if (!KEY || !("serviceWorker" in navigator) || !("PushManager" in window)) return;
     setSupported(true);
-    navigator.serviceWorker.ready.then((r) => r.pushManager.getSubscription()).then((s) => setOn(!!s)).catch(() => {});
+    let mounted = true;
+    navigator.serviceWorker.ready.then((r) => r.pushManager.getSubscription()).then((s) => {
+      if (mounted) { setOn(!!s); setSubscriptionState("ready"); }
+    }).catch(() => { if (mounted) setSubscriptionState("error"); });
+    return () => { mounted = false; };
   }, []);
 
   if (!supported) return null;
 
   const toggle = async (next: boolean) => {
+    if (subscriptionState !== "ready" || inFlight.current || desiredState !== undefined && (next !== desiredState || on === desiredState)) return;
+    inFlight.current = true;
     setBusy(true);
     try {
       const reg = await navigator.serviceWorker.ready;
@@ -44,8 +52,9 @@ export function PushToggle({ compact }: { compact?: boolean }) {
       } else {
         const sub = await reg.pushManager.getSubscription();
         if (sub) {
-          await deletePushSubscriptionAction(sub.endpoint);
-          await sub.unsubscribe();
+          const r = await deletePushSubscriptionAction(sub.endpoint);
+          if (!r.ok) throw new Error(r.error);
+          if (!(await sub.unsubscribe())) throw new Error("Couldn't disable push notifications in this browser.");
         }
         toast.success("Push notifications off");
       }
@@ -53,15 +62,16 @@ export function PushToggle({ compact }: { compact?: boolean }) {
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't change push notifications");
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   };
 
   return (
-    <Label className={cn("flex items-center gap-2 font-normal", compact ? "px-1 py-1 text-sm" : "rounded-lg border p-3")} onClick={(e) => e.stopPropagation()}>
+    <><Label className={cn("flex items-center gap-2 font-normal", compact ? "px-1 py-1 text-sm" : "rounded-lg border p-3")} onClick={(e) => e.stopPropagation()}>
       <BellRing className="size-4 text-muted-foreground" />
       <span className="flex-1">Push notifications</span>
-      <Switch checked={on} disabled={busy} onCheckedChange={toggle} />
-    </Label>
+      <Switch checked={on} disabled={busy || subscriptionState !== "ready" || desiredState !== undefined && on === desiredState} onCheckedChange={toggle} />
+    </Label>{desiredState !== undefined && <p role="status" className="text-xs text-muted-foreground">{subscriptionState === "loading" ? "Checking this device's notification subscription…" : subscriptionState === "error" ? "Could not check this device's notification subscription. Refresh to try again." : on === desiredState ? `Push notifications are already ${on ? "on" : "off"} for this device.` : `Set push notifications ${desiredState ? "on" : "off"} for this device.`}</p>}</>
   );
 }

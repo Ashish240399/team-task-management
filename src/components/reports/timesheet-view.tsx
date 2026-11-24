@@ -6,6 +6,7 @@ import { formatDuration } from "@/lib/domain/time";
 import { weekday } from "@/lib/domain/capacity";
 import { cn } from "@/lib/utils";
 import type { buildTimesheet } from "@/lib/domain/timesheet";
+import { timesheetCsvRows } from "@/lib/report-csv";
 
 type TS = ReturnType<typeof buildTimesheet>;
 const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -13,7 +14,7 @@ const short = (m: number) => (m ? (m % 60 ? `${Math.floor(m / 60)}:${String(m % 
 
 /** RPT-3: people × days. Click a cell to open that day's report. */
 export function TimesheetView({ ts, isAdmin }: { ts: TS; isAdmin: boolean }) {
-  const csv = [["Person", ...ts.days, "Total (h)", "Capacity (h)"], ...ts.rows.map((r) => [r.name, ...r.cells.map((c) => +(c.minutes / 60).toFixed(2)), +(r.totalMin / 60).toFixed(2), r.capacityMin / 60]), ["Total", ...ts.dayTotals.map((m) => +(m / 60).toFixed(2)), +(ts.grandTotal / 60).toFixed(2), ""]];
+  const csv = timesheetCsvRows(ts);
   return (
     <div className="space-y-3">
       <div className="flex justify-end"><CsvButton filename={`timesheet-${ts.days[0]}-${ts.days.at(-1)}.csv`} rows={csv} /></div>

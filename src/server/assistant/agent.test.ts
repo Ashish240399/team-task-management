@@ -55,7 +55,7 @@ describe("bounded assistant", () => {
     const replies = Array.from({ length: 20 }, () => ({ calls: [{ id: "x", name: "search_team", args: { query: "" } }] }));
     const { deps } = fixture(replies);
     await expect(runAssistant([], deps, AbortSignal.timeout(1000))).rejects.toThrow(/limit/i);
-    expect(deps.model.invoke).toHaveBeenCalledTimes(4);
+    expect(deps.model.invoke).toHaveBeenCalledTimes(8);
   });
   it("redacts secrets in user messages, retrieved content and model replies", async () => {
     const { deps, inputs } = fixture([{ calls: [{ id: "x", name: "search_projects", args: { query: "" } }] }, { text: "password: leaked" }]);
@@ -82,5 +82,35 @@ describe("bounded assistant", () => {
   it("refuses a teammate handoff when the target no longer exists", async () => {
     const { deps } = fixture([{ calls: [{ id: "t1", name: "open_admin_operation", args: { operation: "setWorkDaysAction", targetId: "ffffffffffffffffffffffff" } }] }]);
     await expect(runAssistant([], deps, AbortSignal.timeout(1000))).rejects.toThrow(/teammate/i);
+  });
+  it("collects missing action inputs in chat and preserves the server-owned draft on the next turn", async () => {
+    const { deps, inputs } = fixture([{ calls: [{ id: "draft", name: "prepare_admin_action", args: { operation: "createProjectAction", fields: { name: "Demo Assistant test" } } }] }]);
+    deps.actions = { describe: vi.fn(), query: vi.fn(), prepare: vi.fn().mockResolvedValue({ id: "command", operation: "createProjectAction", title: "Create a project", status: "needs_input", fields: { name: "Demo Assistant test" }, missing: [{ field: "startDate", message: "What is the start date?" }, { field: "deadline", message: "What is the end date?" }] }) };
+    const result = await runAssistant([{ role: "user", text: "Create a project named Demo Assistant test", handoffs: [] }], deps, AbortSignal.timeout(1000));
+    expect(result.text).toMatch(/start date[\s\S]*end date/i);
+    expect(result.handoffs).toEqual([]);
+    expect(deps.actions.prepare).toHaveBeenCalledWith("createProjectAction", { name: "Demo Assistant test" });
+    expect(deps.model.invoke).toHaveBeenCalledOnce();
+    expect(JSON.stringify(inputs)).not.toContain("CANNOT perform any mutation");
+  });
+  it("can resolve the project, assignee and sprint context before preparing a task", async () => {
+    const { deps } = fixture([
+      { calls: [{ id: "a", name: "describe_admin_action", args: { operation: "createItemAction" } }] },
+      { calls: [{ id: "b", name: "search_projects", args: { query: "Accounts" } }] },
+      { calls: [{ id: "c", name: "search_team", args: { query: "Person" } }] },
+      { calls: [{ id: "d", name: "inspect_project", args: { projectId: id } }] },
+      { calls: [{ id: "e", name: "prepare_admin_action", args: { operation: "createItemAction", fields: { title: "Prepare release" } } }] },
+    ]);
+    deps.actions = { describe: vi.fn().mockReturnValue({ operation: "createItemAction", schema: {} }), query: vi.fn(), prepare: vi.fn().mockResolvedValue({ title: "Create a task", status: "needs_input", missing: [{ field: "estimateHours", message: "What is the estimate?" }] }) };
+    expect((await runAssistant([], deps, AbortSignal.timeout(1000))).text).toContain("estimate");
+    expect(deps.actions.prepare).toHaveBeenCalledOnce();
+  });
+  it("cancels a draft for a conversational cancellation without claiming it was executed", async () => {
+    const { deps } = fixture([{ calls: [{ id: "cancel", name: "cancel_admin_action", args: {} }] }]);
+    deps.actions = { describe: vi.fn(), query: vi.fn(), prepare: vi.fn(), cancel: vi.fn().mockResolvedValue({ title: "Create a project", status: "cancelled", result: { text: "Create a project cancelled. No action was executed." } }) };
+    const result = await runAssistant([{ role: "user", text: "Never mind, don't create it", handoffs: [] }], deps, AbortSignal.timeout(1000));
+    expect(result.text).toMatch(/cancelled.*No action was executed/i);
+    expect(result.text).not.toMatch(/ready|confirm/i);
+    expect(deps.actions.prepare).not.toHaveBeenCalled();
   });
 });

@@ -1,12 +1,17 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+const navigation = vi.hoisted(() => ({ refresh: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => navigation }));
+vi.mock("@/app/actions/admin", () => ({ savePushSubscriptionAction: vi.fn(), deletePushSubscriptionAction: vi.fn() }));
 import { AssistantView } from "./assistant-view";
 
 const id = "123456789012345678901234";
+const commandId = "7f68eb46-0cd6-4234-8699-5b935e5bc8f2";
+const preview = { id: commandId, operation: "createProjectAction", title: "Create a project", revision: 1, status: "ready", fields: { name: "Demo", startDate: "2026-11-25", deadline: "2026-12-10" }, missing: [], display: [{ label: "name", value: "Demo" }, { label: "start date", value: "2026-11-25" }, { label: "end date", value: "2026-12-10" }], secretFields: [], secureInputs: [], expiresAt: "2026-11-25T00:00:00Z" };
 const fetcher = vi.fn();
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-beforeEach(() => { vi.stubGlobal("fetch", fetcher); fetcher.mockReset(); fetcher.mockResolvedValue(json({ conversation: null })); });
+beforeEach(() => { vi.stubGlobal("fetch", fetcher); fetcher.mockReset(); navigation.refresh.mockClear(); fetcher.mockResolvedValue(json({ conversation: null })); });
 afterEach(() => vi.unstubAllGlobals());
 const view = () => render(<AssistantView availability={{ enabled: true }} adminName="Ashish" />);
 
@@ -92,4 +97,54 @@ it("can start a fresh chat after a conversation becomes unavailable", async () =
   await user.click(screen.getByRole("button", { name: "Send message" }));
   await screen.findByText("New reply");
   expect(JSON.parse(fetcher.mock.calls.at(-1)![1].body)).toEqual({ message: "Hello" });
+});
+it("collects missing information and executes a reviewed action entirely in chat", async () => {
+  const user = userEvent.setup(); view();
+  const input = screen.getByRole("textbox", { name: "Message the assistant" });
+  await waitFor(() => expect(input).toBeEnabled());
+  await user.type(input, "Create a project named Demo");
+  fetcher.mockResolvedValueOnce(json({ id, messages: [{ role: "assistant", text: "What are the start date and end date?", handoffs: [] }], command: { ...preview, status: "needs_input", missing: [{ field: "startDate", message: "Start date is required" }] } }));
+  await user.click(screen.getByRole("button", { name: "Send message" }));
+  await screen.findByText("What are the start date and end date?");
+  expect(screen.queryByRole("button", { name: "Confirm action" })).not.toBeInTheDocument();
+  await user.type(input, "Start November 25 and end December 10");
+  fetcher.mockResolvedValueOnce(json({ id, messages: [{ role: "assistant", text: "Review the project below.", handoffs: [] }], command: preview }));
+  await user.click(screen.getByRole("button", { name: "Send message" }));
+  await screen.findByRole("button", { name: "Confirm action" });
+  fetcher.mockResolvedValueOnce(json({ conversation: { id, messages: [{ role: "assistant", text: "Project created.", handoffs: [] }], command: { ...preview, status: "succeeded", result: { text: "Project created.", href: `/projects/${id}` } } } }));
+  await user.click(screen.getByRole("button", { name: "Confirm action" }));
+  expect(await screen.findByRole("link", { name: "Open result" })).toHaveAttribute("href", `/projects/${id}`);
+  expect(fetcher).toHaveBeenLastCalledWith("/api/admin-assistant", expect.objectContaining({ method: "PATCH", body: JSON.stringify({ conversationId: id, commandId, revision: 1, decision: "confirm" }) }));
+  expect(navigation.refresh).toHaveBeenCalledOnce();
+  expect(screen.queryByText(/cannot make changes from chat/i)).not.toBeInTheDocument();
+});
+it("submits secure values only through confirmation and keeps the returned password outside history", async () => {
+  const secureCommand = { ...preview, operation: "resetPasswordAction", title: "Reset a password", secretFields: ["password"], secureInputs: [{ name: "password", label: "Password", required: true }] };
+  fetcher.mockResolvedValueOnce(json({ conversation: { id, messages: [], command: secureCommand } }));
+  const user = userEvent.setup(); view();
+  await user.type(await screen.findByLabelText("Password", { selector: "input" }), "private-input");
+  fetcher.mockResolvedValueOnce(json({ conversation: { id, messages: [{ role: "assistant", text: "Password operation completed.", handoffs: [] }], command: { ...secureCommand, status: "succeeded" } }, sensitiveResult: "private-output" }));
+  await user.click(screen.getByRole("button", { name: "Confirm action" }));
+  const panel = await screen.findByRole("region", { name: "Private password result" });
+  expect(panel).not.toHaveTextContent("private-output");
+  await user.click(screen.getByRole("button", { name: "Reveal password" }));
+  expect(panel).toHaveTextContent("private-output");
+  expect(screen.getByRole("log", { name: "Conversation" })).not.toHaveTextContent(/private-input|private-output/);
+  expect(fetcher.mock.calls.at(-1)![1].method).toBe("PATCH");
+  expect(JSON.parse(fetcher.mock.calls.at(-1)![1].body).secretValues).toEqual({ password: "private-input" });
+});
+it("downloads an approved report directly in chat using only its owned command references", async () => {
+  fetcher.mockResolvedValueOnce(json({ conversation: { id, messages: [], command: { ...preview, operation: "exportTimesheetCsv", title: "Download timesheet CSV", status: "awaiting_browser", browser: "csv" } } }));
+  class DownloadURL extends URL { static createObjectURL = vi.fn(() => "blob:fixture"); static revokeObjectURL = vi.fn(); }
+  vi.stubGlobal("URL", DownloadURL);
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  try {
+    const user = userEvent.setup(); view();
+    const button = await screen.findByRole("button", { name: /download.*csv/i });
+    expect(button).toBeEnabled();
+    fetcher.mockResolvedValueOnce(new Response("Date,Hours\n2026-11-24,8", { headers: { "content-type": "text/csv", "content-disposition": 'attachment; filename="timesheet.csv"' } }));
+    await user.click(button);
+    await waitFor(() => expect(click).toHaveBeenCalledOnce());
+    expect(fetcher).toHaveBeenLastCalledWith(`/api/admin-assistant/report?conversationId=${id}&commandId=${commandId}`, expect.objectContaining({ credentials: "same-origin" }));
+  } finally { click.mockRestore(); }
 });

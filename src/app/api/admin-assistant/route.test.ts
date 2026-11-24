@@ -1,14 +1,16 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
-const m = vi.hoisted(() => ({ identity: vi.fn(), authorize: vi.fn(), latest: vi.fn(), acquire: vi.fn(), save: vi.fn(), release: vi.fn(), remove: vi.fn(), rate: vi.fn(), run: vi.fn(), model: vi.fn() }));
+const m = vi.hoisted(() => ({ identity: vi.fn(), authorize: vi.fn(), latest: vi.fn(), acquire: vi.fn(), save: vi.fn(), release: vi.fn(), remove: vi.fn(), rate: vi.fn(), run: vi.fn(), model: vi.fn(), current: vi.fn(), confirm: vi.fn(), cancel: vi.fn(), prepare: vi.fn(), describe: vi.fn(), query: vi.fn(), clearCommands: vi.fn() }));
 vi.mock("@/server/assistant/identity", () => ({ assistantIdentity: m.identity, verifyAssistantIdentity: m.authorize }));
 vi.mock("@/server/assistant/store", () => ({ latestConversation: m.latest, acquireConversation: m.acquire, saveReply: m.save, releaseConversation: m.release, deleteConversation: m.remove, consumeRateLimit: m.rate }));
 vi.mock("@/server/assistant/agent", () => ({ runAssistant: m.run }));
 vi.mock("@/server/assistant/model", () => ({ createAssistantModel: m.model }));
 vi.mock("@/server/queries", () => ({ projectCards: vi.fn(), usersAdmin: vi.fn(), projectDetail: vi.fn(), itemDetail: vi.fn() }));
 vi.mock("@/server/work", () => ({ getSettings: async () => ({ timezone: "Asia/Kolkata" }) }));
-import { GET, POST, DELETE } from "./route";
+vi.mock("@/server/assistant/runtime", () => ({ commandsFor: async () => ({ current: m.current, confirm: m.confirm, cancel: m.cancel, prepare: m.prepare, describe: m.describe, query: m.query }), resolveFor: vi.fn() }));
+vi.mock("@/server/assistant/command-repository", () => ({ deleteConversationCommands: m.clearCommands }));
+import { GET, POST, PATCH, DELETE } from "./route";
 import { AssistantError } from "@/server/assistant/policy";
 const id = "123456789012345678901234";
 const request = (body: unknown, origin = "https://team.invalid", method = "POST") => new Request("https://team.invalid/api/admin-assistant", { method, headers: { origin, "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -19,6 +21,7 @@ beforeEach(() => {
   m.authorize.mockResolvedValue({ id, isAdmin: true });
   m.acquire.mockResolvedValue({ id, leaseId: "lease", messages: [] });
   m.run.mockResolvedValue({ text: "Hello", handoffs: [] });
+  m.current.mockResolvedValue(null);
 });
 afterEach(() => vi.unstubAllEnvs());
 describe("Admin assistant transport", () => {
@@ -75,5 +78,37 @@ describe("Admin assistant transport", () => {
     expect(m.remove).not.toHaveBeenCalled();
     expect((await DELETE(request({ conversationId: id }, undefined, "DELETE"))).status).toBe(200);
     expect(m.remove).toHaveBeenCalledWith(expect.anything(), id);
+  });
+  it("confirms the exact owned command without asking the model to execute it", async () => {
+    const command = { id: "7f68eb46-0cd6-4234-8699-5b935e5bc8f2", revision: 3, status: "succeeded", title: "Create a project", operation: "createProjectAction", result: { text: "Create a project completed.", href: `/projects/${id}` } };
+    m.confirm.mockResolvedValue({ command });
+    const response = await PATCH(request({ conversationId: id, commandId: command.id, revision: 3, decision: "confirm" }, undefined, "PATCH"));
+    expect(response.status).toBe(200);
+    expect(m.confirm).toHaveBeenCalledWith(id, command.id, 3, undefined);
+    expect(m.run).not.toHaveBeenCalled();
+    expect(await response.json()).toMatchObject({ conversation: { id, command } });
+  });
+  it("keeps credential values out of conversation persistence on confirmation", async () => {
+    const commandId = "7f68eb46-0cd6-4234-8699-5b935e5bc8f2";
+    m.confirm.mockResolvedValue({ command: { id: commandId, status: "succeeded", title: "Reveal a password", result: { text: "Reveal a password completed." } }, sensitiveResult: "private-password" });
+    const response = await PATCH(request({ conversationId: id, commandId, revision: 1, decision: "confirm", secretValues: { password: "private-input" } }, undefined, "PATCH"));
+    expect(response.status).toBe(200);
+    expect((await response.json()).sensitiveResult).toBe("private-password");
+    expect(JSON.stringify(m.save.mock.calls)).not.toMatch(/private-password|private-input/);
+    expect(m.run).not.toHaveBeenCalled();
+  });
+  it("resolves an exact typed confirm to the current server-owned preview", async () => {
+    const command = { id: "7f68eb46-0cd6-4234-8699-5b935e5bc8f2", revision: 2, status: "ready", secretFields: [] };
+    m.current.mockResolvedValue(command);
+    m.confirm.mockResolvedValue({ command: { ...command, status: "succeeded", result: { text: "Created." } } });
+    expect((await POST(request({ message: "confirm", conversationId: id }))).status).toBe(200);
+    expect(m.confirm).toHaveBeenCalledWith(id, command.id, 2);
+    expect(m.run).not.toHaveBeenCalled();
+  });
+  it("cancels the current pending action without invoking a mutation", async () => {
+    const commandId = "7f68eb46-0cd6-4234-8699-5b935e5bc8f2";
+    m.cancel.mockResolvedValue({ id: commandId, status: "cancelled", result: { text: "Cancelled." } });
+    expect((await PATCH(request({ conversationId: id, commandId, revision: 1, decision: "cancel" }, undefined, "PATCH"))).status).toBe(200);
+    expect(m.confirm).not.toHaveBeenCalled(); expect(m.run).not.toHaveBeenCalled();
   });
 });

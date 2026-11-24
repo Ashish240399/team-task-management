@@ -18,3 +18,13 @@ const rate = new Schema({ _id: { type: String, required: true }, count: { type: 
 rate.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 type RateDoc = InferSchemaType<typeof rate>;
 export const AssistantRateLimit = (mongoose.models.AssistantRateLimit as Model<RateDoc>) ?? mongoose.model("AssistantRateLimit", rate);
+
+const command = new Schema({
+  _id: { type: String, required: true }, ownerId: { type: String, required: true }, sessionHash: { type: String, required: true },
+  conversationId: { type: String, required: true }, command: { type: Schema.Types.Mixed, required: true },
+  retainedUntil: { type: Date, required: true }, createdAt: { type: Date, default: Date.now },
+});
+command.index({ ownerId: 1, sessionHash: 1, conversationId: 1, createdAt: -1 });
+command.index({ retainedUntil: 1 }, { expireAfterSeconds: 0 });
+type CommandDoc = InferSchemaType<typeof command>;
+export const AssistantCommand = (mongoose.models.AssistantCommand as Model<CommandDoc>) ?? mongoose.model("AssistantCommand", command);

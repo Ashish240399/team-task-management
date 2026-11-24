@@ -6,14 +6,14 @@ type Capability = { id: string; title: string; area: string; boundary: string; t
 const group = (area: string, file: string, target: Target, href: string, operations: Record<string, string>): Capability[] =>
   Object.entries(operations).map(([id, title]) => ({ id, title, area, boundary: `${file}#${id}`, target, href, mode: "handoff" }));
 
-/** Explicit coverage inventory. This milestone opens the original controls; it does not execute writes. */
+/** Navigation inventory retained for historical chat cards. Executable coverage lives in operations.ts. */
 export const capabilities: readonly Capability[] = [
   ...group("Team and credentials", "users.ts", "none", "/users", {
     generatePasswordAction: "Generate a password", createUserAction: "Add a teammate", updateUserAction: "Edit a teammate",
     revealPasswordAction: "Reveal credentials securely", resetPasswordAction: "Reset a password", setActiveAction: "Activate or deactivate an account",
     unlockAction: "Unlock an account", forceLogoutAction: "Sign out a teammate",
   }),
-  ...group("Own account", "users.ts", "none", "/dashboard", { changeOwnCredentialsAction: "Change my login from the Account menu" }),
+  ...group("Own account", "users.ts", "none", "/dashboard", { changeOwnCredentialsAction: "Change my login credentials" }),
   ...group("Projects", "projects.ts", "none", "/projects?new=1", { createProjectAction: "Create a project" }),
   ...group("Projects", "projects.ts", "project", "/projects", { updateProjectAction: "Edit project details or membership", changeProjectDateAction: "Change a project date with a reason" }),
   ...group("Sprints", "sprints.ts", "project", "/projects", { saveSprintAction: "Create or edit a sprint", deleteSprintAction: "Delete an empty sprint" }),
@@ -42,7 +42,7 @@ export const capabilities: readonly Capability[] = [
   ...group("Dependencies and submissions", "admin.ts", "item", "/items", { convertDependencyAction: "Convert a dependency to a task", fixCommitLinkAction: "Fix a submission commit link" }),
   ...group("Browser push", "admin.ts", "none", "/settings", { savePushSubscriptionAction: "Enable browser notifications", deletePushSubscriptionAction: "Disable browser notifications" }),
   ...group("Notifications", "notifications.ts", "none", "/notifications", { markReadAction: "Mark notifications read" }),
-  ...group("Session", "auth.ts", "none", "/dashboard", { logoutAction: "Sign out from the Account menu" }),
+  ...group("Session", "auth.ts", "none", "/dashboard", { logoutAction: "Sign out of this session" }),
   ...group("Backup", "/api/export", "none", "/settings", { exportData: "Review and download a data backup" }),
   ...group("Reports", "insights.ts", "none", "/reports", { dailyReport: "View the daily report" }),
   ...group("Reports", "insights.ts", "none", "/reports/timesheet", { timesheet: "View the timesheet" }),
