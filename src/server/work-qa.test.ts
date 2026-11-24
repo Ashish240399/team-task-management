@@ -25,7 +25,7 @@ const adminId = new Types.ObjectId().toString();
 const qaId = new Types.ObjectId().toString();
 
 function item() {
-  return { _id: new Types.ObjectId(), id: "w", projectId: new Types.ObjectId(), title: "Signup", status: "in_progress", assigneeId: new Types.ObjectId(dev.id), submissionCount: 0, qaCycles: 0, parentId: null, save: vi.fn() };
+  return { _id: new Types.ObjectId(), id: "w", projectId: new Types.ObjectId(), title: "Signup", status: "in_progress", assigneeId: new Types.ObjectId(dev.id), submissionCount: 0, qaCycles: 0, parentId: null, branch: "feature/signup", save: vi.fn() };
 }
 const commit = { url: "https://github.com/acme/web/commit/a1b2c3d4e5", description: "Signup form" };
 
@@ -89,5 +89,31 @@ describe("BUG-01: whoever submitted the work can't QA it", () => {
     m.project.mockReturnValue(lean({ memberIds: [] }));
     m.subs.mockReturnValue(lean([{ workItemId: it_._id, developerId: adminId }]));
     await expect(startQa(admin as never, new Types.ObjectId().toString())).rejects.toThrow(/you developed/);
+  });
+});
+
+describe("tasks started before branches were required", () => {
+  beforeEach(() => m.userFind.mockReturnValue(lean([{ _id: qaId }])));
+
+  it("can't be submitted without a branch", async () => {
+    const it_ = { ...item(), branch: null };
+    m.item.mockResolvedValue(it_);
+    await expect(completeWork(dev as never, new Types.ObjectId().toString(), { commits: [commit], qaReady: true })).rejects.toThrow(/branch/);
+    expect(m.subCreate).not.toHaveBeenCalled();
+  });
+
+  it("records the branch given with the submission, audited", async () => {
+    const it_ = { ...item(), branch: null };
+    m.item.mockResolvedValue(it_);
+    await completeWork(dev as never, new Types.ObjectId().toString(), { commits: [commit], qaReady: true, branch: "feature/old-task" });
+    expect(it_.branch).toBe("feature/old-task");
+    expect(m.subCreate).toHaveBeenCalled();
+    expect(m.audit).toHaveBeenCalledWith(dev.id, "workItem", "w", "set_branch", { branch: null }, { branch: "feature/old-task" });
+  });
+
+  it("doesn't ask again when the task already has a branch", async () => {
+    m.item.mockResolvedValue(item());
+    await completeWork(dev as never, new Types.ObjectId().toString(), { commits: [commit], qaReady: true });
+    expect(m.audit.mock.calls.some((c) => c[3] === "set_branch")).toBe(false);
   });
 });

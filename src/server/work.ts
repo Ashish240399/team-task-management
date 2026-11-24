@@ -239,10 +239,17 @@ export async function pauseTimer(user: CurrentUser, reason?: string) {
 export async function completeWork(
   user: CurrentUser,
   itemId: string,
-  input: { commits: CommitInput[]; fixDescription?: string; note?: string; qaReady: boolean },
+  input: { commits: CommitInput[]; fixDescription?: string; note?: string; qaReady: boolean; branch?: string },
 ) {
   const item = await loadItem(itemId);
   if (!canWorkOnItem(user, { assigneeId: item.assigneeId?.toString() })) throw new UserError("Only the assignee can mark this complete.");
+  // Tasks started before branches were required must name one before they can be submitted.
+  const branchBefore = item.branch ?? null;
+  if (!item.branch || input.branch !== undefined) {
+    const b = parseBranch(input.branch ?? "");
+    if (!b.ok) throw new UserError(b.error);
+    item.branch = b.value;
+  }
   const issueStatuses = (await Issue.find({ workItemId: item._id }, { status: 1 }).lean()).map((i) => i.status as IssueStatus);
   const gate = resubmitGate(issueStatuses);
   if (!gate.ok) throw new UserError(gate.error);
@@ -279,6 +286,10 @@ export async function completeWork(
   const statusBefore = item.status;
   await setStatus(item, next);
   await audit(user.id, "submission", item.id, "submit", { status: statusBefore }, { status: next, number, qaRequired: input.qaReady, commits: v.commits.map((c) => shortSha(c.commitId)) });
+  if (item.branch !== branchBefore) {
+    await activity(item.id, user.id, `set the branch to ${item.branch}`);
+    await audit(user.id, "workItem", item.id, "set_branch", { branch: branchBefore }, { branch: item.branch });
+  }
   await activity(item.id, user.id, `submitted #${number} (${v.commits.map((c) => shortSha(c.commitId)).join(", ")})${input.qaReady ? " — ready for QA" : " — no QA needed"}`);
 
   if (input.qaReady) {

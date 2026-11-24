@@ -165,6 +165,7 @@ export function WorkProvider({ children, userId, running: serverRunning }: { chi
             pending={pending}
             onDirtyChange={setSubmitDirty}
             loggedMin={dlg.detail.item.loggedMin}
+            needsBranch={!dlg.detail.item.branch}
             usedCommitIds={dlg.detail.submissions.flatMap((s) => s.commits.map((c) => c.commitId))}
             onSubmit={(p: SubmitPayload) =>
               call("submit", () => completeAction(dlg.detail.item.id, p), (r) => {

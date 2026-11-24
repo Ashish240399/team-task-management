@@ -1,12 +1,13 @@
 "use client";
 import { useEffect, useState } from "react";
-import { CheckCircle2, GitCommitHorizontal, Plus, Trash2, AlertCircle } from "lucide-react";
+import { CheckCircle2, GitBranch, GitCommitHorizontal, Plus, Trash2, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { parseCommitLink, shortSha } from "@/lib/domain/commits";
+import { parseBranch } from "@/lib/domain/branch";
 import { cn } from "@/lib/utils";
 
 export type SubmitPayload = {
@@ -14,6 +15,7 @@ export type SubmitPayload = {
   fixDescription?: string;
   note?: string;
   qaReady: boolean;
+  branch?: string;
 };
 
 type Props = {
@@ -30,19 +32,23 @@ type Props = {
   usedCommitIds?: string[];
   /** BUG-58: minutes logged on the item; 0 shows a warning before submitting. */
   loggedMin?: number;
+  /** The item has no branch yet (started before branches were required) — ask for it here. */
+  needsBranch?: boolean;
   /** BUG-15: tells the dialog whether closing would lose typed input. */
   onDirtyChange?: (dirty: boolean) => void;
 };
 
 const PROVIDER = { github: "GitHub", gitlab: "GitLab" } as const;
 
-export function SubmitForm({ submissionNumber, qaRequiredDefault, qaLocked, lastFailReason, fixPrefill, pending, onSubmit, onDirtyChange, loggedMin, usedCommitIds = [] }: Props) {
+export function SubmitForm({ submissionNumber, qaRequiredDefault, qaLocked, lastFailReason, fixPrefill, pending, onSubmit, onDirtyChange, loggedMin, usedCommitIds = [], needsBranch = false }: Props) {
   const [rows, setRows] = useState([{ url: "", description: "" }]);
+  const [branch, setBranch] = useState("");
+  const branchCheck = parseBranch(branch);
   const [fix, setFix] = useState(fixPrefill ?? "");
   const [note, setNote] = useState("");
   const [qa, setQa] = useState(qaRequiredDefault || qaLocked ? "yes" : "no");
   const needsFix = submissionNumber >= 2;
-  const isDirty = rows.some((r) => r.url.trim() || r.description.trim()) || note.trim() !== "" || fix !== (fixPrefill ?? "");
+  const isDirty = rows.some((r) => r.url.trim() || r.description.trim()) || note.trim() !== "" || branch.trim() !== "" || fix !== (fixPrefill ?? "");
   useEffect(() => onDirtyChange?.(isDirty), [isDirty, onDirtyChange]);
 
   const parsed = rows.map((r) => {
@@ -52,9 +58,10 @@ export function SubmitForm({ submissionNumber, qaRequiredDefault, qaLocked, last
     return p;
   });
   const valid =
-    rows.every((r, i) => parsed[i]?.ok && r.description.trim()) && (!needsFix || fix.trim().length > 0);
+    rows.every((r, i) => parsed[i]?.ok && r.description.trim()) && (!needsFix || fix.trim().length > 0) && (!needsBranch || branchCheck.ok);
 
   const missing = [
+    ...(needsBranch && !branchCheck.ok ? [branch.trim() ? "a valid branch name" : "the branch name"] : []),
     ...(needsFix && !fix.trim() ? ["what was failing and how you fixed it"] : []),
     ...rows.flatMap((r, i) => {
       const n = rows.length > 1 ? ` ${i + 1}` : "";
@@ -79,9 +86,22 @@ export function SubmitForm({ submissionNumber, qaRequiredDefault, qaLocked, last
           fixDescription: needsFix ? fix.trim() : undefined,
           note: note.trim() || undefined,
           qaReady: qaLocked || qa === "yes",
+          ...(needsBranch && branchCheck.ok ? { branch: branchCheck.value } : {}),
         });
       }}
     >
+      {needsBranch && (
+        <div className="space-y-2 rounded-lg border bg-muted/30 p-3">
+          <Label htmlFor="branch" className="flex items-center gap-1.5">
+            <GitBranch className="size-4 text-muted-foreground" />
+            <span>Branch name <span className="text-destructive" aria-hidden>*</span></span>
+          </Label>
+          <p className="text-xs text-muted-foreground">This task has no branch recorded yet. Add the branch you worked on.</p>
+          <Input id="branch" className="h-10 font-mono text-xs" value={branch} onChange={(e) => setBranch(e.target.value)} placeholder="e.g. feature/login-page" aria-invalid={branch.trim() ? !branchCheck.ok : undefined} autoComplete="off" spellCheck={false} />
+          {branch.trim() && !branchCheck.ok && <p className="flex items-center gap-1.5 text-xs text-destructive"><AlertCircle className="size-3.5" />{branchCheck.error}</p>}
+        </div>
+      )}
+
       {needsFix && (
         <div className="space-y-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
           {lastFailReason && (

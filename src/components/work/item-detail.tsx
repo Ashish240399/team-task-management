@@ -163,10 +163,12 @@ function ItemBody({ d, me, reload }: { d: Detail; me: string; reload: () => Prom
                   <dd className="flex items-center gap-1">
                     {item.branch ? (
                       <span className="flex min-w-0 items-center gap-1.5 font-mono text-xs font-medium [overflow-wrap:anywhere]"><GitBranch className="size-3.5 shrink-0 text-muted-foreground" />{item.branch}</span>
-                    ) : (
+                    ) : item.status === "todo" ? (
                       <span className="text-xs text-muted-foreground">Asked for when work starts</span>
+                    ) : (
+                      <span className="text-xs font-medium text-destructive">Missing — required</span>
                     )}
-                    {item.branch && (d.can.work || d.can.admin) && <BranchEditor itemId={item.id} branch={item.branch} onDone={reload} />}
+                    {(d.can.work || d.can.admin) && (item.branch || item.status !== "todo") && <BranchEditor itemId={item.id} branch={item.branch ?? ""} onDone={reload} />}
                   </dd>
                 </div>
               )}
@@ -349,10 +351,14 @@ function BranchEditor({ itemId, branch, onDone }: { itemId: string; branch: stri
   const [pending, start] = useTransition();
   return (
     <>
-      <Button variant="ghost" size="icon-xs" aria-label="Change branch" onClick={() => setOpen(true)}><Pencil /></Button>
+      {branch ? (
+        <Button variant="ghost" size="icon-xs" aria-label="Change branch" onClick={() => setOpen(true)}><Pencil /></Button>
+      ) : (
+        <Button variant="outline" size="xs" className="ml-auto" onClick={() => setOpen(true)}><Plus />Add branch</Button>
+      )}
       {open && (
         <BranchDialog
-          title="Change branch"
+          title={branch ? "Change branch" : "Add branch"}
           cta="Save branch"
           initial={branch}
           pending={pending}

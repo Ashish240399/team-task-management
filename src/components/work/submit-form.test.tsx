@@ -79,4 +79,22 @@ describe("SubmitForm (screen 8)", () => {
       qaReady: false,
     });
   });
+
+  it("asks for the branch when the task has none, and sends it", async () => {
+    const onSubmit = vi.fn();
+    render(<SubmitForm submissionNumber={1} qaRequiredDefault needsBranch onSubmit={onSubmit} />);
+    await userEvent.type(screen.getByLabelText("Commit link 1"), GH);
+    await userEvent.type(screen.getByLabelText("What does commit 1 do?"), "Signup form");
+    const submit = screen.getByRole("button", { name: /Submit #1/ });
+    expect(submit).toBeDisabled();
+    expect(screen.getByText(/Still needed: the branch name/)).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText(/Branch name/), "feature/signup");
+    await userEvent.click(submit);
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ branch: "feature/signup" }));
+  });
+
+  it("doesn't show the branch field when the task already has one", () => {
+    render(<SubmitForm submissionNumber={1} qaRequiredDefault onSubmit={vi.fn()} />);
+    expect(screen.queryByLabelText(/Branch name/)).not.toBeInTheDocument();
+  });
 });
