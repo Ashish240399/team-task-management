@@ -34,7 +34,7 @@ self.addEventListener("fetch", (e) => {
   }
   // Pages: network-first, offline page when there's no connection. No data is cached.
   if (req.mode === "navigate") {
-    e.respondWith(fetch(req).catch(() => caches.match("/offline.html")));
+    e.respondWith(fetch(req, { cache: "no-store" }).catch(() => caches.match("/offline.html")));
   }
 });
 

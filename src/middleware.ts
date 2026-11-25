@@ -3,6 +3,7 @@ import { SESSION_COOKIE } from "@/lib/domain/session-cookie";
 
 /** Cheap gate: no session cookie → login. Real checks happen on the server for every page and action. */
 export function middleware(req: NextRequest) {
+  if (req.nextUrl.pathname === "/api/app-version") return NextResponse.next();
   const hasSession = req.cookies.has(SESSION_COOKIE);
   const isLogin = req.nextUrl.pathname === "/login";
   if (!hasSession && !isLogin) {

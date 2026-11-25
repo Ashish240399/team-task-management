@@ -5,6 +5,8 @@ import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ServiceWorkerRegister } from "@/components/shell/sw-register";
 import { ThemeProvider } from "@/components/theme-provider";
+import { DeploymentUpdates } from "@/components/shell/deployment-updates";
+import { APP_VERSION } from "@/lib/build-version";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -28,11 +30,12 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={`${GeistSans.variable} ${GeistMono.variable}`} suppressHydrationWarning>
+    <html lang="en" data-app-version={APP_VERSION} className={`${GeistSans.variable} ${GeistMono.variable}`} suppressHydrationWarning>
       <body className="antialiased">
         <ThemeProvider>
           <TooltipProvider delayDuration={200}>{children}</TooltipProvider>
           <Toaster richColors position="top-center" />
+          <DeploymentUpdates />
         </ThemeProvider>
         <ServiceWorkerRegister />
       </body>

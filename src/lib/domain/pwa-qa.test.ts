@@ -47,6 +47,7 @@ describe("PWA worker QA (isolated worker simulation, not an installed browser)",
     expect(await fetchPage()).toBe("fresh-page");
     expect(cache.put).not.toHaveBeenCalled();
     expect(caches.match).not.toHaveBeenCalled();
+    expect(network).toHaveBeenCalledWith(expect.objectContaining({ url: "https://qa.invalid/projects" }), { cache: "no-store" });
   });
   it("does not intercept POSTs or cross-origin requests", () => {
     const respondWith = vi.fn();
