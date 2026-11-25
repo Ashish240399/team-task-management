@@ -3,6 +3,9 @@ import { availableActions } from "./item-actions-logic";
 
 const dev = { work: true, qa: false, recordQa: false };
 const base = { hasSubtasks: false, isProposed: false };
+it("requires resuming the QA timer before issue or result actions", () => {
+  expect(availableActions({ ...base, status: "in_qa" }, { work: false, qa: false, recordQa: true }, false)).toEqual(["resumeQa"]);
+});
 
 describe("availableActions", () => {
   it("To Do → Start (primary) and Raise dependency", () => {
@@ -26,7 +29,7 @@ describe("availableActions", () => {
   it("tester logs issues and finishes testing, and can pause or resume the QA timer", () => {
     const can = { work: false, qa: false, recordQa: true };
     expect(availableActions({ ...base, status: "in_qa" }, can, true)).toEqual(["logIssue", "finishTesting", "pause"]);
-    expect(availableActions({ ...base, status: "in_qa" }, can, false)).toEqual(["logIssue", "finishTesting", "resumeQa"]);
+    expect(availableActions({ ...base, status: "in_qa" }, can, false)).toEqual(["resumeQa"]);
   });
   it("Ready for prod has no work actions (regressions are logged from the Issues tab)", () => {
     expect(availableActions({ ...base, status: "ready_for_prod" }, dev, false)).toEqual([]);

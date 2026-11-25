@@ -16,7 +16,7 @@ const DAY = 28; // px per day
 /** PRJ-6 Timeline: projected bars per item against the deadline. */
 export function ProjectTimeline({ tree, plan, today, startDate, deadline, memberName }: { tree: TreeNode[]; plan: Proj; today: string; startDate: string; deadline: string; memberName: (id: string | null) => string }) {
   const w = useWork();
-  const rows: (ItemRow & { depth: number; node?: TreeNode })[] = tree.flatMap((t) => [{ ...t, depth: 0, node: t }, ...t.children.filter((c) => !c.isProposed).map((c) => ({ ...c, depth: 1 }))]);
+  const rows: (ItemRow & { depth: number; node?: TreeNode })[] = tree.filter((t) => !t.isProposed).flatMap((t) => [{ ...t, depth: 0, node: t }, ...t.children.filter((c) => !c.isProposed).map((c) => ({ ...c, depth: 1 }))]);
   const range = ganttRange({ today, startDate, deadline, finishes: [...Object.values(plan).map((p) => p.finish), ...rows.map((r) => r.plannedFinishDate ?? null)] });
   const pos = (d: string) => daysBetween(range.from, d) * DAY;
   const span = (t: TreeNode) => {

@@ -16,7 +16,13 @@ const sprints: SprintRow[] = [
   { id: "s2", projectId: "p", name: "Payments", startDate: "2026-12-14", workingDates: ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18", "2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25"] },
 ];
 const initial = { id: "i", title: "Task", assigneeId: "u", estimateHours: 2, sprintId: "s1", plannedStartDate: "2026-12-01", plannedFinishDate: "2026-12-03" };
-const props = { open: true, onOpenChange: vi.fn(), projectId: "p", members: [{ id: "u", name: "Dev" }] as never };
+const props = { open: true, onOpenChange: vi.fn(), projectId: "p", members: [{ id: "u", name: "Dev", roles: ["member"] }] as never };
+it("offers developers but excludes QA-only members from task assignments", async () => {
+  render(<ItemFormDialog {...props} members={[{ id: "dev", name: "Developer", roles: ["member"] }, { id: "qa", name: "Tester", roles: ["qa"] }] as never} sprints={sprints} />);
+  await userEvent.click(screen.getByRole("combobox", { name: "Assignee" }));
+  expect(screen.getByRole("option", { name: "Developer" })).toBeInTheDocument();
+  expect(screen.queryByRole("option", { name: "Tester" })).not.toBeInTheDocument();
+});
 it("shows the original and shifted development dates before saving a task moved to another sprint", async () => {
   vi.mocked(updateItemAction).mockResolvedValue({ ok: true, data: undefined });
   render(<ItemFormDialog {...props} initial={initial} sprints={sprints} />);

@@ -242,10 +242,11 @@ export async function approvals() {
   ]);
   const itemIds = [...manual, ...corrections, ...review].map((x) => x.workItemId);
   const parentIds = proposed.map((p) => p.parentId).filter(Boolean);
-  const [items, users, sprints] = await Promise.all([
+  const [items, users, sprints, projects] = await Promise.all([
     WorkItem.find({ _id: { $in: [...itemIds, ...parentIds] } }, { title: 1, projectId: 1 }).lean(),
     User.find({}, { name: 1 }).lean(),
     Sprint.find({ _id: { $in: proposed.map((p) => p.sprintId) } }).lean(),
+    Project.find({ _id: { $in: proposed.map((p) => p.projectId) } }, { name: 1 }).lean(),
   ]);
   const title = (id: unknown) => items.find((i) => i._id.equals(id as Types.ObjectId))?.title ?? "";
   const proj = (id: unknown) => items.find((i) => i._id.equals(id as Types.ObjectId))?.projectId.toString() ?? "";
@@ -253,7 +254,7 @@ export async function approvals() {
   return {
     manual: manual.map((l) => ({ id: l._id.toString(), user: name(l.userId), itemId: l.workItemId.toString(), projectId: l.projectId.toString(), item: title(l.workItemId), startedAt: l.startedAt.toISOString(), endedAt: l.endedAt!.toISOString(), durationMin: l.durationMin, reason: l.reason ?? "" })),
     corrections: corrections.map((c) => ({ id: c._id.toString(), user: name(c.requesterId), itemId: c.workItemId.toString(), projectId: proj(c.workItemId), item: title(c.workItemId), originalStart: c.originalStart?.toISOString() ?? null, originalEnd: c.originalEnd?.toISOString() ?? null, requestedStart: c.requestedStart.toISOString(), requestedEnd: c.requestedEnd.toISOString(), reason: c.reason })),
-    proposed: await Promise.all(proposed.map(async (p) => ({ id: p._id.toString(), title: p.title, description: p.description, estimateHours: p.estimateHours, plannedStartDate: p.plannedStartDate, plannedFinishDate: p.plannedFinishDate, request: p.proposalRequest ? { ...p.proposalRequest, title: p.proposalRequest.title ?? p.title, description: p.proposalRequest.description ?? "", estimateHours: p.proposalRequest.estimateHours ?? 0, reason: p.proposalRequest.reason ?? "" } : null, ...await proposalContext(p.parentId, p.assigneeId), user: name(p.proposedBy), projectId: p.projectId.toString(), parent: title(p.parentId), sprintName: sprints.find((s) => String(s._id) === String(p.sprintId))?.name ?? "", workingDates: sprints.find((s) => String(s._id) === String(p.sprintId))?.workingDates ?? [] }))),
+    proposed: await Promise.all(proposed.map(async (p) => ({ id: p._id.toString(), title: p.title, description: p.description, estimateHours: p.estimateHours, plannedStartDate: p.plannedStartDate, plannedFinishDate: p.plannedFinishDate, request: p.proposalRequest ? { ...p.proposalRequest, title: p.proposalRequest.title ?? p.title, description: p.proposalRequest.description ?? "", estimateHours: p.proposalRequest.estimateHours ?? 0, reason: p.proposalRequest.reason ?? "" } : null, ...await proposalContext(p.parentId, p.assigneeId), user: name(p.proposedBy), projectId: p.projectId.toString(), projectName: projects.find((project) => String(project._id) === String(p.projectId))?.name ?? "", parent: title(p.parentId), sprintName: sprints.find((s) => String(s._id) === String(p.sprintId))?.name ?? "", workingDates: sprints.find((s) => String(s._id) === String(p.sprintId))?.workingDates ?? [] }))),
     review: review.map((l) => ({ id: l._id.toString(), user: name(l.userId), itemId: l.workItemId.toString(), projectId: l.projectId.toString(), item: title(l.workItemId), startedAt: l.startedAt.toISOString(), endedAt: l.endedAt?.toISOString() ?? null, durationMin: l.durationMin, workDate: l.workDate })),
   };
 }

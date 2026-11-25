@@ -20,6 +20,12 @@ describe("transition", () => {
     expect(transition("in_qa", { type: "qaPass" })).toEqual(ok("ready_for_prod"));
     expect(transition("in_qa", { type: "qaFail" })).toEqual(ok("qa_failed"));
   });
+  it("can begin a timed regression test after development is finished", () => {
+    expect(transition("ready_for_prod", { type: "startQa" })).toEqual(ok("in_qa"));
+    expect(transition("done", { type: "startQa" })).toEqual(ok("in_qa"));
+    expect(transition("in_progress", { type: "startQa" })).toMatchObject({ ok: false });
+    expect(transition("qa_failed", { type: "startQa" })).toMatchObject({ ok: false });
+  });
   it("WF-7 Start Rework from QA Failed → In Progress", () => {
     expect(transition("qa_failed", { type: "startRework" })).toEqual(ok("in_progress"));
   });

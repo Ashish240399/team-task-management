@@ -19,6 +19,7 @@ import { defaultOrigin, type Origin } from "@/lib/domain/origin";
 import { SprintFields, initialSchedule, scheduleRangeError } from "./sprint-fields";
 import { fmtDate } from "@/lib/format";
 import type { DevelopmentRange, SprintRow } from "@/lib/domain/sprints";
+import { canDevelop } from "@/lib/domain/permissions";
 
 type Initial = { id?: string; title?: string; description?: string; priority?: string; assigneeId?: string | null; estimateHours?: number; qaRequired?: boolean; origin?: Origin; requestedBy?: string; requestedAt?: string; sprintId?: string | null } & DevelopmentRange;
 
@@ -33,7 +34,6 @@ export function ItemFormDialog({
   lockEstimate,
   requesters = [],
   adminName,
-  projectStatus = "planning",
   isSubtask = false,
   sprints = [],
   parentHasSubtasks = false,
@@ -54,6 +54,7 @@ export function ItemFormDialog({
   parentHasSubtasks?: boolean;
 }) {
   const [pending, start] = useTransition();
+  const developers = members.filter((member) => canDevelop(member));
   const [schedule, setSchedule] = useState(() => initialSchedule(sprints, initial));
   const [rescheduleSubtasks, setRescheduleSubtasks] = useState(false);
   const shiftingChildren = parentHasSubtasks && schedule.sprintId !== initial?.sprintId;
@@ -70,7 +71,7 @@ export function ItemFormDialog({
   });
   const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
   const [req, setReq] = useState<RequestValue>({
-    origin: initial?.origin ?? defaultOrigin(projectStatus),
+    origin: initial?.origin ?? defaultOrigin(),
     requestedBy: initial?.requestedBy ?? adminName ?? "",
     requestedAt: initial?.requestedAt ?? new Date().toISOString(),
   });
@@ -80,7 +81,7 @@ export function ItemFormDialog({
 
   const missingSprint = !sprints.some((sprint) => sprint.id === schedule.sprintId);
   const rangeError = !parentHasSubtasks ? scheduleRangeError(sprints, schedule) : null;
-  const missing = [!f.title.trim() && "title", !f.assigneeId && "assignee", !f.estimateHours && "estimate", missingSprint && "sprint", !parentHasSubtasks && !schedule.plannedStartDate && "development start", !parentHasSubtasks && !schedule.plannedFinishDate && "development finish", !missingSprint && !!rangeError && "valid development dates", shiftingChildren && !rescheduleSubtasks && "confirm shifting subtasks", askRequest && !req.requestedBy.trim() && "requested by"].filter((value): value is string => !!value);
+  const missing = [!f.title.trim() && "title", !developers.some((developer) => developer.id === f.assigneeId) && "developer assignee", !f.estimateHours && "estimate", missingSprint && "sprint", !parentHasSubtasks && !schedule.plannedStartDate && "development start", !parentHasSubtasks && !schedule.plannedFinishDate && "development finish", !missingSprint && !!rangeError && "valid development dates", shiftingChildren && !rescheduleSubtasks && "confirm shifting subtasks", askRequest && !req.requestedBy.trim() && "requested by"].filter((value): value is string => !!value);
   const shiftedSchedule = editing && !parentHasSubtasks && schedule.sprintId !== initial?.sprintId;
   const scheduleDate = (date: string | null | undefined) => date ? fmtDate(date, { day: "numeric", month: "short", year: "numeric" }) : "not scheduled";
 
@@ -106,8 +107,8 @@ export function ItemFormDialog({
           <div className="col-span-2 space-y-2 sm:col-span-1">
             <Label>Assignee</Label>
             <Select value={f.assigneeId} onValueChange={(v) => set({ assigneeId: v })}>
-              <SelectTrigger aria-label="Assignee" className="h-10 w-full"><SelectValue placeholder={members.length ? "Pick a person" : "Add members to the project first"} /></SelectTrigger>
-              <SelectContent>{members.map((m) => <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>)}</SelectContent>
+              <SelectTrigger aria-label="Assignee" className="h-10 w-full"><SelectValue placeholder={developers.length ? "Pick a developer" : "Add developers to the project first"} /></SelectTrigger>
+              <SelectContent>{developers.map((m) => <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>)}</SelectContent>
             </Select>
           </div>
           <div className="space-y-2">

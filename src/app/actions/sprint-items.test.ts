@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { beforeEach, expect, it, vi } from "vitest";
 import { Types } from "mongoose";
-const m = vi.hoisted(() => ({ load: vi.fn(), find: vi.fn(), create: vi.fn(), logged: vi.fn(), bulk: vi.fn(), updateMany: vi.fn(), sprint: vi.fn(), leaves: vi.fn(), audit: vi.fn(), docs: [] as Record<string, unknown>[] }));
+const m = vi.hoisted(() => ({ load: vi.fn(), find: vi.fn(), create: vi.fn(), logged: vi.fn(), bulk: vi.fn(), updateMany: vi.fn(), sprint: vi.fn(), leaves: vi.fn(), audit: vi.fn(), status: "planning", docs: [] as Record<string, unknown>[] }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/server/planning-transaction", () => ({ withProjectPlanning: async (_: string, fn: () => Promise<unknown>) => fn(), withItemPlanning: async (_: string, fn: () => Promise<unknown>) => fn(), withDependencyPlanning: async (_: string, fn: () => Promise<unknown>) => fn() }));
 
@@ -20,15 +20,15 @@ const oldDates = ["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-
 const nextDates = ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18", "2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25"];
 vi.mock("@/server/models", () => ({
   WorkItem: { find: m.find, exists: async (filter: { isProposed?: boolean }) => m.docs.some((d) => filter.isProposed === undefined || d.isProposed === filter.isProposed), create: m.create, bulkWrite: m.bulk, updateMany: m.updateMany, deleteOne: async () => {} },
-  Project: { findById: () => ({ lean: async () => ({ status: "planning", memberIds: [dev] }) }) },
+  Project: { findById: () => ({ lean: async () => ({ status: m.status, memberIds: [dev] }) }) },
   Sprint: { findById: m.sprint },
-  User: { findById: () => ({ lean: async () => ({ name: "Alex Developer", isActive: true, workDays: [1, 2, 3, 4, 5], capacityHoursPerDay: 8 }) }) },
+  User: { findById: () => ({ lean: async () => ({ name: "Alex Developer", isActive: true, roles: ["member"], workDays: [1, 2, 3, 4, 5], capacityHoursPerDay: 8 }) }) },
   Leave: { find: m.leaves },
   TimeLog: { exists: m.logged }, Comment: {}, Dependency: {},
 }));
 import { approveProposalAction, createItemAction, updateItemAction } from "./items";
 beforeEach(() => {
-  vi.clearAllMocks(); m.docs = [];
+  vi.clearAllMocks(); m.docs = []; m.status = "planning";
   m.logged.mockResolvedValue(false);
   m.leaves.mockReturnValue({ lean: async () => [] });
   m.find.mockImplementation(() => ({ lean: async () => m.docs }));
@@ -37,6 +37,19 @@ beforeEach(() => {
   m.bulk.mockImplementation(async (operations) => { for (const op of operations) { const child = m.docs.find((d) => String(d._id) === String(op.updateOne.filter._id)); if (child) Object.assign(child, op.updateOne.update.$set); } });
 });
 const input = { title: "Account setup", description: "", priority: "medium" as const, assigneeId: String(dev), estimateHours: 8, qaRequired: true };
+it("adds original PRD work directly to an active project's sprint", async () => {
+  m.status = "active";
+  expect(await createItemAction(String(projectId), null, { ...input, sprintId: String(first), plannedStartDate: oldDates[0], plannedFinishDate: oldDates[1] })).toMatchObject({ ok: true });
+  expect(m.create).toHaveBeenCalledWith(expect.objectContaining({ origin: "original" }));
+});
+it("can replan an active parent emptied by deleting its last approved subtask", async () => {
+  m.status = "active";
+  const parent = { ...input, _id: new Types.ObjectId(), id: "parent", projectId, sprintId: first, parentId: null, type: "task", estimateHours: 0, plannedStartDate: null, plannedFinishDate: null, save: vi.fn(), createdAt: new Date() };
+  m.load.mockResolvedValue(parent);
+  expect(await updateItemAction(String(parent._id), { ...input, estimateHours: 4, sprintId: String(first), plannedStartDate: oldDates[0], plannedFinishDate: oldDates[1] })).toMatchObject({ ok: true });
+  expect(parent).toMatchObject({ estimateHours: 4, plannedStartDate: oldDates[0], plannedFinishDate: oldDates[1] });
+  expect(parent.save).toHaveBeenCalled();
+});
 it("preserves remaining scope in the same sprint when a task is first split", async () => {
   const parent = { _id: new Types.ObjectId(), projectId, sprintId: first, estimateHours: 8, title: "Account setup", assigneeId: dev, plannedStartDate: oldDates[0], plannedFinishDate: oldDates[5] };
   m.load.mockResolvedValue(parent);

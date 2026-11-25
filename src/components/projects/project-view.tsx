@@ -36,6 +36,9 @@ import { SprintFormDialog } from "./sprint-form";
 import { SprintBadge } from "@/components/sprint-badge";
 import type { SprintRow } from "@/lib/domain/sprints";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { DeleteControl } from "./delete-control";
+import { canDevelop } from "@/lib/domain/permissions";
+import { TaskProposalDialog } from "./task-proposal-dialog";
 
 type D = Awaited<ReturnType<typeof projectDetail>>;
 type Plan = Awaited<ReturnType<typeof projectPlan>>;
@@ -58,11 +61,13 @@ export function ProjectView({ d, plan, report, users, me }: { d: D; plan: Plan; 
   const [tab, setTab] = useState("sprints");
   const taskView = ["sprints", "list", "board", "timeline"].includes(tab);
   const isDeveloper = !me.isAdmin && !(me.isQa ?? d.members.find((m) => m.id === me.id)?.roles.includes("qa"));
+  const viewer = { ...me, canDevelop: me.isAdmin || canDevelop({ roles: d.members.find((member) => member.id === me.id)?.roles ?? [] }) };
   const filteredItems = useMemo(() => d.items.filter((i) => sprintFilter === "all" || i.sprintId === sprintFilter), [d.items, sprintFilter]);
   const tree = useMemo(() => buildTree(filteredItems), [filteredItems]);
   const [sprintDialog, setSprintDialog] = useState<SprintRow | "new" | null>(null);
   const [taskSprint, setTaskSprint] = useState("");
   const [addTask, setAddTask] = useState(false);
+  const [proposeTask, setProposeTask] = useState(false);
   const [cr, setCr] = useState(false);
   const [edit, setEdit] = useState(false);
   const [dateField, setDateField] = useState<"startDate" | "deadline" | null>(null);
@@ -90,9 +95,11 @@ export function ProjectView({ d, plan, report, users, me }: { d: D; plan: Plan; 
             <ProjectStatusBadge status={p.status} />
             <PriorityBadge priority={p.priority as never} />
             {me.isAdmin && <Button variant="outline" size="sm" onClick={() => setEdit(true)}><Pencil />Edit</Button>}
+            {me.isAdmin && <DeleteControl target={{ kind: "project", id: p.id, name: p.name, projectId: p.id }} />}
             {me.isAdmin && live && <Button variant="outline" size="sm" onClick={() => setSprintDialog("new")}><Plus />Create sprint</Button>}
             {me.isAdmin && active && <Button size="sm" onClick={() => { setTaskSprint(sprintFilter === "all" ? d.sprints[0]?.id ?? "" : sprintFilter); setCr(true); }}><GitPullRequestArrow />Change request</Button>}
-            {me.isAdmin && !active && live && <Button size="sm" disabled={!d.sprints.length} title={!d.sprints.length ? "Create a sprint first" : undefined} onClick={() => { setTaskSprint(sprintFilter === "all" ? d.sprints[0]?.id ?? "" : sprintFilter); setAddTask(true); }}><Plus />Add task</Button>}
+            {me.isAdmin && live && <Button size="sm" disabled={!d.sprints.length} title={!d.sprints.length ? "Create a sprint first" : undefined} onClick={() => { setTaskSprint(sprintFilter === "all" ? d.sprints[0]?.id ?? "" : sprintFilter); setAddTask(true); }}><Plus />Add task</Button>}
+            {!me.isAdmin && viewer.canDevelop && live && <Button size="sm" disabled={!d.sprints.length} title={!d.sprints.length ? "Ask the admin to create a sprint first" : "Requires admin approval"} onClick={() => { setTaskSprint(sprintFilter === "all" ? d.sprints[0]?.id ?? "" : sprintFilter); setProposeTask(true); }}><Plus />Create task</Button>}
           </div>
         </div>
         {/* BUG-40: work has started but the project is still Planning, so no baseline is saved. */}
@@ -140,7 +147,7 @@ export function ProjectView({ d, plan, report, users, me }: { d: D; plan: Plan; 
         </div>
       </div>
 
-      {!me.isAdmin && <p className="mb-3 text-xs text-muted-foreground">Task views and work totals show the assignments you can access.</p>}
+      {!me.isAdmin && <p className="mb-3 text-xs text-muted-foreground">Task views and work totals show the assignments you can access.{viewer.canDevelop && " Tasks you create require admin approval before work can begin."}</p>}
       <Tabs value={tab} onValueChange={setTab}>
         <div className="-mx-4 overflow-x-auto overflow-y-hidden px-4 md:mx-0 md:px-0">
           <TabsList>
@@ -156,10 +163,10 @@ export function ProjectView({ d, plan, report, users, me }: { d: D; plan: Plan; 
 
         {taskView && <div className="mt-4 flex flex-wrap items-center gap-3"><label htmlFor="project-sprint-filter" className="text-sm font-medium">Sprint</label><Select value={sprintFilter} onValueChange={setSprintFilter}><SelectTrigger id="project-sprint-filter" className="h-10 w-full sm:w-64"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All sprints</SelectItem>{d.sprints.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}</SelectContent></Select><span aria-label="Sprint task counts" className="text-xs text-muted-foreground">{plural(d.sprints.length, "sprint")} · {plural(tree.length, "task")} · {plural(tree.reduce((n, t) => n + t.children.length, 0), "subtask")}</span></div>}
 
-        <TabsContent value="sprints" className="pt-4"><ProjectSprints sprints={d.sprints.filter((s) => sprintFilter === "all" || s.id === sprintFilter)} items={filteredItems} today={plan.today} memberName={memberName} plan={plan.items} isDeveloper={isDeveloper} onCreate={me.isAdmin && live ? () => setSprintDialog("new") : undefined} onEdit={me.isAdmin ? (s) => setSprintDialog(s) : undefined} onAddTask={me.isAdmin && live ? (id) => { setTaskSprint(id); if (active) setCr(true); else setAddTask(true); } : undefined} /></TabsContent>
+        <TabsContent value="sprints" className="pt-4"><ProjectSprints sprints={d.sprints.filter((s) => sprintFilter === "all" || s.id === sprintFilter)} items={filteredItems} today={plan.today} memberName={memberName} plan={plan.items} isDeveloper={isDeveloper} onCreate={me.isAdmin && live ? () => setSprintDialog("new") : undefined} onEdit={me.isAdmin ? (s) => setSprintDialog(s) : undefined} renderDelete={me.isAdmin ? (s) => <DeleteControl target={{ kind: "sprint", id: s.id, name: s.name, projectId: p.id }} /> : undefined} taskActionLabel={me.isAdmin ? "Add task" : "Create task"} onAddTask={viewer.canDevelop && live ? (id) => { setTaskSprint(id); if (me.isAdmin) setAddTask(true); else setProposeTask(true); } : undefined} /></TabsContent>
         <TabsContent value="list" className="pt-4">
           {tree.length ? (
-            <Card className="gap-0 divide-y p-0">{tree.map((t) => <TaskRow key={t.id} t={t} me={me} memberName={memberName} plan={plan.items} />)}</Card>
+            <Card className="gap-0 divide-y p-0">{tree.map((t) => <TaskRow key={t.id} t={t} me={viewer} memberName={memberName} plan={plan.items} />)}</Card>
           ) : (
             <Empty title={sprintFilter !== "all" ? "No tasks in this sprint" : "No tasks yet"} hint={sprintFilter !== "all" ? (isDeveloper ? "No assignments for you in the selected sprint." : "Choose another sprint or All sprints to see more tasks.") : me.isAdmin ? "Add tasks with an assignee and an hour estimate. Break bigger ones into subtasks." : "The admin hasn’t added tasks for you yet."} />
           )}
@@ -179,6 +186,7 @@ export function ProjectView({ d, plan, report, users, me }: { d: D; plan: Plan; 
       </Tabs>
 
       {addTask && <ItemFormDialog open onOpenChange={setAddTask} projectId={p.id} members={d.members} requesters={d.requesters} adminName={d.adminName} projectStatus={p.status} sprints={d.sprints} initial={{ sprintId: taskSprint || undefined }} />}
+      {proposeTask && <TaskProposalDialog projectId={p.id} sprints={d.sprints} initialSprintId={taskSprint || undefined} onClose={() => setProposeTask(false)} />}
       {cr && <ChangeRequestDialog open onOpenChange={setCr} projectId={p.id} items={d.items} members={d.members} deadline={p.deadline} requesters={d.requesters} adminName={d.adminName} sprints={d.sprints} initialSprintId={taskSprint} />}
       {sprintDialog && <SprintFormDialog open onOpenChange={(o) => !o && setSprintDialog(null)} projectId={p.id} projectStart={p.startDate} deadline={p.deadline} calendar={d.calendar} existingSprints={d.sprints} initial={sprintDialog === "new" ? undefined : sprintDialog} />}
       {edit && <ProjectFormDialog open onOpenChange={setEdit} users={users} initial={{ id: p.id, name: p.name, description: p.description, priority: p.priority, status: p.status, memberIds: p.memberIds }} />}
@@ -200,7 +208,7 @@ function DateCard({ label, value, hint, editable, onEdit, danger }: { label: str
   );
 }
 
-function TaskRow({ t, me, memberName, plan }: { t: TreeNode; me: { id: string; isAdmin: boolean }; memberName: (id: string | null) => string; plan: Proj }) {
+function TaskRow({ t, me, memberName, plan }: { t: TreeNode; me: { id: string; isAdmin: boolean; canDevelop?: boolean }; memberName: (id: string | null) => string; plan: Proj }) {
   const [open, setOpen] = useState(true);
   const has = t.children.length > 0;
   const finishes = t.children.map((c) => plan[c.id]?.finish).filter(Boolean).sort() as string[];
@@ -217,7 +225,7 @@ function TaskRow({ t, me, memberName, plan }: { t: TreeNode; me: { id: string; i
   );
 }
 
-function ItemLine({ i, me, memberName, est, logged, finish, over: overFlag, indent, toggle, open }: { i: ItemRow; me: { id: string; isAdmin: boolean }; memberName: (id: string | null) => string; est: number; logged: number; finish: string | null; over?: boolean; indent?: boolean; toggle?: () => void; open?: boolean }) {
+function ItemLine({ i, me, memberName, est, logged, finish, over: overFlag, indent, toggle, open }: { i: ItemRow; me: { id: string; isAdmin: boolean; canDevelop?: boolean }; memberName: (id: string | null) => string; est: number; logged: number; finish: string | null; over?: boolean; indent?: boolean; toggle?: () => void; open?: boolean }) {
   const w = useWork();
   const over = overFlag || (est > 0 && logged > est * 60);
   const Title = i.isContext ? "div" : "button";
@@ -243,7 +251,7 @@ function ItemLine({ i, me, memberName, est, logged, finish, over: overFlag, inde
       {!indent && !i.isContext && <OriginTag origin={i.origin} requestedBy={i.requestedBy} />}
       <SprintBadge name={i.sprintName} />
       {!i.isContext && <><IssueBadge issues={i.issues} /><StatusBadge status={i.status} /></>}
-      {!i.isContext && <ItemActions item={i} can={{ work: i.assigneeId === me.id, qa: false, recordQa: false }} className="w-full justify-end sm:w-auto" />}
+      {!i.isContext && <ItemActions item={i} can={{ work: me.canDevelop !== false && i.assigneeId === me.id, qa: false, recordQa: false }} className="w-full justify-end sm:w-auto" />}
     </div>
   );
 }

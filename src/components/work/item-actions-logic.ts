@@ -12,8 +12,8 @@ export function availableActions(
   if (item.hasSubtasks || item.isProposed) return [];
   const out: ItemActionKind[] = [];
   const s = item.status;
-  if (can.recordQa && s === "in_qa") return ["logIssue", "finishTesting", runningHere ? "pause" : "resumeQa"];
-  if (can.qa && s === "ready_for_qa") out.push("startQa");
+  if (can.recordQa && s === "in_qa") return runningHere ? ["logIssue", "finishTesting", "pause"] : ["resumeQa"];
+  if (can.qa && ["ready_for_qa", "ready_for_prod", "done"].includes(s)) out.push("startQa");
   if (!can.work) return out;
   const dep: ItemActionKind[] = (can.raise ?? true) ? ["raiseDependency"] : [];
   if (s === "todo") out.push("start", ...dep);

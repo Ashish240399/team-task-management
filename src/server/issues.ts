@@ -3,8 +3,8 @@ import { Types } from "mongoose";
 import { Issue, User } from "./models";
 import { UserError, type CurrentUser } from "./auth";
 import { activity, audit, notify } from "./audit";
-import { assertCanViewItem, loadItem, qaSubject, setItemStatus } from "./work";
-import { canQaItem } from "@/lib/domain/permissions";
+import { assertActiveQaTimer, assertCanViewItem, loadItem, qaSubject, setItemStatus } from "./work";
+import { canQaItem, canWorkOnItem } from "@/lib/domain/permissions";
 import { issueTransition, lastFixedBy, ISSUE_LABEL, type IssueAction, type IssueStatus, type Severity } from "@/lib/domain/issues";
 import { isFinished, transition, type Status } from "@/lib/domain/workflow";
 import { assertExecution } from "./execution";
@@ -31,6 +31,7 @@ export async function createIssue(user: CurrentUser, itemId: string, input: { ti
   const status = item.status as Status;
   if (status !== "in_qa" && status !== "ready_for_prod") throw new UserError("Log issues while testing (Start QA first), or on a Ready-for-prod task.");
   if (status === "in_qa" && !user.isAdmin && !item.qaUserId?.equals(user.id)) throw new UserError("Someone else is testing this task.");
+  await assertActiveQaTimer(user, item);
 
   const last = await Issue.findOne({ workItemId: item._id }, { number: 1 }).sort({ number: -1 }).lean();
   const number = (last?.number ?? 0) + 1;
@@ -54,11 +55,13 @@ export async function actOnIssue(user: CurrentUser, issueId: string, action: Iss
   const { issue, item } = await loadIssue(issueId);
   await assertCanViewItem(user, item);
   await assertExecution(item);
-  const isDev = user.isAdmin || item.assigneeId?.equals(user.id) === true;
+  const isDev = canWorkOnItem(user, { assigneeId: item.assigneeId?.toString() });
   const isQa = canQaItem(user, await qaSubject(item));
+  if (action === "fix" && isDev && !["qa_failed", "in_progress", "paused"].includes(item.status)) throw new UserError("Finish the QA round and return this task for rework before marking issues fixed.");
   if (action === "verify" && lastFixedBy(issue.events) === user.id) throw new UserError("Someone else has to verify your fix.");
   const r = issueTransition(issue.status as IssueStatus, action, { isDev, isQa }, comment);
   if (!r.ok) throw new UserError(r.error);
+  if (action !== "fix") await assertActiveQaTimer(user, item);
   const before = issue.status;
   issue.status = r.status;
   issue.events.push({ kind: "status", status: r.status, by: new Types.ObjectId(user.id), at: new Date(), comment: comment?.trim() || undefined });

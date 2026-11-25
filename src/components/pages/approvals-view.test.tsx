@@ -49,3 +49,9 @@ it("uses the sprint working-day picker for proposal approval and disables schedu
   expect(screen.getByRole("combobox", { name: "Development start for Email check" })).toBeDisabled();
   expect(screen.getByRole("combobox", { name: "Development finish for Email check" })).toBeDisabled();
 });
+it("labels task proposals with project context without an empty parent label", () => {
+  render(<ApprovalsView d={{ ...d, manual: [], proposed: [{ ...d.proposed[0], parent: "", projectName: "Search project", sprintName: "Sprint 1" }] } as never} />);
+  expect(screen.getByText("Proposed tasks and subtasks")).toBeInTheDocument();
+  expect(screen.getByText(/Task proposal.*Search project.*Sprint 1/)).toBeInTheDocument();
+  expect(screen.queryByText(/Under “?”/)).not.toBeInTheDocument();
+});

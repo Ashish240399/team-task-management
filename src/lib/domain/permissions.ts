@@ -3,13 +3,14 @@ type Actor = { id: string; roles: readonly string[] };
 
 export const isAdmin = (u: Actor) => u.roles.includes("admin");
 export const isQa = (u: Actor) => u.roles.includes("qa");
+export const canDevelop = (u: { roles: readonly string[] }) => u.roles.includes("admin") || u.roles.includes("member");
 
 export function canViewProject(u: Actor, p: { memberIds: readonly string[] }) {
   return isAdmin(u) || p.memberIds.includes(u.id);
 }
 
 export function canWorkOnItem(u: Actor, item: { assigneeId?: string | null }) {
-  return isAdmin(u) || (!!item.assigneeId && item.assigneeId === u.id);
+  return isAdmin(u) || (canDevelop(u) && !!item.assigneeId && item.assigneeId === u.id);
 }
 
 /** Project membership is checked separately at the server boundary. */

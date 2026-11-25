@@ -1,8 +1,8 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-const m = vi.hoisted(() => ({ approve: vi.fn(), propose: vi.fn() }));
-vi.mock("@/app/actions/items", () => ({ approveProposalAction: m.approve, proposeSubtaskAction: m.propose }));
+const m = vi.hoisted(() => ({ approve: vi.fn(), propose: vi.fn(), task: vi.fn() }));
+vi.mock("@/app/actions/items", () => ({ approveProposalAction: m.approve, proposeSubtaskAction: m.propose, proposeTaskAction: m.task }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 import { ProposalReview, ProposalForm } from "./proposal-forms";
 const dates = ["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11"];
@@ -34,6 +34,16 @@ it("requires an estimate and reason when developers propose work", async () => {
   await userEvent.type(screen.getByLabelText("Reason for proposal"), "New edge cases");
   await userEvent.click(screen.getByRole("button", { name: "Send proposal" }));
   await waitFor(() => expect(m.propose).toHaveBeenCalledWith("parent", expect.objectContaining({ estimateHours: 12, plannedStartDate: dates[0], plannedFinishDate: dates[5], reason: "New edge cases" })));
+});
+it("submits a task to the selected project sprint for approval", async () => {
+  m.task.mockResolvedValue({ ok: true });
+  render(<ProposalForm projectId="project" sprints={[{ id: "sprint", projectId: "project", name: "Sprint 1", startDate: dates[0], workingDates: dates }]} onDone={vi.fn()} />);
+  await userEvent.type(screen.getByLabelText("Task title"), "Build search");
+  await userEvent.type(screen.getByLabelText("Estimated hours"), "4");
+  await userEvent.type(screen.getByLabelText("Reason for proposal"), "PRD search requirement");
+  await userEvent.click(screen.getByRole("button", { name: "Send for approval" }));
+  await waitFor(() => expect(m.task).toHaveBeenCalledWith("project", expect.objectContaining({ sprintId: "sprint", title: "Build search", estimateHours: 4 })));
+  expect(m.propose).not.toHaveBeenCalled();
 });
 it("shows approved sibling details and competing allocation warnings in the review", () => {
   render(<ProposalReview proposal={{ id: "p", ...request, request, workingDates: dates, parentPlan: { estimateHours: 8, plannedStartDate: dates[0], plannedFinishDate: dates[5] }, approvedChildren: [{ title: "Existing validation", estimateHours: 8, plannedStartDate: dates[0], plannedFinishDate: dates[5] }], capacity: { assigneeName: "Alex", workDays: [1, 2, 3, 4, 5], hoursPerDay: 8, leaves: [], includeRemainder: false, allocations: [{ estimateHours: 48, plannedStartDate: dates[0], plannedFinishDate: dates[5] }] } } as never} onDone={vi.fn()} />);
