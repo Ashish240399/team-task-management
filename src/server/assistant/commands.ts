@@ -44,7 +44,8 @@ function mergeFields(before: Record<string, unknown>, patch: Record<string, unkn
   return result;
 }
 function publicPreview(command: StoredCommand): CommandPreview {
-  const { id, operation, title, revision, status, fields, missing, display, secretFields, secureInputs, browser, expiresAt, result } = command;
+  // Earlier documents omitted empty fields because Mongoose minimized nested objects.
+  const { id, operation, title, revision, status, fields = {}, missing, display, secretFields, secureInputs, browser, expiresAt, result } = command;
   return commandPreviewSchema.parse({ id, operation, title, revision, status, fields, missing, display, secretFields, secureInputs, ...(browser ? { browser } : {}), expiresAt, ...(result ? { result } : {}) });
 }
 function validation(operation: OperationDefinition, fields: Record<string, unknown>) {
@@ -86,6 +87,7 @@ export function createCommandService(deps: Dependencies) {
     if (operation.secretFields.some(key => key in patch)) throw new AssistantError("Enter passwords only in the secure inputs on the chat confirmation card.");
     if (JSON.stringify(patch).length > 24000) throw new AssistantError("This action is too large.");
     const previous = await deps.repository.current(deps.identity, conversationId);
+    if (previous) previous.fields ??= {}; // Legacy empty-input drafts can be repeated or replaced.
     if (previous?.status === "running") throw new AssistantError("An action is still running. Check its outcome before starting another.", 409);
     if (previous?.status === "unknown") throw new AssistantError("The last action has an uncertain outcome. Check the affected records before starting another action.", 409);
     const continuing = previous?.operation === operationId && ["needs_input", "ready", "stale"].includes(previous.status);
@@ -147,6 +149,7 @@ export function createCommandService(deps: Dependencies) {
     if (!parsed.success) throw new AssistantError(parsed.error.issues.map(issue => `${String(issue.path[0] ?? "input")}: ${issue.message}`).join("; "));
     const command = await deps.repository.claim(deps.identity, conversationId, id, revision);
     if (!command) throw new AssistantError("This command is already running or its preview changed. Refresh the conversation.", 409);
+    command.fields ??= {}; // Restore empty inputs omitted by legacy persisted commands.
     const perform = async (): Promise<CommandOutcome> => {
       await deps.authorize();
       const context = await deps.context.inspect(operation.id, command.fields);

@@ -449,3 +449,23 @@ describe("single role input compatibility", () => {
     expect(normalizeOperationInput(textRole, { roles: "member", members: "qa" })).toEqual({ roles: "member", members: "qa" });
   });
 });
+
+it.each(["confirm", "repeat", "switch"])("recovers a legacy minimized command when asked to %s", async (action) => {
+  const commands = createCommandService({ identity, authorize, repository: repo,
+    context: { hydrate: async (_op, fields) => fields, inspect: async (_op, fields) => { expect(fields).toEqual({}); return { fingerprint, labels: {} }; } },
+    operations: [defineOperation({ id: "generatePasswordAction", title: "Generate password", schema: z.object({}).strict(), mode: "secure", execute: async () => ({ ok: true, data: "test-only-generated-result" }) }), defineOperation({ id: "exportData", title: "Export data", schema: z.object({}).strict(), mode: "browser", browser: "export" })],
+  });
+  const ready = await commands.prepare(conversationId, "generatePasswordAction", {});
+  const stored = records.get(ready.id)!;
+  delete (stored as Partial<StoredCommand>).fields;
+  delete stored.suppliedFields;
+  expect(await commands.current(conversationId)).toMatchObject({ status: "ready", fields: {} });
+  if (action === "confirm") {
+    const result = await commands.confirm(conversationId, ready.id, ready.revision);
+    expect(result.command.status).toBe("succeeded");
+    expect(result.sensitiveResult).toBe("test-only-generated-result");
+  } else {
+    const operation = action === "repeat" ? "generatePasswordAction" : "exportData";
+    expect(await commands.prepare(conversationId, operation, {})).toMatchObject({ operation, status: "ready", fields: {} });
+  }
+});

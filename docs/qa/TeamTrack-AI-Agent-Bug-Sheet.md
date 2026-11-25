@@ -276,3 +276,12 @@ Base: `origin/dev` at `cb444f7`. Branch: `codex/TASK-027-qa-bug-sheet-fixes`. Th
 ### Verification and limits
 
 Final verification: `npm test` **1,288 passed across 124 files**; `npm run lint`, `npm run build`, standalone `npm run typecheck` after build and `git diff --check` all passed. Independent review findings received regression fixes; no minor findings were deferred. No deployment, database migration, production mutation, credential reveal or live model evaluation was performed. Four partly fixed entries remain explicitly identified above; the linguistic fixes and original browser scenarios require live retesting against the deployed PR preview.
+
+
+### Authenticated preview retest · 25 Nov 2026
+
+- Vercel preview for PR #1 was accessed as the seed Admin. The full `Team Lead` greeting rendered and the browser reported no console errors on initial load.
+- Replayed AI-04, `Generate a new password for me to use`: the preview reproduced the generic input error before confirmation. No credential was changed or revealed.
+- Root cause reproduced with real Mongoose document serialization: default minimization removed `command.fields: {}` (and `suppliedFields: {}`), so the later command preview parse failed. Both generation and backup use empty input.
+- Preserve empty objects on the command schema. Restore absent legacy fields when reading previews, preparing replacements/repeated actions, and confirming previously saved commands. Existing schema validation, ownership, atomic claim and expiry checks remain in force; no database migration is needed.
+- TDD: two serialization tests failed before the schema fix. Legacy read/confirm failed before normalization; review then reproduced two additional repeat/switch failures before their fix. Focused result: 62 passed. Full final suite: 1,293 passed across 124 files; lint, typecheck and diff checks passed. Live verification of the updated deployment is pending.
