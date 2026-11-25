@@ -82,9 +82,13 @@ npm run reset:project-data -- --confirm-reset-project-data
 
 This clears projects, sprints, tasks, time logs, submissions, issues, dependencies, comments, activity, baselines, change requests, time corrections, and notifications. It preserves accounts, credentials, sessions, settings, leave/holidays, push subscriptions, and audit history. The app never runs this reset automatically.
 
-## Admin Assistant
+## Deployment updates
 
 Production deployments expose a tiny uncached build-version check. Open pages check on opening, every 30 seconds while visible, and on focus/reconnection. A newer deployment shows a blocking **Refresh now** popup; it cannot be dismissed with Escape or an outside click. Refresh loads the latest build on the same page and preserves saved work, sessions and running timers; unsaved form changes are discarded. Stale initial loads automatically refresh once with loop protection. Offline checks never force an update. Tabs opened before this feature was installed must load this release once to receive future deployment notifications.
+
+When the installed version already matches, checks do not refresh the page or download application bundles. Only a small public version response is fetched; hidden tabs skip polling and the endpoint does not query the database.
+
+## Admin Assistant
 
 Sprint creation defaults to **10 working days: 6 Development, 3 QA and 1 Deployment**. Admins can choose another duration and explicitly allocate its working days between Development, QA and Deployment / DevOps, using `0` for an unused phase. Allocations must be whole numbers and total the duration. Task and proposal dates stay within that sprint's Development allocation. The Assistant supports the same fields, for example: “Create a 5-working-day sprint in Demo starting 2026-11-30, with 4 Development days, 1 QA day and 0 Deployment days.” It previews the calculated phase dates before confirmation.
 
