@@ -19,6 +19,13 @@ const admin = { ...user, id: "a1", name: "Team Lead", username: "admin", roles: 
 beforeEach(() => vi.clearAllMocks());
 
 describe("Team & logins", () => {
+  it("exposes Change password only on the signed-in admin's own card", () => {
+    const view = render(<UsersView users={[admin]} me="a1" />);
+    expect(screen.getByRole("button", { name: "Change password" })).toBeInTheDocument();
+    view.unmount();
+    render(<UsersView users={[admin, user]} me="another-admin" />);
+    expect(screen.queryByRole("button", { name: "Change password" })).not.toBeInTheDocument();
+  });
   it("BUG-09 asks before deactivating, and does nothing on Cancel", async () => {
     a.setActive.mockResolvedValue({ ok: true });
     render(<UsersView users={[user]} me="a1" />);

@@ -6,6 +6,7 @@ import { Bell, BarChart3, CalendarRange, FolderKanban, GanttChart, Home, Inbox, 
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { PushToggle } from "@/components/shell/push-toggle";
 import { AccountDialog } from "@/components/shell/account-dialog";
+import { ThemeSelector } from "@/components/theme-selector";
 import { LinkIcon } from "@/components/shell/link-pending";
 import { KeyRound } from "lucide-react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -95,7 +96,7 @@ function Bell_({ initial }: { initial: number }) {
 }
 
 function UserMenu({ me }: { me: Me }) {
-  const [account, setAccount] = useState(false);
+  const [account, setAccount] = useState<"credentials" | "password" | null>(null);
   return (
     <>
     <DropdownMenu>
@@ -110,7 +111,8 @@ function UserMenu({ me }: { me: Me }) {
           <p className="text-xs font-normal text-muted-foreground">@{me.username} · {me.roles.join(", ")}</p>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        {me.isAdmin && <DropdownMenuItem className="py-2" onSelect={() => setAccount(true)}><KeyRound />My login</DropdownMenuItem>}
+        {me.isAdmin && <DropdownMenuItem className="py-2" onSelect={() => setAccount("password")}><KeyRound />Change password</DropdownMenuItem>}
+        {me.isAdmin && <DropdownMenuItem className="py-2" onSelect={() => setAccount("credentials")}><KeyRound />My login</DropdownMenuItem>}
         {!me.isAdmin && <DropdownMenuItem className="py-2" asChild><Link href="/me"><Trophy />My performance</Link></DropdownMenuItem>}
         <div className="px-1 py-1"><PushToggle compact /></div>
         <DropdownMenuSeparator />
@@ -119,7 +121,7 @@ function UserMenu({ me }: { me: Me }) {
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
-    {account && <AccountDialog username={me.username} onClose={() => setAccount(false)} />}
+    {account && <AccountDialog username={me.username} mode={account} onClose={() => setAccount(null)} />}
     </>
   );
 }
@@ -162,6 +164,7 @@ export function AppShell({ me, unread, approvals = 0, children }: { me: Me; unre
           TeamTrack
         </Link>
         <div className="ml-auto flex items-center gap-1">
+          <ThemeSelector />
           <Bell_ initial={unread} />
           <UserMenu me={me} />
         </div>

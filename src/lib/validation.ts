@@ -45,6 +45,11 @@ export const userSchema = z.object({
 });
 
 export const userUpdateSchema = userSchema.omit({ password: true, username: true });
+export const ownCredentialsSchema = z.object({
+  username: userSchema.shape.username,
+  currentPassword: z.string().min(1, "Enter your current password.").max(1000),
+  newPassword: userSchema.shape.password.max(1000).optional(),
+});
 
 export const projectSchema = z
   .object({

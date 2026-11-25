@@ -1,6 +1,9 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import bcrypt from "bcryptjs";
+import { cookies } from "next/headers";
+import { SESSION_COOKIE, hashToken } from "@/lib/domain/session";
+import { withMutationTransaction } from "@/server/planning-transaction";
 import { connectDb } from "@/server/db";
 import { adminActor, UserError } from "@/server/auth";
 import { run } from "@/server/action";
@@ -9,7 +12,7 @@ import { env } from "@/server/env";
 import { Session, User } from "@/server/models";
 import { getSettings } from "@/server/work";
 import { decryptSecret, encryptSecret, generatePassword } from "@/lib/domain/credentials";
-import { userSchema, userUpdateSchema } from "@/lib/validation";
+import { userSchema, userUpdateSchema, ownCredentialsSchema } from "@/lib/validation";
 import type { z } from "zod";
 
 const refresh = () => revalidatePath("/users");
@@ -117,22 +120,27 @@ export async function forceLogoutAction(id: string) {
 /** Permissions matrix: only the admin can change their own username/password. */
 export async function changeOwnCredentialsAction(input: { username: string; currentPassword: string; newPassword?: string }) {
   return run(async () => {
-    await connectDb();
     const admin = await adminActor();
-    const u = await User.findById(admin.id);
-    if (!u) throw new UserError("Account not found.");
-    if (!(await bcrypt.compare(input.currentPassword, u.passwordHash))) throw new UserError("Your current password is wrong.");
-    const username = input.username.trim().toLowerCase();
-    if (!/^[a-z0-9._-]{3,32}$/.test(username)) throw new UserError("Username: 3–32 letters, numbers, dots, dashes or underscores");
-    if (username !== u.username && (await User.exists({ username }))) throw new UserError(`The username "${username}" is taken.`);
-    const before = { username: u.username };
-    u.username = username;
-    if (input.newPassword) {
-      if (input.newPassword.length < 8) throw new UserError("Password must be at least 8 characters.");
-      Object.assign(u, await secrets(input.newPassword));
-    }
-    await u.save();
-    await audit(admin.id, "credential", admin.id, "change_own", before, { username, passwordChanged: !!input.newPassword });
+    const value = ownCredentialsSchema.parse(input);
+    await withMutationTransaction(async () => {
+      const u = await User.findById(admin.id);
+      if (!u) throw new UserError("Account not found.");
+      if (!(await bcrypt.compare(value.currentPassword, u.passwordHash))) throw new UserError("Your current password is wrong.");
+      const username = value.username;
+      if (username !== u.username && (await User.exists({ username }))) throw new UserError(`The username "${username}" is taken.`);
+      const before = { username: u.username };
+      u.username = username;
+      if (value.newPassword) {
+        Object.assign(u, await secrets(value.newPassword));
+      }
+      await u.save();
+      if (value.newPassword) {
+        const current = (await cookies()).get(SESSION_COOKIE)?.value;
+        await Session.deleteMany({ userId: u._id, ...(current ? { tokenHash: { $ne: hashToken(current) } } : {}) });
+      }
+      await audit(admin.id, "credential", admin.id, "change_own", before, { username, passwordChanged: !!value.newPassword });
+    });
     refresh();
+    revalidatePath("/", "layout");
   });
 }

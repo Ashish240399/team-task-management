@@ -83,6 +83,12 @@ npm run reset:project-data -- --confirm-reset-project-data
 
 This clears projects, sprints, tasks, time logs, submissions, issues, dependencies, comments, activity, baselines, change requests, time corrections, and notifications. It preserves accounts, credentials, sessions, settings, leave/holidays, push subscriptions, and audit history. The app never runs this reset automatically.
 
+## Appearance and account
+
+Use **Change theme** (the sun/moon icon in the header or on the sign-in page) to choose **Light**, **Dark**, or **System**. The choice is saved on this browser and restored after reload; System follows the device preference.
+
+Administrators can use **Account menu → Change password**, or **Team & logins → their own card → Change password**. Enter the current password and a new password of at least eight characters, then confirm it. Other sessions are signed out after a password change; the current session keeps its existing 7:00 AM IST expiry. **My login** still supports username changes. Errors appear in the form and passwords never appear in audit details.
+
 ## Deployment updates
 
 Production deployments expose a tiny uncached build-version check. Open pages check on opening, every 30 seconds while visible, and on focus/reconnection. A newer deployment shows a blocking **Refresh now** popup; it cannot be dismissed with Escape or an outside click. Refresh loads the latest build on the same page and preserves saved work, sessions and running timers; unsaved form changes are discarded. Stale initial loads automatically refresh once with loop protection. Offline checks never force an update. Tabs opened before this feature was installed must load this release once to receive future deployment notifications.
