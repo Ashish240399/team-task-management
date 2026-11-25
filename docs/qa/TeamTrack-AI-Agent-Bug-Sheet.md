@@ -4,6 +4,8 @@ Tested 25 Nov 2026 on `teamtrack-inky-three.vercel.app` (production, `OPENAI_MOD
 
 **Test data created** (all prefixed `QA-AI`): projects **QA-AI Alpha** (`QAAI1`) and **QA-AI Epsilon** (`QAAI5`), sprint **QA-AI Sprint 1**, task **QA-AI login page** with one comment, user **qaai-tester** (deactivated). Aanchal was added as a member of QA-AI Alpha, and QA-AI Alpha's deadline was moved to 15 Jan 2027. The assistant cannot delete projects, so remove these from the UI or database when you are done.
 
+**Fix status, 25 Nov 2026:** 27 **Fixed** in code with automated regression evidence; 1 **Partly fixed** (AI-17) retains an intermittent long-chat reference-resolution limitation. Fixed does not mean independently verified in production. The original observations below are retained as historical QA evidence. See the fix-pass ledger at the end.
+
 Scenario IDs in brackets (for example `[C5b]`) refer to the test log at the end.
 
 | High | Medium | Low | Total |
@@ -14,34 +16,34 @@ Scenario IDs in brackets (for example `[C5b]`) refer to the test log at the end.
 
 | ID | Severity | Area | Title | Status |
 | --- | --- | --- | --- | --- |
-| AI-01 | High | Agent loop | Guessed operation name crashes the whole turn ("This Admin operation is not supported.") | Open |
-| AI-02 | High | Drafts | Assistant silently changes or ignores values the admin gave (5000 h became 500 h) | Open |
-| AI-03 | High | Projects | "Add X to the project" replaces the member list and removes existing members | Open |
-| AI-04 | High | Credentials / Backup | Generate password and data backup always fail with a generic error | Open |
-| AI-05 | High | Confirm flow | Typing "confirm" never works for actions that need a password; the chat loops | Open |
-| AI-06 | Medium | Context | Assistant doesn't know who the admin is ("my team", "assign to me") — a starter prompt fails | Open |
-| AI-07 | Medium | Agent loop | Settings changes and CSV downloads fail with "requires a reviewed command" | Open |
-| AI-08 | Medium | Reports | Read-only reports are inconsistent: audit log needs a confirm card or repeated questions | Open |
-| AI-09 | Medium | Reads | Task assignee shown as a raw database ID and "not found" | Open |
-| AI-10 | Medium | Validation | Preview says "Ready" but the action fails on confirm (duplicate code, non-member, bad dates) | Open |
-| AI-11 | Medium | Drafts | A correction the assistant rejects leaves the old values in a confirmable "Ready" card | Open |
-| AI-12 | Medium | Agent loop | Two-part requests silently drop the second action | Open |
-| AI-13 | Medium | Calendar / Settings | Company holidays and app settings can't be reached from chat | Open |
-| AI-14 | Medium | Tasks / Sprints | Task creation in a project without sprints dead-ends; assistant asks for a sprint end date | Open |
-| AI-15 | Medium | Scope | Assistant plays along with email and Slack requests it can't do | Open |
-| AI-16 | Medium | Credentials | Secure password reveal is never offered; the assistant refuses or errors | Open |
-| AI-17 | Medium | Language | Hinglish request misread (task dates treated as sprint dates) | Open |
-| AI-18 | Medium | Drafts | Assistant invents a project name from a long message | Open |
-| AI-19 | Low | Confirm flow | "cancel" with nothing pending shows an error | Open |
-| AI-20 | Low | Confirm flow | "confirm" with nothing pending is sent to the model and needs a second confirm | Open |
-| AI-21 | Low | Input | Empty message error tells you to start a new chat | Open |
-| AI-22 | Low | Command card | Card shows raw field names and empty rows | Open |
-| AI-23 | Low | Sprints | Sprint overlap message doesn't say which sprint or which date is free | Open |
-| AI-24 | Low | Tone | Assistant guesses a teammate's gender from their name | Open |
-| AI-25 | Low | UI | Greeting reads "What can I help with, Team?" | Open |
-| AI-26 | Low | UI | React hydration error #418 on /assistant | Open |
-| AI-27 | Low | Drafts | Assistant asks about schema details ("roles expects an array") and optional fields | Open |
-| AI-28 | Low | Rate limit | A request rejected as "busy" still uses up the per-minute limit | Open |
+| AI-01 | High | Agent loop | Guessed operation name crashes the whole turn ("This Admin operation is not supported.") | Fixed |
+| AI-02 | High | Drafts | Assistant silently changes or ignores values the admin gave (5000 h became 500 h) | Fixed |
+| AI-03 | High | Projects | "Add X to the project" replaces the member list and removes existing members | Fixed |
+| AI-04 | High | Credentials / Backup | Generate password and data backup always fail with a generic error | Fixed |
+| AI-05 | High | Confirm flow | Typing "confirm" never works for actions that need a password; the chat loops | Fixed |
+| AI-06 | Medium | Context | Assistant doesn't know who the admin is ("my team", "assign to me") — a starter prompt fails | Fixed |
+| AI-07 | Medium | Agent loop | Settings changes and CSV downloads fail with "requires a reviewed command" | Fixed |
+| AI-08 | Medium | Reports | Read-only reports are inconsistent: audit log needs a confirm card or repeated questions | Fixed |
+| AI-09 | Medium | Reads | Task assignee shown as a raw database ID and "not found" | Fixed |
+| AI-10 | Medium | Validation | Preview says "Ready" but the action fails on confirm (duplicate code, non-member, bad dates) | Fixed |
+| AI-11 | Medium | Drafts | A correction the assistant rejects leaves the old values in a confirmable "Ready" card | Fixed |
+| AI-12 | Medium | Agent loop | Two-part requests silently drop the second action | Fixed |
+| AI-13 | Medium | Calendar / Settings | Company holidays and app settings can't be reached from chat | Fixed |
+| AI-14 | Medium | Tasks / Sprints | Task creation in a project without sprints dead-ends; assistant asks for a sprint end date | Fixed |
+| AI-15 | Medium | Scope | Assistant plays along with email and Slack requests it can't do | Fixed |
+| AI-16 | Medium | Credentials | Secure password reveal is never offered; the assistant refuses or errors | Fixed |
+| AI-17 | Medium | Language | Hinglish request misread (task dates treated as sprint dates) | Partly fixed |
+| AI-18 | Medium | Drafts | Assistant invents a project name from a long message | Fixed |
+| AI-19 | Low | Confirm flow | "cancel" with nothing pending shows an error | Fixed |
+| AI-20 | Low | Confirm flow | "confirm" with nothing pending is sent to the model and needs a second confirm | Fixed |
+| AI-21 | Low | Input | Empty message error tells you to start a new chat | Fixed |
+| AI-22 | Low | Command card | Card shows raw field names and empty rows | Fixed |
+| AI-23 | Low | Sprints | Sprint overlap message doesn't say which sprint or which date is free | Fixed |
+| AI-24 | Low | Tone | Assistant guesses a teammate's gender from their name | Fixed |
+| AI-25 | Low | UI | Greeting reads "What can I help with, Team?" | Fixed |
+| AI-26 | Low | UI | React hydration error #418 on /assistant | Fixed |
+| AI-27 | Low | Drafts | Assistant asks about schema details ("roles expects an array") and optional fields | Fixed |
+| AI-28 | Low | Rate limit | A request rejected as "busy" still uses up the per-minute limit | Fixed |
 
 ---
 
@@ -225,3 +227,96 @@ These are only caught after the admin confirms:
 | AMB1, HI1, LONG | Ambiguous name, Hinglish, long message | OK, AI-17, AI-18 |
 | CSV1, BK1 | CSV download, backup | AI-07, AI-04 |
 | T20, limits | Turn limit, rate limit, concurrency, empty message | OK, AI-21, AI-28 |
+
+
+## Fix pass · 25 Nov 2026 · isolated worktree / PR to dev
+
+Base: `origin/dev` at `cb444f7`. Branch: `codex/TASK-027-qa-bug-sheet-fixes`. The original checkout and production QA fixtures were not changed.
+
+| ID | Status | Resolution and evidence |
+| --- | --- | --- |
+| AI-01 | Fixed | Unknown operations, bad tool shapes and credential arguments return bounded repair feedback with registered operation IDs. Authentication/infrastructure errors still stop the turn. `agent.test.ts`, command-service regressions. |
+| AI-02 | Fixed | Explicit estimate values, including out-of-range values, signs, decimals and thousands separators, are retained before draft validation. Invalid values remain `needs_input`; the model cannot silently clamp the reproduced 5000 h case to 500 h. `agent.test.ts`, `commands.test.ts`. |
+| AI-03 | Fixed | Membership deltas preserve unrelated members. Add requests cannot become destructive replacement lists; removals require exact resolved targets. Cards show members added, removed and kept. Malformed/conflicting deltas cannot execute. Agent, operation-context and project-adapter tests. |
+| AI-04 | Fixed | Authenticated PR preview reproduced the original generic error. Mongoose minimized empty command inputs on persistence. Preserve empty objects and normalize legacy empty inputs for preview, repeat, replacement and confirmation. Real serialization/legacy regressions pass; live generation produced a masked private result and a full backup downloaded successfully. |
+| AI-05 | Fixed | Typed confirm for required secure inputs gives direct card guidance without another model call. Generate fills a masked local password field; no credentials enter chat history. Agent, route and command-card tests, including generated-password confirmation. |
+| AI-06 | Fixed | The model receives the authenticated Admin's name, username and ID. `me` resolves from trusted identity without searching. Team capacity defaults to everyone. Agent reference-resolution tests; authenticated live team-capacity starter resolved the Admin’s team. |
+| AI-07 | Fixed | A mutation/download mistakenly used as a query returns repair guidance to prepare a reviewed command; it cannot execute as a read. Agent recovery tests retain the supplied invalid settings value. |
+| AI-08 | Fixed | Preparing an actual read-only operation runs its query immediately without a confirm card. Report defaults retain all entities/users and page 1. Agent recovery plus existing report-adapter tests. |
+| AI-09 | Fixed | Project inspection supplies an assignee name alongside the ID from project membership. Agent inspection regression. |
+| AI-10 | Fixed | Preview requirements check duplicate codes, assignee membership/activity, project date changes, task/project bounds, sprint dates and capacity. Parent sprint moves check explicit shift consent and each shifted child's schedule; unchanged parent metadata remains editable. Operation-context, project-adapter and sprint tests. |
+| AI-11 | Fixed | Malformed corrections revoke prior Ready approval without discarding useful fields. Corrections rejected only in prose, and correction turns interrupted by model failure, also invalidate unchanged approvals. Old revisions remain unexecutable. Command and route regressions. |
+| AI-12 | Fixed | Compound requests use an explicit ordered plan, persisted remaining steps and one current reviewed command. Successful confirmation prepares the next step without executing it. Queues survive topic switches, clarifications, secure-input guidance and unsuccessful/browser outcomes; cancellation clears them and replay does not advance them. Agent, route and MongoDB document-casting tests. The deployed unlock-and-sign-out request displayed the remaining sign-out step; the account draft was canceled without execution. |
+| AI-13 | Fixed | Operation descriptions explicitly distinguish company holidays with no user and global timer/capacity settings. Existing application contracts are retained. Command description and access-adapter coverage; natural-language routing needs live retest. |
+| AI-14 | Fixed | No-sprint previews name the project and offer Sprint 1 with a working start date. The operation guide explains that the end date is calculated from ten working days. Operation-context tests. |
+| AI-15 | Fixed | Direct email/Slack send requests receive an immediate capability limit and an in-app/draft-text alternative. The model instructions enforce the same boundary. English/Hinglish messaging-limit regressions; existing queued actions remain intact. |
+| AI-16 | Fixed | Authenticated preview resolved inactive QA-AI Tester, asked whether to proceed, then prepared the secure reveal review card. Canceled without revealing the existing password. Existing private-result controls remain covered by automated tests. |
+| AI-17 | Partly fixed | Instructions explicitly map Hinglish task-development date phrases to task dates and prohibit unrequested sprint changes. The exact Hinglish request prepared the correct task and dates on the first attempt in a fresh session. An earlier long mixed-topic chat falsely reported the existing sprint missing; inspecting the project and retrying succeeded. Long-chat reference reliability remains unresolved. |
+| AI-18 | Fixed | A newly proposed project name must occur in the Admin's supplied messages unless generation was explicitly requested. Otherwise the draft asks for its name. Long-message invention regression in `agent.test.ts`. |
+| AI-19 | Fixed | Cancel with no active draft returns friendly local guidance without invoking the model. Route decision tests. |
+| AI-20 | Fixed | Confirm with no ready action responds locally; incomplete/stale actions explain the missing correction and retain queued requests. No second model-generated confirmation is needed. Route decision tests. |
+| AI-21 | Fixed | Empty messages return `Enter a message.` before conversation storage or model use. Other malformed requests get bounded input guidance. Route tests. |
+| AI-22 | Fixed | Cards use readable labels, omit empty optional rows and explicitly show cleared edit values. Zero, false and None remain visible. Command-service and command-card tests. |
+| AI-23 | Fixed | Sprint overlap errors name conflicts/ranges and suggest the earliest later free working start that fits holidays, all other sprints and the deadline. If no ten-day window fits, the reason is explicit. Sprint tests. |
+| AI-24 | Fixed | A prompt alone still failed in the live capacity report. A bounded final-prose check now asks for one neutral rewrite, forbids action tools during that rewrite, and rejects repeated invalid wording. Quoted titles/apostrophes and reference-recovery interactions have regressions. The deployed capacity report used Aanchal's name with correct capacity numbers. |
+| AI-25 | Fixed | Greeting uses the full display name, including Team Lead. Assistant-view regression. |
+| AI-26 | Fixed | Reproduced an actual React hydration failure from the running timer rendering different server/client clocks. Initial markup is deterministic and updates on mount. Timer-bar SSR/hydration regression; authenticated production-build preview loads reported no browser console errors or warnings. |
+| AI-27 | Fixed | Known singleton role literals normalize to the role array required by the app; unknown/comma-separated roles remain invalid. Input descriptions and agent recovery avoid exposing schema questionnaires and optional defaults. Command-service create/update tests. |
+| AI-28 | Fixed | Conversation acquisition precedes rate consumption for POST and PATCH. Busy requests do not use a quota slot; failures after acquisition release the lease. Route tests. |
+
+### TDD and review evidence
+
+- Baseline: 1,200 tests across 123 files passed before implementation.
+- Initial agent/API regressions produced 14 expected failures; subsequent numeric/name/correction/queue cases were each observed failing before fixes.
+- Command safety: six initial failures, four membership failures, one cleared-field failure and two singleton-role failures were observed before their fixes.
+- UI: seven failures reproduced generation, empty rows, truncated greeting and an actual server/client hydration mismatch before fixes; the focused final UI run passed 54 tests.
+- Domain: 12 failures reproduced missing validation, membership behavior and overlap detail; two further failures covered authoritative capacity and malformed deltas. Final parent-move tests also failed before consent/child checks were added.
+- Independent review identified numeric and action-queue lifecycle bugs plus the parent-move preview gap. All material findings received regression fixes. No minor findings were deferred.
+
+### Verification and limits
+
+Initial implementation verification (before authenticated preview testing): `npm test` **1,288 passed across 124 files**; `npm run lint`, `npm run build`, standalone `npm run typecheck` after build and `git diff --check` all passed. Independent review findings received regression fixes; no minor findings were deferred. No deployment, database migration, production mutation, credential reveal or live model evaluation was performed. At that initial checkpoint, four entries were partly fixed and authenticated preview testing was pending; subsequent results below supersede that checkpoint.
+
+
+### Authenticated preview retest · 25 Nov 2026
+
+- Vercel preview for PR #1 was accessed as the seed Admin. The full `Team Lead` greeting rendered and the browser reported no console errors on initial load.
+- Replayed AI-04, `Generate a new password for me to use`: the preview reproduced the generic input error before confirmation. No credential was changed or revealed.
+- Root cause reproduced with real Mongoose document serialization: default minimization removed `command.fields: {}` (and `suppliedFields: {}`), so the later command preview parse failed. Both generation and backup use empty input.
+- Preserve empty objects on the command schema. Restore absent legacy fields when reading previews, preparing replacements/repeated actions, and confirming previously saved commands. Existing schema validation, ownership, atomic claim and expiry checks remain in force; no database migration is needed.
+- TDD: two serialization tests failed before the schema fix. Legacy read/confirm failed before normalization; review then reproduced two additional repeat/switch failures before their fix. Focused result: 62 passed. Full final suite: 1,293 passed across 124 files; lint, typecheck and diff checks passed. Live verification of the updated deployment is pending.
+
+
+### Further live findings and regression fixes
+
+- AI-24 reproduced again in the capacity report (`her capacity`) despite a neutral daily-report result. The final summary boundary now allows one rewrite using names or they/them, rejects tool calls during rewriting, and returns a bounded error if the rewrite still violates the policy. Quoted titles remain data; straight/curly quotes, possessive apostrophes and existing reference-recovery behavior have regressions.
+- The capacity report also confused remaining unfinished work with free capacity. Its tool data now explicitly distinguishes `remainingWorkHours`, `availableCapacityHours`, `capacityHours`, `utilizationPercent` and `laterWorkHours`; the underlying workload calculations are unchanged.
+- AI-07/ST2 reproduced a related AI-02 value change: default hours/day 30 became a Ready draft containing 16. Canceled without execution. Explicit single-number settings assignments now retain their supplied value before validation. Ambiguous current-value/change descriptions and multiple numbers are left to normal interpretation rather than overwritten by the guard.
+- AI-12 reproduced a dropped sign-out step in an unlock-and-sign-out request. Canceled without execution. Common compound action clauses now require `plan_admin_actions` before the first command can be saved. Single-action phrases such as `go ahead and unlock` and lookup-plus-action phrases remain supported.
+- AI-17 first claimed the existing sprint was missing. A project inspection proved it exists; replay then prepared the correct task dates, 2–3 December 2026, without changing sprint dates. This inconsistent initial lookup remains a live reliability limitation pending the fresh-session retest.
+- Other live checks passed: adding Team Lead preserved Aanchal and showed added/kept deltas; rejected date correction revoked the old approval; 5,000 hours was rejected without clamping; the capacity starter knew the Admin's team; the audit log returned five entries immediately with no report approval; full-name greeting rendered without browser console errors.
+- Final follow-up verification: **1,313 tests passed across 124 files**; lint, production build, typecheck and diff checks passed. Every new behavior guard had an observed failing regression. Review findings received their own red-to-green fixes. Updated-deployment retests for the last changes are pending.
+
+
+### Reviewed deployment rechecks
+
+On `c8606a3`, a fresh session prepared the original Hinglish task request on its first attempt with the correct task dates, 2–3 December, and no sprint change. AI-17 remains partly fixed because an earlier mixed-topic chat falsely reported the existing sprint missing; a successful fresh retry does not establish that this lookup is reliable in longer chats.
+
+The same deployed preview now retained the 30-hour setting and blocked confirmation, showed sign-out as the queued step after unlock, and reported 80 hours capacity / 5 hours remaining work / 75 hours available with neutral wording. Account actions were canceled without execution. Empty cancel/confirm decisions gave local guidance; email/Slack requests stated the capability boundary immediately. No browser console errors or warnings were observed.
+
+The blocked settings card revealed model-invented values for other settings when compared with the Settings page. The final narrow patch canonicalizes complete simple numeric setting sentences to only their requested field; server hydration restores other current settings. Compound settings requests, current-value descriptions and corrections remain intact. Invented defaults, combined working-week requests and terminal punctuation all received observed red-to-green regressions. Final suite: **1,316 passed across 124 files**, with lint, build, typecheck and diff checks passing. Live verification of this last narrow patch is pending.
+
+
+### Final exact-settings verification · `cca06ce`
+
+The narrowed model-field guard still allowed the live model to ask a schema questionnaire and then fail an exact valid request. Complete unambiguous numeric setting sentences now go directly to the existing authorized, validated command-preparation service. This only prepares a preview; confirmation remains mandatory. Other sentences continue through normal model interpretation. The shared reply builder preserves cancellation, missing-input, secure-input and queued-step guidance.
+
+A regression failed before this direct path. Review identified that a generic unit suffix could reinterpret days as hours; two more regressions failed before setting-specific suffixes fixed it. Mismatched units fall through to normal interpretation. Final review reported no remaining material findings.
+
+- `npm test`: **1,319 passed across 124 files**.
+- `npm run lint`, `npm run build`, standalone `npm run typecheck` after build and `git diff --check`: **passed**.
+- Vercel deployment `dpl_F2VC6CzY7uh6q4GxXX5r8mDrr4WY`: **READY** for `cca06ce`.
+- Live `Set the default hours per day to 6`: Ready preview with 6; other values matched the Settings page: auto-pause 10, deadline buffer 1, over-estimate remainder 25%, within-estimate tolerance 10%, workdays Monday–Friday.
+- Live `Set the default hours per day to 30`: retained 30, displayed the 1–16 constraint, and offered no confirmation button. Both settings drafts were canceled, with no settings mutation.
+- Password generation completed with a masked private result; backup downloaded. Credential changes/reveals and account unlock/sign-out were not executed during live tests. These execution paths retain automated coverage.
+- Final status remains **27 fixed in code / 1 partly fixed**. AI-17 passed the exact fresh-session Hinglish request, but intermittent sprint resolution in a long mixed-topic chat remains open. The PR targets `dev` and has not been merged.

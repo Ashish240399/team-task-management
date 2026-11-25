@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { generatePasswordAction } from "@/app/actions/users";
 import { PushToggle } from "@/components/shell/push-toggle";
 import { commandPreviewSchema, type CommandPreview } from "@/lib/assistant/command-contracts";
 
@@ -28,15 +29,32 @@ export function CommandCard(props: CommandCardProps) {
 function CommandCardBody({ command, busy = false, conversationId, onDecision }: CommandCardProps) {
   const [secrets, setSecrets] = useState<Record<string, string>>({});
   const [pending, setPending] = useState(false);
+  const [generating, setGenerating] = useState<string | null>(null);
   const [error, setError] = useState("");
   const inFlight = useRef(false);
-  const disabled = busy || pending;
+  const disabled = busy || pending || generating !== null;
   const ready = command.status === "ready";
   const cancellable = ready || command.status === "needs_input" || command.status === "stale";
   const browserReady = command.status === "awaiting_browser" && Boolean(command.browser);
   const missingSecret = command.secureInputs.some(field => field.required && !secrets[field.name]);
   const hiddenLabels = new Set([...command.secretFields, ...command.secureInputs.flatMap(field => [field.name, field.label])].map(labelKey));
+  const visibleFields = command.display.filter(field => !hiddenLabels.has(labelKey(field.label)) && field.value.trim() !== "");
   const safeResult = commandPreviewSchema.shape.result.safeParse(command.result);
+
+  async function generate(name: string) {
+    if (disabled || inFlight.current || !["password", "newPassword"].includes(name)) return;
+    inFlight.current = true;
+    setGenerating(name); setError("");
+    try {
+      const result = await generatePasswordAction();
+      if (!result.ok) throw new Error("Generation failed");
+      setSecrets(previous => ({ ...previous, [name]: result.data }));
+    } catch {
+      setError("A password could not be generated. Try again or enter one in the secure field.");
+    } finally {
+      inFlight.current = false; setGenerating(null);
+    }
+  }
 
   async function decide(decision: "confirm" | "cancel") {
     if (disabled || inFlight.current || decision === "confirm" && (!ready || missingSecret)) return;
@@ -57,13 +75,13 @@ function CommandCardBody({ command, busy = false, conversationId, onDecision }: 
   return (
     <section aria-label={`Command: ${command.title}`} className="space-y-4 rounded-xl border bg-background p-4">
       <div className="space-y-1"><h3 className="text-sm font-semibold">{command.title}</h3><p className="text-xs font-medium text-muted-foreground">{statusText[command.status]}</p></div>
-      {command.display.length > 0 && <dl className="grid gap-2 text-sm">{command.display.filter(field => !hiddenLabels.has(labelKey(field.label))).map((field, index) => <div key={`${field.label}:${index}`} className="grid gap-1 sm:grid-cols-[minmax(7rem,1fr)_2fr]"><dt className="text-muted-foreground">{field.label}</dt><dd className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{field.value === "" ? "(empty)" : field.value}</dd></div>)}</dl>}
+      {visibleFields.length > 0 && <dl className="grid gap-2 text-sm">{visibleFields.map((field, index) => <div key={`${field.label}:${index}`} className="grid gap-1 sm:grid-cols-[minmax(7rem,1fr)_2fr]"><dt className="text-muted-foreground">{field.label}</dt><dd className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{field.value}</dd></div>)}</dl>}
       {command.missing.length > 0 && <div className="space-y-2 text-sm"><p>Reply in chat with the missing information:</p><ul className="list-inside list-disc space-y-1">{command.missing.map((field, index) => <li key={`${field.field}:${index}`}>{field.message}</li>)}</ul></div>}
       {command.result && !browserReady && <p className="text-sm leading-relaxed">{command.result.text}</p>}
       {safeResult.success && safeResult.data?.href && !browserReady && <a href={safeResult.data.href} className="inline-block text-sm font-medium text-primary hover:underline">Open result</a>}
       {browserReady && <div className="space-y-3"><p className="text-sm text-muted-foreground">Complete this action using the control below.</p>{command.browser === "push" ? <><PushToggle desiredState={command.operation === "savePushSubscriptionAction"} /><p className="text-xs text-muted-foreground">The switch shows this device&apos;s subscription. If the control is unavailable, check browser notification support and configuration.</p></> : <BrowserDownload csv={command.browser === "csv"} conversationId={conversationId} commandId={command.id} />}</div>}
       {(ready || cancellable) && <form className="space-y-3" onSubmit={event => { event.preventDefault(); void decide("confirm"); }}>
-        {ready && command.secureInputs.length > 0 && <fieldset disabled={disabled} className="space-y-3"><legend className="mb-2 text-xs text-muted-foreground">Enter passwords here. They are used only for this confirmation.</legend>{command.secureInputs.map(field => <label key={field.name} className="block space-y-1 text-sm"><span>{field.label}</span><Input type="password" name={field.name} value={secrets[field.name] ?? ""} required={field.required} maxLength={1000} autoComplete={field.name === "currentPassword" ? "current-password" : "new-password"} onChange={event => setSecrets(previous => ({ ...previous, [field.name]: event.target.value }))} /></label>)}</fieldset>}
+        {ready && command.secureInputs.length > 0 && <fieldset disabled={disabled} className="space-y-3"><legend className="mb-2 text-xs text-muted-foreground">Enter the password in this card (or Generate one), then choose Confirm action. Passwords are used only for this confirmation.</legend>{command.secureInputs.map(field => <div key={field.name} className="space-y-2"><label className="block space-y-1 text-sm"><span>{field.label}</span><Input type="password" name={field.name} value={secrets[field.name] ?? ""} required={field.required} maxLength={1000} autoComplete={field.name === "currentPassword" ? "current-password" : "new-password"} onChange={event => setSecrets(previous => ({ ...previous, [field.name]: event.target.value }))} /></label>{["password", "newPassword"].includes(field.name) && <Button type="button" variant="outline" disabled={disabled} loading={generating === field.name} aria-label={field.name === "newPassword" ? "Generate new password" : "Generate password"} onClick={() => void generate(field.name)}>Generate</Button>}</div>)}</fieldset>}
         <div className="flex flex-wrap gap-2">{ready && <Button type="submit" disabled={disabled || missingSecret} loading={pending}>Confirm action</Button>}{cancellable && <Button type="button" variant="outline" disabled={disabled} onClick={() => void decide("cancel")}>Cancel</Button>}</div>
       </form>}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

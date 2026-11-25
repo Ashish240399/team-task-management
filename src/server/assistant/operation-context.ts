@@ -7,8 +7,8 @@ import { connectDb } from "@/server/db";
 import { Project, User, WorkItem, Sprint, Issue, Comment, Dependency, TimeLog, TimeCorrection, Submission, Leave, Notification, Settings } from "@/server/models";
 import { projectEditSchema, itemSchema, userUpdateSchema, settingsSchema, sprintSchema } from "@/lib/validation";
 import { proposalImpact, type ProposalPlan } from "@/lib/domain/proposals";
-import { isCalendarDate, rollupSchedule, sprintPhases } from "@/lib/domain/sprints";
-import { validateSprintDraft } from "@/server/sprints";
+import { developmentRangeError, isCalendarDate, rollupSchedule, shiftDevelopmentRange, sprintPhases } from "@/lib/domain/sprints";
+import { validateItemSchedule, validateSprintDraft } from "@/server/sprints";
 import { getSettings } from "@/server/work";
 import { AssistantError } from "./policy";
 import { referenceField } from "./operation-input";
@@ -269,7 +269,20 @@ export function createOperationContext(user: CurrentUser) {
       if (target && validId(fields[target[1]])) {
         await connectDb();
         const record = await load(target[0], fields[target[1]] as string, user);
-        return { ...editable(record, target[2]), ...fields };
+        const hydrated = { ...editable(record, target[2]), ...fields };
+        if (operation === "updateProjectAction" && (Array.isArray(fields.addMemberIds) || Array.isArray(fields.removeMemberIds))) {
+          if (["addMemberIds", "removeMemberIds"].some(key => fields[key] !== undefined && !z.array(recordId).safeParse(fields[key]).success)) {
+            delete hydrated.memberIds;
+            return hydrated;
+          }
+          const members = Array.isArray(record.memberIds) ? record.memberIds.map(String) : [];
+          const additions = Array.isArray(fields.addMemberIds) ? fields.addMemberIds.filter(validId) : [];
+          const removals = Array.isArray(fields.removeMemberIds) ? fields.removeMemberIds.filter(validId) : [];
+          hydrated.memberIds = [...new Set([...members.filter(id => !removals.includes(id)), ...additions])];
+          delete hydrated.addMemberIds;
+          delete hydrated.removeMemberIds;
+        }
+        return hydrated;
       }
       if (operation === "updateSettingsAction") {
         await connectDb();
@@ -323,6 +336,17 @@ export function createOperationContext(user: CurrentUser) {
         const commit = Array.isArray(submission?.commits) ? object(submission.commits[fields.commitIndex]) : undefined;
         if (typeof commit?.url === "string") displayValues.commitIndex = commit.url;
       }
+      if (operation === "updateProjectAction" && validId(fields.projectId) && Array.isArray(fields.memberIds)) {
+        const current = visited.get(`projects:${fields.projectId}`);
+        const previous = Array.isArray(current?.memberIds) ? current.memberIds.map(String) : [];
+        const next = fields.memberIds.map(String);
+        const changes = [
+          ["Members added", next.filter(id => !previous.includes(id))],
+          ["Members removed", previous.filter(id => !next.includes(id))],
+          ["Members kept", next.filter(id => previous.includes(id))],
+        ] as const;
+        for (const [label, ids] of changes) if (ids.length) details.push({ label, value: ids.map(id => labels[id] ?? id).join(", ") });
+      }
       if (sprint?.draft) {
         const { workingDates, scheduleUpdates } = sprint.draft;
         const phases = sprintPhases(workingDates);
@@ -343,6 +367,76 @@ export function createOperationContext(user: CurrentUser) {
     },
     async requirements(operation: string, fields: Row): Promise<{ field: string; message: string }[]> {
       assertAdmin(user);
+      if (operation === "createProjectAction" && typeof fields.code === "string") {
+        await connectDb();
+        const code = fields.code.trim().toUpperCase();
+        const existing = await model("projects").findOne({ code }, { code: 1 }).lean();
+        return existing && String(existing.code).toUpperCase() === code ? [{ field: "code", message: `The code ${code} is already used. Choose a different project code.` }] : [];
+      }
+      if (operation === "changeProjectDateAction" && validId(fields.projectId) && typeof fields.to === "string" && isCalendarDate(fields.to)) {
+        await connectDb();
+        const project = await load("projects", fields.projectId, user);
+        const start = fields.field === "startDate" ? fields.to : String(project.startDate ?? "").slice(0, 10);
+        const deadline = fields.field === "deadline" ? fields.to : String(project.deadline ?? "").slice(0, 10);
+        if (start && deadline && deadline < start) return [{ field: "to", message: "The deadline must be on or after the start date." }];
+      }
+      if (operation === "createItemAction" || operation === "updateItemAction") {
+        await connectDb();
+        const item = operation === "updateItemAction" && validId(fields.itemId) ? await load("items", fields.itemId, user) : undefined;
+        const parentId = item?.parentId ?? fields.parentId;
+        const parent = validId(parentId) ? await load("items", parentId, user) : undefined;
+        const projectId = item?.projectId ?? fields.projectId ?? parent?.projectId;
+        if (!validId(projectId)) return [];
+        const project = await load("projects", projectId, user);
+        const missing: { field: string; message: string }[] = [];
+        if (validId(fields.assigneeId)) {
+          const person = await load("users", fields.assigneeId, user);
+          if (!Array.isArray(project.memberIds) || !project.memberIds.map(String).includes(fields.assigneeId)) missing.push({ field: "assigneeId", message: `${label("users", person)}: add this person to the project first, or choose an existing project member.` });
+          else if (person.isActive === false) missing.push({ field: "assigneeId", message: "Choose an active project member." });
+        }
+        const start = String(project.startDate ?? "").slice(0, 10);
+        const deadline = String(project.deadline ?? "").slice(0, 10);
+        for (const key of developmentDates) if (typeof fields[key] === "string" && isCalendarDate(fields[key]) && (start && fields[key] < start || deadline && fields[key] > deadline)) {
+          missing.push({ field: key, message: `Development dates must fit within the project dates ${start} through ${deadline}.` });
+        }
+        const sprintId = fields.sprintId ?? parent?.sprintId;
+        if (!validId(sprintId)) {
+          const choices = await model("sprints").find({ projectId }, projection(["name", "projectId"])).limit(20).sort({ _id: 1 }).lean();
+          missing.push({ field: "sprintId", message: choices.length ? `Choose a sprint from ${label("projects", project)}: ${choices.map(row => label("sprints", row)).join(", ")}.` : `${label("projects", project)} has no sprints yet. Offer to create Sprint 1 with a working start date; the end date is calculated from ten shared working days.` });
+        }
+        const input = itemSchema.safeParse(fields);
+        // Reuse the action's read-only sprint and capacity boundary once required inputs are present.
+        // Parent tasks with approved children are scheduled by their children's rollup during edits.
+        const children = item && !item.parentId ? await approvedChildren(String(item._id)) : [];
+        if (!missing.length && input.success && item && children.length && validId(sprintId) && sprintId !== item.sprintId) {
+          if (fields.rescheduleSubtasks !== true) missing.push({ field: "rescheduleSubtasks", message: "Confirm shifting the subtask development dates when moving this task to another sprint." });
+          else if (validId(item.sprintId)) {
+            const from = await load("sprints", item.sprintId, user);
+            const to = await load("sprints", sprintId, user);
+            if (to.projectId !== projectId) missing.push({ field: "sprintId", message: "Choose a sprint from this project." });
+            else for (const child of children) {
+              try {
+                const source = { plannedStartDate: typeof child.plannedStartDate === "string" ? child.plannedStartDate : null, plannedFinishDate: typeof child.plannedFinishDate === "string" ? child.plannedFinishDate : null };
+                const rangeError = developmentRangeError(from.workingDates as string[], source);
+                if (rangeError) throw new UserError(rangeError);
+                const range = shiftDevelopmentRange(from.workingDates as string[], to.workingDates as string[], source);
+                await validateItemSchedule(projectId, { ...range, sprintId, estimateHours: Number(child.estimateHours), assigneeId: String(child.assigneeId) });
+              } catch (error) {
+                if (!(error instanceof UserError)) throw error;
+                missing.push({ field: "sprintId", message: `Cannot move “${child.title}”: ${error.message}` });
+              }
+            }
+          }
+        }
+        if (!missing.length && input.success && !children.length) {
+          try { await validateItemSchedule(projectId, input.data, parent ? { projectId: parent.projectId, sprintId: parent.sprintId } : null); }
+          catch (error) {
+            if (!(error instanceof UserError)) throw error;
+            missing.push({ field: "plannedFinishDate", message: error.message });
+          }
+        }
+        return missing;
+      }
       if (operation === "saveSprintAction") {
         await connectDb();
         const sprint = await sprintReview(operation, fields);

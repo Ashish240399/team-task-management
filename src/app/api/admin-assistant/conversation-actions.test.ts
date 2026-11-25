@@ -96,7 +96,7 @@ async function collectDetails() {
   expect(result.command.status).toBe("ready");
   expect(result.command.fields).toEqual(fullPayload);
   expect(result.command.missing).toEqual([]);
-  expect(result.command.display).toEqual(expect.arrayContaining([{ label: "name", value: name }, { label: "project code", value: "DEMO" }, { label: "start date (YYYY-MM-DD)", value: "2026-11-25" }, { label: "end date (YYYY-MM-DD)", value: "2026-12-10" }]));
+  expect(result.command.display).toEqual(expect.arrayContaining([{ label: "Name", value: name }, { label: "Project code", value: "DEMO" }, { label: "Start date", value: "2026-11-25" }, { label: "End date", value: "2026-12-10" }]));
   expect(h.createProject).not.toHaveBeenCalled();
   return result.command;
 }
