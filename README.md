@@ -8,7 +8,7 @@ Team task & time management for a team of up to 10 — built from [`docs/TeamTra
 
 | Area | Highlights |
 |---|---|
-| Login & credentials | Username + password only, 5-strike lockout (15 min), 7-day "remember me" / 12 h sessions stored in the DB. **Team & logins**: create people, **Generate** readable passwords, **Reveal / Copy** (each reveal audited), reset, unlock, force logout, deactivate. Admin can change their own login. bcrypt + AES-256-GCM. |
+| Login & credentials | Username + password only, 5-strike lockout (15 min), per-login signed tokens valid until the next **7:00 AM IST**, with revocable sessions stored in the DB. **Team & logins**: create people, **Generate** readable passwords, **Reveal / Copy** (each reveal audited), reset, unlock, force logout, deactivate. Admin can change their own login. bcrypt + AES-256-GCM. |
 | Projects | Start date + deadline (admin-only, with reason, history, member notification). **List** (tree with roll-ups), **Board** (drag-and-drop for the admin), **Timeline** (Gantt against the deadline), **Changes** (baselines v1 → vN, change requests, date changes), **Report** (estimate vs actual, QA loop, CSV). Header: % complete, hours, **projected finish vs deadline** and 🟢/🟡/🔴 health. |
 | Planning | Hour-based forward scheduler across all projects (§5.10): per-person queues, blocked-by order → priority → manual order, capacity minus leave & holidays, over-estimate remainder, buffer-based health. **Change requests** with impact preview (new finish, health, whose queue grows) and a new baseline on apply. **Workload** (next 2 weeks, over-allocation in red) and **drag-to-reorder queues**. |
 | Tasks & subtasks | One assignee, 0.25 h estimates, QA toggle, priority, "blocked by" links. Members propose subtasks; admin approves. Comments with @mentions, activity history. |
@@ -35,6 +35,7 @@ npm run dev                  # http://localhost:3000 — sign in with SEED_ADMIN
 | `MONGODB_URI` | MongoDB replica-set connection string, including a database name, e.g. `/teamtrack`. Use Atlas or a local replica set as described below. In Atlas → Network Access, allow your IP (and `0.0.0.0/0` for Vercel). |
 | `CREDENTIAL_ENC_KEY` | 32 random bytes, base64 — encrypts viewable passwords. **Never change it after users exist** or their stored passwords can't be revealed. |
 | `SESSION_SECRET` | Random string (reserved). |
+| `SESSION_SIGNING_SECRET` | Optional server-only signing secret (at least 32 characters). Defaults to a domain-separated key derived from `CREDENTIAL_ENC_KEY`. Changing it signs everyone out. |
 | `APP_TIMEZONE` | Defaults to `Asia/Kolkata`. |
 | `SEED_ADMIN_USERNAME` / `SEED_ADMIN_PASSWORD` / `SEED_ADMIN_NAME` | The first admin is created on the first sign-in with these (or run `npm run seed`). Change the password afterwards from the account menu → *My login*. |
 | `CRON_SECRET` | Protects `/api/cron` (Vercel sends it automatically). |
@@ -86,7 +87,9 @@ This clears projects, sprints, tasks, time logs, submissions, issues, dependenci
 
 Production deployments expose a tiny uncached build-version check. Open pages check on opening, every 30 seconds while visible, and on focus/reconnection. A newer deployment shows a blocking **Refresh now** popup; it cannot be dismissed with Escape or an outside click. Refresh loads the latest build on the same page and preserves saved work, sessions and running timers; unsaved form changes are discarded. Stale initial loads automatically refresh once with loop protection. Offline checks never force an update. Tabs opened before this feature was installed must load this release once to receive future deployment notifications.
 
-When the installed version already matches, checks do not refresh the page or download application bundles. Only a small public version response is fetched; hidden tabs skip polling and the endpoint does not query the database.
+When the installed version already matches, checks do not refresh the page or download application bundles. A small authenticated version response is fetched; hidden tabs skip polling. Each check validates the active database session so revoked sessions cannot continue using the app.
+
+Each successful sign-in issues a new signed token in a Secure, HttpOnly, SameSite cookie. It expires at the next **7:00 AM IST**, regardless of activity; signing in at or after that cutoff starts a session until the following morning. Logout revokes the token immediately, and signing in again replaces this browser's previous token. Protected APIs reject missing, legacy, expired and revoked sessions with an uncached 401; the frontend returns to sign-in. Existing users must sign in again after this authentication release. Static/PWA resources and sign-in remain public; cron uses its separate server bearer secret.
 
 ## Admin Assistant
 

@@ -27,10 +27,9 @@ describe("LoginForm", () => {
 });
 
 describe("LoginForm accessibility (BUG-34)", () => {
-  it("announces Keep me signed in as one named checkbox", () => {
+  it("explains the daily expiry without an obsolete duration choice", () => {
     render(<LoginForm />);
-    const boxes = screen.getAllByRole("checkbox");
-    expect(boxes).toHaveLength(1);
-    expect(screen.getByRole("checkbox", { name: /Keep me signed in/ })).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(screen.getByText(/7:00 AM IST/)).toBeInTheDocument();
   });
 });

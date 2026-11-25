@@ -1,17 +1,24 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE } from "@/lib/domain/session-cookie";
+import { verifySessionToken } from "@/lib/domain/session-token";
+import { clearSession, sessionUnauthorized } from "@/lib/session-response";
 
-/** Cheap gate: no session cookie → login. Real checks happen on the server for every page and action. */
-export function middleware(req: NextRequest) {
-  if (req.nextUrl.pathname === "/api/app-version") return NextResponse.next();
-  const hasSession = req.cookies.has(SESSION_COOKIE);
+/** Verify token signature and cutoff before routing; handlers also check revocation and roles. */
+export async function middleware(req: NextRequest) {
   const isLogin = req.nextUrl.pathname === "/login";
-  if (!hasSession && !isLogin) {
+  if (isLogin || req.nextUrl.pathname === "/api/cron") return NextResponse.next();
+  const token = req.cookies.get(SESSION_COOKIE)?.value;
+  const valid = token && await verifySessionToken(token, process.env.SESSION_SIGNING_SECRET || process.env.CREDENTIAL_ENC_KEY || "");
+  if (!valid) {
+    if (req.nextUrl.pathname.startsWith("/api/")) return sessionUnauthorized();
     // BUG-60: remember where they were going.
     const url = new URL("/login", req.url);
     const dest = req.nextUrl.pathname + req.nextUrl.search;
     if (dest !== "/") url.searchParams.set("next", dest);
-    return NextResponse.redirect(url);
+    if (req.method === "POST" && req.headers.has("next-action")) {
+      return clearSession(new NextResponse(null, { status: 303, headers: { "x-action-redirect": `${url};replace`, "Content-Type": "text/plain" } }));
+    }
+    return clearSession(NextResponse.redirect(url));
   }
   return NextResponse.next();
 }

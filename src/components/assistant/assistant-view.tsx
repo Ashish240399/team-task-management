@@ -1,4 +1,5 @@
 "use client";
+import { authenticatedFetch } from "@/lib/api-client";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -72,7 +73,7 @@ export function AssistantView({ availability, adminName }: { availability: Assis
 
   useEffect(() => {
     const abort = new AbortController();
-    fetch("/api/admin-assistant", { cache: "no-store", signal: abort.signal })
+    authenticatedFetch("/api/admin-assistant", { cache: "no-store", signal: abort.signal })
       .then(readResponse)
       .then(body => { if (!abort.signal.aborted) setConversation(body.conversation ? conversationSchema.parse(body.conversation) : null); })
       .catch(() => { if (!abort.signal.aborted) setError("Your chat could not be loaded. Refresh the page to try again."); })
@@ -90,7 +91,7 @@ export function AssistantView({ availability, adminName }: { availability: Assis
     const abort = new AbortController();
     controller.current = abort;
     try {
-      const response = await fetch("/api/admin-assistant", { method: "POST", headers: { "content-type": "application/json" }, signal: abort.signal,
+      const response = await authenticatedFetch("/api/admin-assistant", { method: "POST", headers: { "content-type": "application/json" }, signal: abort.signal,
         body: JSON.stringify({ message, ...(conversation ? { conversationId: conversation.id } : {}) }) });
       const body = await readResponse(response);
       const { sensitiveResult: secret, signedOut, ...publicConversation } = body;
@@ -118,7 +119,7 @@ export function AssistantView({ availability, adminName }: { availability: Assis
     const abort = new AbortController(); controller.current = abort;
     try {
       const command = conversation.command;
-      const body = await readResponse(await fetch("/api/admin-assistant", { method: "PATCH", headers: { "content-type": "application/json" }, signal: abort.signal,
+      const body = await readResponse(await authenticatedFetch("/api/admin-assistant", { method: "PATCH", headers: { "content-type": "application/json" }, signal: abort.signal,
         body: JSON.stringify({ conversationId: conversation.id, commandId: command.id, revision: command.revision, decision, ...(secretValues ? { secretValues } : {}) }) }));
       if (!abort.signal.aborted) {
         const next = conversationSchema.parse(body.conversation);
@@ -132,7 +133,7 @@ export function AssistantView({ availability, adminName }: { availability: Assis
         setError(e instanceof Error && e.name !== "ZodError" ? e.message : "The action result could not be read. Check its status before trying again.");
         // A network failure can happen after execution. Restore the server's recorded status before another approval.
         try {
-          const restored = await readResponse(await fetch("/api/admin-assistant", { cache: "no-store", signal: abort.signal }));
+          const restored = await readResponse(await authenticatedFetch("/api/admin-assistant", { cache: "no-store", signal: abort.signal }));
           if (restored.conversation && !abort.signal.aborted) setConversation(conversationSchema.parse(restored.conversation));
         } catch { /* The same command ID remains in place; the server will refuse duplicate execution. */ }
       }
@@ -146,7 +147,7 @@ export function AssistantView({ availability, adminName }: { availability: Assis
     if (!conversation || inFlight.current) return;
     inFlight.current = true; setClearing(true); setError("");
     try {
-      await readResponse(await fetch("/api/admin-assistant", { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ conversationId: conversation.id }) }));
+      await readResponse(await authenticatedFetch("/api/admin-assistant", { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ conversationId: conversation.id }) }));
       setConversation(null); setInput(""); setSensitiveResult(null); setUnavailable(false); composer.current?.focus();
     } catch (e) { setError(e instanceof Error ? e.message : "The chat could not be cleared. Please try again."); }
     finally { inFlight.current = false; setClearing(false); }

@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
+import { authenticatedFetch } from "@/lib/api-client";
+import { redirectToLogin } from "@/lib/session-navigation";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -8,16 +11,18 @@ import { APP_VERSION } from "@/lib/build-version";
 import { refreshDeployment, shouldAutoRefresh } from "@/lib/deployment-refresh";
 
 export function DeploymentUpdates() {
+  const isLogin = usePathname() === "/login";
   const [available, setAvailable] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [modalRevision, setModalRevision] = useState(0);
 
   useEffect(() => {
-    if (process.env.NODE_ENV !== "production") return;
+    if (process.env.NODE_ENV !== "production" || isLogin) return;
     let mounted = true;
     let interacted = false;
     let detected = false;
     let request: AbortController | null = null;
+    let expiryTimer: ReturnType<typeof setTimeout> | undefined;
     const markInteraction = () => { interacted = true; };
     const check = async (initial = false) => {
       if (!mounted || detected || request || document.visibilityState !== "visible") return;
@@ -26,10 +31,17 @@ export function DeploymentUpdates() {
       const timeout = setTimeout(() => controller.abort(), 8000);
       try {
         // Ordinary fetch is deliberately unpinned to an old Next.js deployment.
-        const response = await fetch("/api/app-version", { cache: "no-store", credentials: "omit", signal: controller.signal });
+        const response = await authenticatedFetch("/api/app-version", { cache: "no-store", signal: controller.signal });
         if (!response.ok) return;
         const body: unknown = await response.json();
         if (!mounted || controller.signal.aborted || !body || typeof body !== "object" || !("version" in body)) return;
+        if ("sessionExpiresAt" in body && typeof body.sessionExpiresAt === "number" && Number.isFinite(body.sessionExpiresAt)
+          && "serverNow" in body && typeof body.serverNow === "number" && Number.isFinite(body.serverNow)) {
+          clearTimeout(expiryTimer);
+          const remaining = body.sessionExpiresAt - body.serverNow;
+          if (remaining <= 0) { redirectToLogin(); return; }
+          expiryTimer = setTimeout(() => redirectToLogin(), Math.min(remaining, 86_400_000));
+        }
         const version = body.version;
         if (typeof version !== "string" || !version.trim() || version.length > 200 || version === APP_VERSION) return;
         detected = true;
@@ -53,13 +65,14 @@ export function DeploymentUpdates() {
       mounted = false;
       request?.abort();
       clearInterval(interval);
+      clearTimeout(expiryTimer);
       for (const event of interactions) window.removeEventListener(event, markInteraction, true);
       window.removeEventListener("focus", resume);
       window.removeEventListener("online", resume);
       window.removeEventListener("pageshow", resume);
       document.removeEventListener("visibilitychange", resume);
     };
-  }, []);
+  }, [isLogin]);
 
   useEffect(() => {
     if (!available) return;

@@ -11,6 +11,8 @@ import { isLocked, recordFailedLogin } from "@/lib/domain/lockout";
 import { isAdmin, isQa } from "@/lib/domain/permissions";
 import { shouldBootstrapAdmin } from "@/lib/domain/seed";
 import { encryptSecret } from "@/lib/domain/credentials";
+import { createSessionToken, verifySessionToken } from "@/lib/domain/session-token";
+import { SESSION_POLICY_VERSION } from "@/lib/domain/session-policy";
 
 export type CurrentUser = {
   id: string;
@@ -20,6 +22,7 @@ export type CurrentUser = {
   isAdmin: boolean;
   isQa: boolean;
   capacityHoursPerDay: number;
+  sessionExpiresAt?: number;
 };
 
 export class UserError extends Error {}
@@ -49,20 +52,24 @@ export async function login(username: string, password: string, remember: boolea
   user.lockedUntil = null;
   await user.save();
 
-  const token = newSessionToken();
-  const expiresAt = sessionExpiry(remember, now);
+  const expiresAt = sessionExpiry(remember, new Date());
+  const token = await createSessionToken(newSessionToken(), expiresAt, process.env.SESSION_SIGNING_SECRET || process.env.CREDENTIAL_ENC_KEY || "");
   await Session.create({
     userId: user._id,
+    authVersion: SESSION_POLICY_VERSION,
     tokenHash: hashToken(token),
     userAgent: (await headers()).get("user-agent") ?? "",
     expiresAt,
   });
-  (await cookies()).set(SESSION_COOKIE, token, {
+  const jar = await cookies();
+  const previous = jar.get(SESSION_COOKIE)?.value;
+  if (previous) await Session.deleteOne({ tokenHash: hashToken(previous) });
+  jar.set(SESSION_COOKIE, token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
     path: "/",
-    ...(remember ? { expires: expiresAt } : {}),
+    expires: expiresAt,
   });
   return user;
 }
@@ -93,10 +100,12 @@ export async function logout() {
 export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token) return null;
+  const verified = await verifySessionToken(token, process.env.SESSION_SIGNING_SECRET || process.env.CREDENTIAL_ENC_KEY || "");
+  if (!verified) return null;
   await connectDb();
   // Perf: session and user in one round trip (this runs on every page and action).
   const [row] = await Session.aggregate<{ user: { _id: Types.ObjectId; name: string; username: string; roles?: string[]; isActive: boolean; capacityHoursPerDay?: number } | undefined }>([
-    { $match: { tokenHash: hashToken(token), expiresAt: { $gt: new Date() } } },
+    { $match: { tokenHash: hashToken(token), authVersion: SESSION_POLICY_VERSION, expiresAt: { $gt: new Date() } } },
     { $limit: 1 },
     { $lookup: { from: User.collection.name, localField: "userId", foreignField: "_id", as: "user", pipeline: [{ $project: { name: 1, username: 1, roles: 1, isActive: 1, capacityHoursPerDay: 1 } }] } },
     { $project: { user: { $first: "$user" } } },
@@ -113,6 +122,7 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
     isAdmin: isAdmin(actor),
     isQa: isQa(actor),
     capacityHoursPerDay: u.capacityHoursPerDay ?? 8,
+    sessionExpiresAt: verified.expiresAt,
   };
 });
 
@@ -132,7 +142,7 @@ export async function requireAdminPage() {
 /** For server actions: throw instead of redirecting. */
 export async function actor() {
   const u = await getCurrentUser();
-  if (!u) throw new UserError("Your session has ended. Please sign in again.");
+  if (!u) throw Object.assign(new UserError("Your session has ended. Please sign in again."), { code: "SESSION_EXPIRED" });
   return u;
 }
 

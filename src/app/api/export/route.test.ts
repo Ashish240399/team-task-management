@@ -1,11 +1,19 @@
 // @vitest-environment node
 import { expect, it, vi } from "vitest";
-const m = vi.hoisted(() => ({ collection: vi.fn() }));
+const m = vi.hoisted(() => ({ collection: vi.fn(), current: vi.fn(async (): Promise<{ id: string; isAdmin: boolean } | null> => ({ id: "admin", isAdmin: true })) }));
 vi.mock("mongoose", () => ({ default: { connection: { db: { listCollections: () => ({ toArray: async () => ["users", "projects", "sessions", "pushsubscriptions", "assistantconversations", "assistantratelimits", "assistantcheckpoints"].map(name => ({ name })) }), collection: m.collection } } } }));
 vi.mock("@/server/db", () => ({ connectDb: vi.fn() }));
-vi.mock("@/server/auth", () => ({ getCurrentUser: async () => ({ id: "admin", isAdmin: true }) }));
+vi.mock("@/server/auth", () => ({ getCurrentUser: m.current }));
 vi.mock("@/server/audit", () => ({ audit: vi.fn() }));
 import { GET } from "./route";
+it("clears an ended session with 401 while retaining 403 for a signed-in non-admin", async () => {
+  m.current.mockResolvedValueOnce(null);
+  const response = await GET();
+  expect(response.status).toBe(401);
+  expect(response.headers.get("set-cookie")).toContain("tt_session=");
+  m.current.mockResolvedValueOnce({ id: "member", isAdmin: false });
+  expect((await GET()).status).toBe(403);
+});
 it("excludes assistant transcripts and checkpoint internals from the actual export", async () => {
   m.collection.mockImplementation((name: string) => ({ find: (_filter: unknown, options: unknown) => ({ toArray: async () => [{ name, options }] }) }));
   const response = await GET();

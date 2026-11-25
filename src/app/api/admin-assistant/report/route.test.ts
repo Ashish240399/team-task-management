@@ -28,6 +28,12 @@ beforeEach(() => {
 });
 
 describe("server-owned assistant CSV download endpoint", () => {
+  it("clears the cookie on session expiry during download", async () => {
+    h.identity.mockRejectedValue(new AssistantError("Session ended", 401));
+    const response = await GET(request());
+    expect(response.status).toBe(401);
+    expect(response.headers.get("set-cookie")).toContain("tt_session=");
+  });
   it("downloads an attachment using only an owned confirmed command's stored fields", async () => {
     const response = await GET(request());
     expect(response.status).toBe(200);
