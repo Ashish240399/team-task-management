@@ -107,7 +107,7 @@ const reportOperations: OperationDefinition[] = [
     execute: ({ userId, page }) => run(async () => {
       await adminActor();
       const rows = await workloadNext2Weeks();
-      return { windowDays: 14, people: bounded(userId ? rows.filter(person => person.id === userId) : rows, person => ({ id: person.id, name: text(person.name), remainingHours: person.remainingHours, capacityHours: person.capacityHours, pct: person.pct, over: person.over, laterHours: person.laterHours }), page) };
+      return { windowDays: 14, people: bounded(userId ? rows.filter(person => person.id === userId) : rows, person => ({ id: person.id, name: text(person.name), remainingWorkHours: person.remainingHours, capacityHours: person.capacityHours, availableCapacityHours: Math.max(0, person.capacityHours - person.remainingHours), utilizationPercent: person.pct, over: person.over, laterWorkHours: person.laterHours }), page) };
     }),
   }),
 ];

@@ -242,7 +242,7 @@ describe("executable Admin operation registry", () => {
     mocks.workloadNext2Weeks.mockResolvedValue([{ id: userId, name: "Teammate", remainingHours: 4, capacityHours: 80, pct: 5, over: false, laterHours: 0, password: "NEVER_RETURN" }, { id: projectId, name: "Other", remainingHours: 0, capacityHours: 80, pct: 0, over: false, laterHours: 0 }]);
     const result = await operation("workload").execute!({ userId });
     expect(mocks.workloadNext2Weeks).toHaveBeenCalledExactlyOnceWith();
-    expect(result).toMatchObject({ ok: true, data: { people: { results: [{ id: userId, remainingHours: 4 }], total: 1 } } });
+    expect(result).toMatchObject({ ok: true, data: { people: { results: [{ id: userId, remainingWorkHours: 4, availableCapacityHours: 76, utilizationPercent: 5 }], total: 1 } } });
     expect(JSON.stringify(result)).not.toContain("NEVER_RETURN");
   });
 
@@ -288,4 +288,10 @@ describe("executable Admin operation registry", () => {
     await expect(commands.query("getRunningTimerAction", {})).rejects.toThrow(/requires a reviewed command/i);
     expect(mocks.getRunningTimerAction).not.toHaveBeenCalled();
   });
+});
+
+
+it("reports no available capacity when remaining work exceeds the window capacity", async () => {
+  mocks.workloadNext2Weeks.mockResolvedValue([{ id: userId, name: "Teammate", remainingHours: 90, capacityHours: 80, pct: 113, over: true, laterHours: 2 }]);
+  expect(await operation("workload").execute!({ userId })).toMatchObject({ ok: true, data: { people: { results: [{ remainingWorkHours: 90, capacityHours: 80, availableCapacityHours: 0, utilizationPercent: 113, laterWorkHours: 2, over: true }] } } });
 });

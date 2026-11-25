@@ -355,3 +355,112 @@ it("keeps pending requested steps when explaining the external messaging limit",
   const result = await runAssistant([{ role: "assistant", text: "Review first step", handoffs: [], nextSteps: ["Create a follow-up task"] }, { role: "user", text: "Send an email to Aanchal", handoffs: [] }], deps, AbortSignal.timeout(1000));
   expect(result.nextSteps).toEqual(["Create a follow-up task"]);
 });
+
+
+it.each([
+  "Aanchal has 5 hours of remaining work, about 6% of her capacity.",
+  "She logged 12 minutes yesterday.",
+  "He has 5 hours of remaining work.",
+])("rewrites inferred gender in a summary before returning it: %s", async (text) => {
+  const { deps } = fixture([{ text }, { text: "Aanchal has 5 hours of remaining work against 80 hours of capacity." }]);
+  const reply = await runAssistant([{ role: "user", text: "Show my team's capacity", handoffs: [] }], deps, AbortSignal.timeout(1000));
+  expect(reply.text).toBe("Aanchal has 5 hours of remaining work against 80 hours of capacity.");
+  expect(deps.model.invoke).toHaveBeenCalledTimes(2);
+});
+
+it("bounds a model that repeatedly infers gender instead of returning its summary", async () => {
+  const { deps } = fixture([{ text: "She logged 12 minutes." }, { text: "Her work took 12 minutes." }, { text: "She worked yesterday." }]);
+  await expect(runAssistant([{ role: "user", text: "What did Aanchal work on yesterday?", handoffs: [] }], deps, AbortSignal.timeout(1000))).rejects.toMatchObject({ status: 502 });
+  expect(deps.model.invoke).toHaveBeenCalledTimes(2);
+});
+
+it("preserves quoted record titles that contain gendered words", async () => {
+  const text = 'Aanchal logged 12 minutes on "Help her configure the workspace".';
+  const { deps } = fixture([{ text }]);
+  expect((await runAssistant([{ role: "user", text: "Show yesterday\'s work", handoffs: [] }], deps, AbortSignal.timeout(1000))).text).toBe(text);
+  expect(deps.model.invoke).toHaveBeenCalledOnce();
+});
+
+
+it("does not mistake possessive apostrophes for a quoted record title", async () => {
+  const { deps } = fixture([{ text: "Aanchal's report includes her task's release." }, { text: "Aanchal worked on the release." }]);
+  expect((await runAssistant([], deps, AbortSignal.timeout(1000))).text).toBe("Aanchal worked on the release.");
+});
+
+it("does not allow a summary rewrite to prepare an unrelated action", async () => {
+  const { deps } = fixture([{ text: "Her work took 12 minutes." }, { calls: [{ id: "unrelated", name: "prepare_admin_action", args: { operation: "createProjectAction", fields: { name: "Unrequested" } } }] }]);
+  deps.actions = { describe: vi.fn(), query: vi.fn(), prepare: vi.fn().mockResolvedValue({ title: "Create project", status: "ready", missing: [] }) };
+  await expect(runAssistant([], deps, AbortSignal.timeout(1000))).rejects.toMatchObject({ status: 502 });
+  expect(deps.actions.prepare).not.toHaveBeenCalled();
+});
+
+
+it.each(["Aanchal worked on 'Review her team's access'.", "Aanchal worked on ‘Yesterday’s task for her’."])("preserves apostrophes inside quoted titles: %s", async (text) => {
+  const { deps } = fixture([{ text }, { text }]);
+  expect((await runAssistant([], deps, AbortSignal.timeout(1000))).text).toBe(text);
+  expect(deps.model.invoke).toHaveBeenCalledOnce();
+});
+
+it("recovers reference questions before validating summary wording", async () => {
+  const { deps } = fixture([
+    { text: "Please provide her project ID." },
+    { calls: [{ id: "project", name: "search_projects", args: { query: "Accounts" } }] },
+    { text: "The Accounts project is active." },
+  ]);
+  deps.actions = { describe: vi.fn(), query: vi.fn(), prepare: vi.fn() };
+  expect((await runAssistant([], deps, AbortSignal.timeout(1000))).text).toBe("The Accounts project is active.");
+  expect(deps.model.invoke).toHaveBeenCalledTimes(3);
+});
+
+
+it.each([
+  { request: "Set the default hours per day to 30", field: "defaultHoursPerDay", modelValue: 16, supplied: 30 },
+  { request: "Set auto-pause to 100 hours", field: "autoPauseHours", modelValue: 24, supplied: 100 },
+  { request: "Set the deadline buffer to -2 days", field: "deadlineBufferDays", modelValue: 0, supplied: -2 },
+])("retains the explicit numeric setting in $request", async ({ request, field, modelValue, supplied }) => {
+  const { deps } = fixture([{ calls: [{ id: "clamped", name: "prepare_admin_action", args: { operation: "updateSettingsAction", fields: { [field]: modelValue } } }] }]);
+  deps.actions = { describe: vi.fn(), query: vi.fn(), prepare: vi.fn().mockResolvedValue({ title: "Update application settings", status: "needs_input", missing: [{ field, message: "Choose a valid setting value" }] }) };
+  await runAssistant([{ role: "user", text: request, handoffs: [] }], deps, AbortSignal.timeout(1000));
+  expect(deps.actions.prepare).toHaveBeenCalledWith("updateSettingsAction", { [field]: supplied });
+});
+
+
+it.each([
+  "The default hours per day is 8; change it to 6",
+  "Set default hours per day to 8; actually set default hours per day to 6",
+])("does not treat old or superseded setting numbers as the requested value: %s", async (request) => {
+  const { deps } = fixture([{ calls: [{ id: "setting", name: "prepare_admin_action", args: { operation: "updateSettingsAction", fields: { defaultHoursPerDay: 6 } } }] }]);
+  deps.actions = { describe: vi.fn(), query: vi.fn(), prepare: vi.fn().mockResolvedValue({ title: "Update settings", status: "ready", missing: [] }) };
+  await runAssistant([{ role: "user", text: request, handoffs: [] }], deps, AbortSignal.timeout(1000));
+  expect(deps.actions.prepare).toHaveBeenCalledWith("updateSettingsAction", { defaultHoursPerDay: 6 });
+});
+
+
+it("requires an ordered plan before preparing the first action of a compound request", async () => {
+  const draft = { id: "unlock", name: "prepare_admin_action", args: { operation: "unlockAction", fields: { userId: id } } };
+  const { deps } = fixture([
+    { calls: [draft] },
+    { calls: [{ id: "plan", name: "plan_admin_actions", args: { steps: ["Unlock Aanchal's account", "Sign Aanchal out everywhere"] } }] },
+    { calls: [draft] },
+  ]);
+  deps.actions = { describe: vi.fn(), query: vi.fn(), prepare: vi.fn().mockResolvedValue({ title: "Unlock account", status: "ready", missing: [] }) };
+  const reply = await runAssistant([{ role: "user", text: "Unlock Aanchal's account and sign Aanchal out everywhere.", handoffs: [] }], deps, AbortSignal.timeout(1000));
+  expect(reply.nextSteps).toEqual(["Sign Aanchal out everywhere"]);
+  expect(reply.text).toContain("Next steps after confirmation");
+  expect(deps.actions.prepare).toHaveBeenCalledTimes(1);
+});
+
+it("does not return a partial compound command when the model keeps skipping the plan", async () => {
+  const { deps } = fixture(Array.from({ length: 10 }, () => ({ calls: [{ id: "partial", name: "prepare_admin_action", args: { operation: "unlockAction", fields: { userId: id } } }] })));
+  deps.actions = { describe: vi.fn(), query: vi.fn(), prepare: vi.fn().mockResolvedValue({ title: "Unlock account", status: "ready", missing: [] }) };
+  await expect(runAssistant([{ role: "user", text: "Unlock Aanchal and sign Aanchal out everywhere", handoffs: [] }], deps, AbortSignal.timeout(1000))).rejects.toMatchObject({ status: 429 });
+  expect(deps.actions.prepare).not.toHaveBeenCalled();
+});
+
+
+it.each(["Please go ahead and unlock Aanchal's account", "Find Aanchal and unlock the account"])("does not require a fabricated second action for %s", async (text) => {
+  const { deps } = fixture([{ calls: [{ id: "unlock", name: "prepare_admin_action", args: { operation: "unlockAction", fields: { userId: id } } }] }]);
+  deps.actions = { describe: vi.fn(), query: vi.fn(), prepare: vi.fn().mockResolvedValue({ title: "Unlock account", status: "ready", missing: [] }) };
+  expect((await runAssistant([{ role: "user", text, handoffs: [] }], deps, AbortSignal.timeout(1000))).text).toContain("Ready to unlock account");
+  expect(deps.actions.prepare).toHaveBeenCalledTimes(1);
+});

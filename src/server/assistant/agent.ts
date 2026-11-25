@@ -6,17 +6,30 @@ import type { CommandPreview } from "@/lib/assistant/command-contracts";
 import { AssistantError } from "./policy";
 import { referenceFields } from "./operation-input";
 
-// Match only explicit hour values; ambiguous prose remains a clarification for the model.
+// Retain explicit numeric inputs only when their meaning is unambiguous.
 function faithfulFields(operation: string, fields: Record<string, unknown>, history: ChatMessage[], pending?: CommandPreview | null) {
   const supplied = history.filter(message => message.role === "user");
   const latest = supplied.at(-1)?.text ?? "";
   const result = { ...fields };
+  const numeric = "([+-]?(?:\\d+(?:,\\d{3})*(?:\\.\\d+)?|\\.\\d+)(?:[eE][+-]?\\d+)?)(?![\\w.,/])";
+  if (operation === "updateSettingsAction" && [...latest.matchAll(new RegExp("(?<![\\w.,/+-])" + numeric, "g"))].length === 1) {
+    const names: Record<string, string> = {
+      defaultHoursPerDay: "default\\s+(?:hours?\\s+per\\s+day|daily\\s+hours?)",
+      autoPauseHours: "auto[ -]?pause(?:\\s+(?:hours?|threshold))?",
+      deadlineBufferDays: "deadline\\s+buffer(?:\\s+days?)?",
+      overEstimateRemainderPct: "over[ -]?estimate\\s+remainder(?:\\s+(?:percent(?:age)?|pct))?",
+      withinEstimateTolerancePct: "within[ -]?estimate\\s+tolerance(?:\\s+(?:percent(?:age)?|pct))?",
+    };
+    for (const [key, name] of Object.entries(names)) {
+      const explicit = latest.match(new RegExp("\\b(?:" + name + ")\\s*(?:to|at|[:=])?\\s*" + numeric, "i"))?.[1];
+      if (explicit !== undefined && Number.isFinite(Number(explicit.replaceAll(",", "")))) result[key] = Number(explicit.replaceAll(",", ""));
+    }
+  }
   if (operation === "updateProjectAction" && Array.isArray(result.memberIds) && /^\s*(?:please\s+)?add\b/i.test(latest) && /\b(?:project|team|members?)\b/i.test(latest) && result.addMemberIds === undefined && result.removeMemberIds === undefined) {
     result.addMemberIds = result.memberIds;
     delete result.memberIds;
   }
   if (["createItemAction", "updateItemAction", "proposeSubtaskAction", "approveProposalAction"].includes(operation) && "estimateHours" in result) {
-    const numeric = "([+-]?(?:\\d+(?:,\\d{3})*(?:\\.\\d+)?|\\.\\d+)(?:[eE][+-]?\\d+)?)(?![\\w.,/])";
     const hours = [...latest.matchAll(new RegExp("(?<![\\w.,/+-])" + numeric + "\\s*(?:hours?\\b|hrs?\\b|h\\b|ghante\\b|ghanta\\b)", "gi"))];
     const estimate = latest.match(new RegExp("estimate(?:d)?(?:\\s+(?:at|of|is|to))?\\s*[:=]?\\s*" + numeric, "i"));
     const explicit = estimate?.[1] ?? (hours.length === 1 ? hours[0][1] : undefined);
@@ -30,6 +43,22 @@ function faithfulFields(operation: string, fields: Record<string, unknown>, hist
 }
 
 const recordIdMention = new RegExp(`\\b(?:${[...Object.keys(referenceFields).map(key => key.replace(/Ids?$/, "").replace(/([a-z])([A-Z])/g, "$1[ _-]*$2")), "task", "record", "database", "internal", "time[ _-]*entry"].join("|")})[ _-]*ids?\\b`, "i");
+
+// Ignore matched title quotes while preserving apostrophes and unmatched quote text.
+function summaryProse(text: string) {
+  const closing: Record<string, string> = { '"': '"', "'": "'", "“": "”", "‘": "’" };
+  const letter = /[\p{L}\p{N}]/u;
+  let quote = "", quoteStart = 0, prose = "";
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    const apostrophe = (char === "'" || char === "’") && letter.test(text[i - 1] ?? "") && letter.test(text[i + 1] ?? "");
+    if (quote) {
+      if (char === quote && !apostrophe) { quote = ""; prose += " "; }
+    } else if (closing[char] && !apostrophe) { quote = closing[char]; quoteStart = i; }
+    else prose += char;
+  }
+  return quote ? prose + text.slice(quoteStart) : prose;
+}
 
 export type ToolCall = { id: string; name: string; args: unknown };
 // Opaque provider state lives only for this server-side turn; never persist or return it to the client.
@@ -48,6 +77,9 @@ export async function runAssistant(history: ChatMessage[], deps: AgentDependenci
   if (/^(?:please\s+)?(?:send\b.*\b(?:email|Slack)\b|(?:post|message)\b.*\bSlack\b|(?:email|Slack)\b.*(?:send|post|bhej|message))/i.test(latestRequest)) {
     return assistantReplySchema.parse({ text: "I cannot send email or Slack messages. I can help draft the text or add an in-app TeamTrack comment. Tell me which TeamTrack action you would like to prepare.", handoffs: [], ...(history.findLast(message => message.role === "assistant")?.nextSteps?.length ? { nextSteps: history.findLast(message => message.role === "assistant")!.nextSteps } : {}) });
   }
+  // These clauses introduce independent actions, rather than fields such as "and set priority".
+  const requiresActionPlan = /\b(?:unlock|reset|create|add|remove|delete|update|change|set|deactivate|activate|sign|log)\b[\s\S]*?\b(?:and(?:\s+also)?|then)\s+(?:sign\b|(?:force\s+)?log\b|unlock\b|(?:create|add)\s+(?:(?:a|an|the)\s+)?(?:project|task|subtask|sprint|teammate|user|holiday)\b)/i.test(summaryProse(latestRequest));
+  let actionPlanRecorded = false;
   const context: AgentMessage[] = [];
   const pending = deps.pendingCommand && ["needs_input", "ready", "stale", "failed"].includes(deps.pendingCommand.status) ? JSON.stringify({ operation: deps.pendingCommand.operation, fields: deps.pendingCommand.fields, missing: deps.pendingCommand.missing, result: deps.pendingCommand.result }) : "None";
   // Completed input still identifies "this project/sprint", but must never be resumed as a draft.
@@ -84,6 +116,7 @@ No external messaging or operations outside TeamTrack. State immediately that yo
   const handoffs = new Map<string, Handoff>();
   let toolCount = 0;
   let referenceRetry = false;
+  let neutralSummaryRetry = false;
   let describedAction = false;
   let referenceChoice = false;
   let nextSteps: string[] = deps.continuationSteps ? deps.continuationSteps.slice(1) : history.findLast(message => message.role === "assistant")?.nextSteps ?? [];
@@ -91,6 +124,7 @@ No external messaging or operations outside TeamTrack. State immediately that yo
     signal.throwIfAborted();
     if (round > 0) await deps.authorize();
     const reply = await deps.model.invoke(messages, signal);
+    if (neutralSummaryRetry && reply.calls?.length) throw new AssistantError("The assistant could not produce a reliable summary. Please try again.", 502);
     if (!reply.calls?.length) {
       if (!reply.text?.trim()) throw new AssistantError("The assistant did not return a valid response. Try a more specific request.", 502);
       // Recover the observed model failure without exposing a database-ID questionnaire.
@@ -105,6 +139,14 @@ No external messaging or operations outside TeamTrack. State immediately that yo
         await deps.authorize();
         return assistantReplySchema.parse({ text: "I couldn't prepare this action from the available details. Please identify the relevant records using the names, titles or dates shown in the app, and I will look them up.", handoffs: [], ...((deps.continuationSteps ?? nextSteps).length ? { nextSteps: deps.continuationSteps ?? nextSteps } : {}) });
       }
+      // Record titles are data; validate only the model's surrounding prose.
+      const prose = summaryProse(reply.text);
+      if (/\b(?:she|he|her|hers|his|him|herself|himself)\b/i.test(prose)) {
+        if (neutralSummaryRetry) throw new AssistantError("The assistant could not produce a reliable summary. Please try again.", 502);
+        neutralSummaryRetry = true;
+        messages.push({ role: "assistant", text: redactSecrets(reply.text) }, { role: "system", text: "Rewrite the answer using each person's name or they/them in your own prose. Never infer gender. Preserve factual numbers, dates and quoted record titles; do not repeat tool calls or change any draft." });
+        continue;
+      }
       await deps.authorize();
       return assistantReplySchema.parse({ text: redactSecrets(reply.text.trim()).slice(0, 12000), handoffs: [...handoffs.values()], ...((deps.continuationSteps ?? nextSteps).length ? { nextSteps: deps.continuationSteps ?? nextSteps } : {}) });
     }
@@ -117,8 +159,10 @@ No external messaging or operations outside TeamTrack. State immediately that yo
       const input = call.name === "prepare_admin_action" && call.args && typeof call.args === "object" && "operation" in call.args && typeof call.args.operation === "string" && "fields" in call.args && call.args.fields && typeof call.args.fields === "object" && !Array.isArray(call.args.fields)
         ? { ...call.args, fields: faithfulFields(call.args.operation, call.args.fields as Record<string, unknown>, history, deps.pendingCommand) } : call.args;
       const ambiguousRemoval = call.name === "prepare_admin_action" && input && typeof input === "object" && "operation" in input && input.operation === "updateProjectAction" && "fields" in input && input.fields && typeof input.fields === "object" && "memberIds" in input.fields && /^\s*(?:please\s+)?remove\b/i.test(latestRequest);
-      const result = ambiguousRemoval ? { data: { status: "invalid_action_contract", instruction: "For removal, resolve the exact teammate requested and pass removeMemberIds only. memberIds is a replacement list and cannot express which person to remove safely. Preserve everyone else." } } : prepared ? { data: { status: "deferred", instruction: "One action is already prepared. Complete it before preparing the next requested step." } } : await executeTool(call.name, input, user, deps.reads, deps.actions, deps.resolve);
-      if (result.data && typeof result.data === "object" && "status" in result.data && result.data.status === "action_plan" && "steps" in result.data && Array.isArray(result.data.steps)) nextSteps = (result.data.steps.slice(1) as string[]).map(redactSecrets);
+      const result = requiresActionPlan && !actionPlanRecorded && call.name === "prepare_admin_action"
+        ? { data: { status: "action_plan_required", instruction: "This request contains multiple independent actions. Call plan_admin_actions with EVERY requested step in order before preparing the first action. No command has been saved. Do not silently omit a later step." } }
+        : ambiguousRemoval ? { data: { status: "invalid_action_contract", instruction: "For removal, resolve the exact teammate requested and pass removeMemberIds only. memberIds is a replacement list and cannot express which person to remove safely. Preserve everyone else." } } : prepared ? { data: { status: "deferred", instruction: "One action is already prepared. Complete it before preparing the next requested step." } } : await executeTool(call.name, input, user, deps.reads, deps.actions, deps.resolve);
+      if (result.data && typeof result.data === "object" && "status" in result.data && result.data.status === "action_plan" && "steps" in result.data && Array.isArray(result.data.steps)) { nextSteps = (result.data.steps.slice(1) as string[]).map(redactSecrets); actionPlanRecorded = true; }
       if (call.name === "describe_admin_action" && result.data && typeof result.data === "object" && "readOnly" in result.data && result.data.readOnly === false) describedAction = true;
       if (["resolve_admin_reference", "search_projects", "search_team"].includes(call.name)) {
         const data = result.data;
