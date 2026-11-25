@@ -4,9 +4,10 @@ import type { CommandPreview } from "@/lib/assistant/command-contracts";
 
 const m = vi.hoisted(() => {
   process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY = "dGVzdA";
-  return { savePush: vi.fn(), deletePush: vi.fn(), copy: vi.fn(), fetch: vi.fn(), createUrl: vi.fn(), revokeUrl: vi.fn() };
+  return { savePush: vi.fn(), deletePush: vi.fn(), copy: vi.fn(), fetch: vi.fn(), createUrl: vi.fn(), revokeUrl: vi.fn(), generatePassword: vi.fn() };
 });
 vi.mock("@/app/actions/admin", () => ({ savePushSubscriptionAction: m.savePush, deletePushSubscriptionAction: m.deletePush }));
+vi.mock("@/app/actions/users", () => ({ generatePasswordAction: m.generatePassword }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import { CommandCard, SensitiveResult } from "./command-card";
@@ -83,6 +84,71 @@ describe("command confirmation", () => {
   it("excludes secret fields from ordinary preview text", () => {
     const { container } = render(<CommandCard command={preview({ secretFields: ["password"], fields: { password: "fake-private" }, display: [{ label: "Password", value: "fake-private" }] })} onDecision={vi.fn()} />);
     expect(container.textContent).not.toContain("fake-private");
+  });
+
+  it("omits blank optional preview rows while preserving meaningful false and zero values", () => {
+    render(<CommandCard command={preview({ display: [...preview().display, { label: "Description", value: "  " }, { label: "Email", value: "" }] })} onDecision={vi.fn()} />);
+    expect(screen.queryByText("Description")).not.toBeInTheDocument();
+    expect(screen.queryByText("Email")).not.toBeInTheDocument();
+    expect(screen.getByText("false")).toBeInTheDocument();
+    expect(screen.getByText("0")).toBeInTheDocument();
+    expect(screen.getByText("None")).toBeInTheDocument();
+  });
+
+  it("generates a masked password in the secure input and submits it only on confirmation", async () => {
+    m.generatePassword.mockResolvedValueOnce({ ok: true, data: "generated-private-123" });
+    const decision = vi.fn();
+    const { container } = render(<CommandCard command={preview({ secretFields: ["password"], secureInputs: [{ name: "password", label: "Password", required: true }] })} onDecision={decision} />);
+    expect(screen.getByText(/enter.*password.*card.*confirm action/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Generate password" }));
+    await waitFor(() => expect(screen.getByLabelText("Password")).toHaveValue("generated-private-123"));
+    expect(screen.getByLabelText("Password")).toHaveAttribute("type", "password");
+    expect(container.textContent).not.toContain("generated-private-123");
+    expect(decision).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm action" }));
+    await waitFor(() => expect(decision).toHaveBeenCalledExactlyOnceWith("confirm", { password: "generated-private-123" }));
+    expect(screen.getByLabelText("Password")).toHaveValue("");
+  });
+
+  it("generates only a new password and blocks confirmation while generation is pending", async () => {
+    let finish!: (value: { ok: true; data: string }) => void;
+    m.generatePassword.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const decision = vi.fn();
+    render(<CommandCard command={preview({ secretFields: ["currentPassword", "newPassword"], secureInputs: [{ name: "currentPassword", label: "Current password", required: true }, { name: "newPassword", label: "New password", required: false }] })} onDecision={decision} />);
+    fireEvent.change(screen.getByLabelText("Current password"), { target: { value: "current-private" } });
+    expect(screen.getAllByRole("button", { name: /generate/i })).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Generate new password" }));
+    expect(screen.getByRole("button", { name: "Confirm action" })).toBeDisabled();
+    await act(async () => finish({ ok: true, data: "new-private" }));
+    expect(screen.getByLabelText("Current password")).toHaveValue("current-private");
+    expect(screen.getByLabelText("New password")).toHaveValue("new-private");
+    expect(decision).not.toHaveBeenCalled();
+  });
+
+  it("discards a generated password if the command revision changes before generation finishes", async () => {
+    let finish!: (value: { ok: true; data: string }) => void;
+    m.generatePassword.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const command = preview({ secretFields: ["password"], secureInputs: [{ name: "password", label: "Password", required: true }] });
+    const { rerender } = render(<CommandCard command={command} onDecision={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Generate password" }));
+    rerender(<CommandCard command={{ ...command, revision: 2 }} onDecision={vi.fn()} />);
+    await act(async () => finish({ ok: true, data: "old-revision-private" }));
+    expect(screen.getByLabelText("Password")).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Confirm action" })).toBeDisabled();
+  });
+
+  it.each(["rejected", "failed"])("keeps generation %s errors generic and allows retry without submitting", async failure => {
+    if (failure === "rejected") m.generatePassword.mockRejectedValueOnce(new Error("private-error"));
+    else m.generatePassword.mockResolvedValueOnce({ ok: false, error: "private-error" });
+    const decision = vi.fn();
+    render(<CommandCard command={preview({ secretFields: ["password"], secureInputs: [{ name: "password", label: "Password", required: true }] })} onDecision={decision} />);
+    fireEvent.click(screen.getByRole("button", { name: "Generate password" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/could not.*generate|could not be generated/i);
+    expect(alert).not.toHaveTextContent("private-error");
+    expect(screen.getByLabelText("Password")).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Generate password" })).toBeEnabled();
+    expect(decision).not.toHaveBeenCalled();
   });
 
   it("blocks double submissions while the parent decision is pending", async () => {

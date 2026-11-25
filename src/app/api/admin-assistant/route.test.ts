@@ -1,14 +1,14 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
-const m = vi.hoisted(() => ({ identity: vi.fn(), authorize: vi.fn(), latest: vi.fn(), acquire: vi.fn(), save: vi.fn(), release: vi.fn(), remove: vi.fn(), rate: vi.fn(), run: vi.fn(), model: vi.fn(), current: vi.fn(), confirm: vi.fn(), cancel: vi.fn(), prepare: vi.fn(), describe: vi.fn(), query: vi.fn(), clearCommands: vi.fn() }));
+const m = vi.hoisted(() => ({ identity: vi.fn(), authorize: vi.fn(), latest: vi.fn(), acquire: vi.fn(), save: vi.fn(), release: vi.fn(), remove: vi.fn(), rate: vi.fn(), run: vi.fn(), model: vi.fn(), current: vi.fn(), confirm: vi.fn(), cancel: vi.fn(), prepare: vi.fn(), invalidate: vi.fn(), describe: vi.fn(), query: vi.fn(), clearCommands: vi.fn() }));
 vi.mock("@/server/assistant/identity", () => ({ assistantIdentity: m.identity, verifyAssistantIdentity: m.authorize }));
 vi.mock("@/server/assistant/store", () => ({ latestConversation: m.latest, acquireConversation: m.acquire, saveReply: m.save, releaseConversation: m.release, deleteConversation: m.remove, consumeRateLimit: m.rate }));
 vi.mock("@/server/assistant/agent", () => ({ runAssistant: m.run }));
 vi.mock("@/server/assistant/model", () => ({ createAssistantModel: m.model }));
 vi.mock("@/server/queries", () => ({ projectCards: vi.fn(), usersAdmin: vi.fn(), projectDetail: vi.fn(), itemDetail: vi.fn() }));
 vi.mock("@/server/work", () => ({ getSettings: async () => ({ timezone: "Asia/Kolkata" }) }));
-vi.mock("@/server/assistant/runtime", () => ({ commandsFor: async () => ({ current: m.current, confirm: m.confirm, cancel: m.cancel, prepare: m.prepare, describe: m.describe, query: m.query }), resolveFor: vi.fn() }));
+vi.mock("@/server/assistant/runtime", () => ({ commandsFor: async () => ({ current: m.current, confirm: m.confirm, cancel: m.cancel, prepare: m.prepare, invalidate: m.invalidate, describe: m.describe, query: m.query }), resolveFor: vi.fn() }));
 vi.mock("@/server/assistant/command-repository", () => ({ deleteConversationCommands: m.clearCommands }));
 import { GET, POST, PATCH, DELETE } from "./route";
 import { AssistantError } from "@/server/assistant/policy";
@@ -22,6 +22,7 @@ beforeEach(() => {
   m.acquire.mockResolvedValue({ id, leaseId: "lease", messages: [] });
   m.run.mockResolvedValue({ text: "Hello", handoffs: [] });
   m.current.mockResolvedValue(null);
+  m.release.mockResolvedValue(undefined);
 });
 afterEach(() => vi.unstubAllEnvs());
 describe("Admin assistant transport", () => {
@@ -57,7 +58,7 @@ describe("Admin assistant transport", () => {
   it("does not execute when ownership/rate validation fails", async () => {
     m.rate.mockRejectedValue(new AssistantError("Rate limited", 429));
     expect((await POST(request({ message: "hello", conversationId: id }))).status).toBe(429);
-    expect(m.acquire).not.toHaveBeenCalled(); expect(m.run).not.toHaveBeenCalled();
+    expect(m.release).toHaveBeenCalledWith(expect.anything(), id, "lease"); expect(m.run).not.toHaveBeenCalled();
   });
   it("releases a failed turn and hides provider error details", async () => {
     m.run.mockRejectedValue(new Error("provider key=secret upstream payload"));
@@ -111,4 +112,114 @@ describe("Admin assistant transport", () => {
     expect((await PATCH(request({ conversationId: id, commandId, revision: 1, decision: "cancel" }, undefined, "PATCH"))).status).toBe(200);
     expect(m.confirm).not.toHaveBeenCalled(); expect(m.run).not.toHaveBeenCalled();
   });
+});
+
+
+describe("QA conversation decisions", () => {
+  it.each(["confirm", "cancel"])("handles %s without an active draft locally", async message => {
+    const response = await POST(request({ message, conversationId: id }));
+    expect(response.status).toBe(200);
+    expect((await response.json()).messages.at(-1).text).toMatch(/nothing|no .*action/i);
+    expect(m.run).not.toHaveBeenCalled();
+    expect(m.confirm).not.toHaveBeenCalled();
+  });
+  it("tells typed confirmation to use the secure card without another model turn", async () => {
+    m.current.mockResolvedValue({ id: "command", revision: 1, status: "ready", secretFields: ["password"], secureInputs: [{ name: "password", required: true }] });
+    const response = await POST(request({ message: "confirm", conversationId: id }));
+    expect(response.status).toBe(200);
+    expect((await response.json()).messages.at(-1).text).toMatch(/password.*card/i);
+    expect(m.run).not.toHaveBeenCalled(); expect(m.confirm).not.toHaveBeenCalled();
+  });
+  it("returns the empty-message validation error without touching storage", async () => {
+    const response = await POST(request({ message: "   " }));
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "Enter a message." });
+    expect(m.acquire).not.toHaveBeenCalled();
+  });
+  it("does not charge a busy conversation request against the rate limit", async () => {
+    m.acquire.mockRejectedValue(new AssistantError("A reply is already being prepared", 409));
+    expect((await POST(request({ message: "hello", conversationId: id }))).status).toBe(409);
+    expect(m.rate).not.toHaveBeenCalled();
+  });
+  it("does not charge a busy command confirmation against the rate limit", async () => {
+    m.acquire.mockRejectedValue(new AssistantError("A reply is already being prepared", 409));
+    expect((await PATCH(request({ conversationId: id, commandId: "7f68eb46-0cd6-4234-8699-5b935e5bc8f2", revision: 1, decision: "confirm" }, undefined, "PATCH"))).status).toBe(409);
+    expect(m.rate).not.toHaveBeenCalled();
+  });
+});
+
+
+describe("draft correction and continuation", () => {
+  it("invalidates an unchanged ready card when the model only rejects a correction in words", async () => {
+    const draft = { id: "command", revision: 1, status: "ready", secretFields: [], fields: { plannedStartDate: "2027-03-01" } };
+    m.current.mockResolvedValue(draft);
+    m.invalidate.mockImplementation(async () => { const stale = { ...draft, status: "stale", revision: 2 }; m.current.mockResolvedValue(stale); return stale; });
+    m.run.mockResolvedValue({ text: "The finish date is before the start date. Please correct it.", handoffs: [] });
+    const response = await POST(request({ message: "Change dev dates: start 5 Dec 2026, finish 2 Dec 2026", conversationId: id }));
+    expect(response.status).toBe(200);
+    expect((await response.json()).command.status).toBe("stale");
+    expect(m.invalidate).toHaveBeenCalledWith(id, expect.any(String));
+    expect(m.confirm).not.toHaveBeenCalled();
+  });
+  it("prepares the next requested step after successful confirmation without executing it", async () => {
+    const draft = { id: "command", revision: 1, status: "ready", secretFields: [] };
+    m.current.mockResolvedValue(draft);
+    m.acquire.mockResolvedValue({ id, leaseId: "lease", messages: [{ role: "assistant", text: "First unlock the account", handoffs: [], nextSteps: ["Sign Aanchal out everywhere"] }] });
+    m.confirm.mockResolvedValue({ command: { ...draft, status: "succeeded", result: { text: "Account unlocked." } } });
+    m.run.mockResolvedValue({ text: "Ready to sign Aanchal out everywhere. Review the card.", handoffs: [] });
+    const response = await POST(request({ message: "confirm", conversationId: id }));
+    expect(response.status).toBe(200);
+    expect((await response.json()).messages.at(-1).text).toContain("sign Aanchal out");
+    expect(m.run.mock.calls[0][1].continuationSteps).toEqual(["Sign Aanchal out everywhere"]);
+    expect(m.confirm).toHaveBeenCalledTimes(1);
+  });
+});
+
+
+it("never advances queued work when replaying a previously completed card", async () => {
+  const previousId = "7f68eb46-0cd6-4234-8699-5b935e5bc8f2";
+  m.current.mockResolvedValue({ id: "new-command", status: "ready", revision: 1 });
+  m.acquire.mockResolvedValue({ id, leaseId: "lease", messages: [{ role: "assistant", text: "Review step two", handoffs: [], nextSteps: ["Step three"] }] });
+  m.confirm.mockResolvedValue({ command: { id: previousId, status: "succeeded", result: { text: "Step one completed." } } });
+  expect((await PATCH(request({ conversationId: id, commandId: previousId, revision: 1, decision: "confirm" }, undefined, "PATCH"))).status).toBe(200);
+  expect(m.run).not.toHaveBeenCalled();
+});
+
+
+it.each(["Remove Ana from the project", "Add Ana to the project", "The finish should be December 2 instead"])("invalidates old approval after a rejected correction: %s", async message => {
+  const draft = { id: "command", revision: 1, status: "ready", secretFields: [] };
+  m.current.mockResolvedValue(draft);
+  m.invalidate.mockImplementation(async () => { const next = { ...draft, status: "stale", revision: 2 }; m.current.mockResolvedValue(next); return next; });
+  m.run.mockResolvedValue({ text: "I need clarification of this correction.", handoffs: [] });
+  expect((await POST(request({ message, conversationId: id }))).status).toBe(200);
+  expect(m.invalidate).toHaveBeenCalled();
+});
+it("disables an old approval even when the model fails during its correction", async () => {
+  const draft = { id: "command", revision: 1, status: "ready", secretFields: [] };
+  m.current.mockResolvedValue(draft);
+  m.invalidate.mockResolvedValue({ ...draft, status: "stale", revision: 2 });
+  m.run.mockRejectedValue(new Error("Provider unavailable"));
+  expect((await POST(request({ message: "Change the finish date", conversationId: id }))).status).toBe(502);
+  expect(m.invalidate).toHaveBeenCalled();
+});
+
+it.each(["failed", "unknown", "awaiting_browser"])("retains later requested work when the first action is %s", async status => {
+  const commandId = "7f68eb46-0cd6-4234-8699-5b935e5bc8f2";
+  m.current.mockResolvedValue({ id: commandId, status: "ready", revision: 1 });
+  m.acquire.mockResolvedValue({ id, leaseId: "lease", messages: [{ role: "assistant", text: "Review first action", handoffs: [], nextSteps: ["Create the follow-up task"] }] });
+  m.confirm.mockResolvedValue({ command: { id: commandId, revision: 1, status, result: { text: "First action outcome." } } });
+  const response = await PATCH(request({ conversationId: id, commandId, revision: 1, decision: "confirm" }, undefined, "PATCH"));
+  expect(response.status).toBe(200);
+  expect((await response.json()).conversation.messages.at(-1).nextSteps).toEqual(["Create the follow-up task"]);
+  expect(m.run).not.toHaveBeenCalled();
+});
+
+it.each(["ready", "needs_input", "stale"])("keeps compound steps when typed confirm needs more input (%s)", async status => {
+  const draft = { id: "command", revision: 1, status, secretFields: ["password"], secureInputs: [{ name: "password", required: true }] };
+  m.current.mockResolvedValue(draft);
+  m.acquire.mockResolvedValue({ id, leaseId: "lease", messages: [{ role: "assistant", text: "Review first step", handoffs: [], nextSteps: ["Add the teammate to the project"] }] });
+  const response = await POST(request({ message: "confirm", conversationId: id }));
+  expect(response.status).toBe(200);
+  expect((await response.json()).messages.at(-1).nextSteps).toEqual(["Add the teammate to the project"]);
+  expect(m.run).not.toHaveBeenCalled();
 });

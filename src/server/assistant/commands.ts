@@ -27,6 +27,8 @@ type Dependencies = { identity: AssistantIdentity; authorize: () => Promise<unkn
 class DeclinedAction extends Error {}
 const labelFor = (key: string) => ({ name: "name", code: "project code", startDate: "start date (YYYY-MM-DD)", deadline: "end date (YYYY-MM-DD)", priority: "priority (low, medium, high or critical)", memberIds: "project members", assigneeId: "assignee", estimateHours: "estimated hours", qaRequired: "QA required", currentPassword: "Current password", newPassword: "New password", password: "Password" }[key] ?? key.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/Id(s)?$/, " ID$1"));
 
+const displayLabelFor = (key: string) => ({ name: "Name", username: "Username", roles: "Roles", capacityHoursPerDay: "Capacity hours per day", priority: "Priority", projectId: "Project", sprintId: "Sprint", memberIds: "Project members", addMemberIds: "Members to add", removeMemberIds: "Members to remove", assigneeId: "Assignee", estimateHours: "Estimated hours", startDate: "Start date", deadline: "End date", commitIndex: "Existing commit link to correct" }[key] ?? (referenceField(key)?.label ?? labelFor(key)).replace(/^./, letter => letter.toUpperCase()));
+
 function cleanFields(input: Record<string, unknown>, depth = 0): Record<string, unknown> {
   if (depth > 8 || Object.keys(input).length > 100) throw new AssistantError("This action is too large. Please split it into smaller steps.");
   const clean = (value: unknown): unknown => typeof value === "string" ? redactSecrets(value) : Array.isArray(value) ? value.map(v => clean(v)) : value && typeof value === "object" ? cleanFields(value as Record<string, unknown>, depth + 1) : value;
@@ -42,7 +44,8 @@ function mergeFields(before: Record<string, unknown>, patch: Record<string, unkn
   return result;
 }
 function publicPreview(command: StoredCommand): CommandPreview {
-  const { id, operation, title, revision, status, fields, missing, display, secretFields, secureInputs, browser, expiresAt, result } = command;
+  // Earlier documents omitted empty fields because Mongoose minimized nested objects.
+  const { id, operation, title, revision, status, fields = {}, missing, display, secretFields, secureInputs, browser, expiresAt, result } = command;
   return commandPreviewSchema.parse({ id, operation, title, revision, status, fields, missing, display, secretFields, secureInputs, ...(browser ? { browser } : {}), expiresAt, ...(result ? { result } : {}) });
 }
 function validation(operation: OperationDefinition, fields: Record<string, unknown>) {
@@ -67,54 +70,71 @@ export function createCommandService(deps: Dependencies) {
   };
   const current = async (conversationId: string) => { await deps.authorize(); const command = await deps.repository.current(deps.identity, conversationId); return command ? publicPreview(command) : null; };
 
+  async function invalidate(conversationId: string, reason: string): Promise<CommandPreview | null> {
+    await deps.authorize();
+    const previous = await deps.repository.current(deps.identity, conversationId);
+    if (!previous) return null;
+    if (previous.status !== "ready") return publicPreview(previous);
+    const command: StoredCommand = { ...previous, status: "stale", revision: previous.revision + 1,
+      result: { text: redactSecrets(reason) } };
+    await deps.repository.save(deps.identity, command, previous.revision);
+    return publicPreview(command);
+  }
+
   async function prepare(conversationId: string, operationId: string, patch: Record<string, unknown>, replaceDraft = false) {
     await deps.authorize();
     const operation = findOperation(operationId);
     if (operation.secretFields.some(key => key in patch)) throw new AssistantError("Enter passwords only in the secure inputs on the chat confirmation card.");
     if (JSON.stringify(patch).length > 24000) throw new AssistantError("This action is too large.");
     const previous = await deps.repository.current(deps.identity, conversationId);
+    if (previous) previous.fields ??= {}; // Legacy empty-input drafts can be repeated or replaced.
     if (previous?.status === "running") throw new AssistantError("An action is still running. Check its outcome before starting another.", 409);
     if (previous?.status === "unknown") throw new AssistantError("The last action has an uncertain outcome. Check the affected records before starting another action.", 409);
     const continuing = previous?.operation === operationId && ["needs_input", "ready", "stale"].includes(previous.status);
     const correcting = previous?.operation === operationId && previous.status === "failed";
-    const incoming = normalizeOperationInput(operation, cleanFields(patch));
-    const editTarget = ({ updateProjectAction: "projectId", updateItemAction: "itemId", updateUserAction: "userId", saveSprintAction: "sprintId", approveProposalAction: "itemId", adminEditLogAction: "logId", requestCorrectionAction: "logId", convertDependencyAction: "dependencyId", fixCommitLinkAction: "submissionId" } as Record<string, string>)[operationId];
-    const targetChanged = editTarget && previous && editTarget in incoming && incoming[editTarget] !== previous.fields[editTarget];
-    let merged: Record<string, unknown>;
     try {
-      merged = normalizeOperationInput(operation, mergeFields((continuing || correcting) && !targetChanged && !replaceDraft ? previous!.suppliedFields ?? previous!.fields : {}, incoming));
+      const incoming = normalizeOperationInput(operation, cleanFields(patch));
+      const editTarget = ({ updateProjectAction: "projectId", updateItemAction: "itemId", updateUserAction: "userId", saveSprintAction: "sprintId", approveProposalAction: "itemId", adminEditLogAction: "logId", requestCorrectionAction: "logId", convertDependencyAction: "dependencyId", fixCommitLinkAction: "submissionId" } as Record<string, string>)[operationId];
+      const targetChanged = editTarget && previous && editTarget in incoming && incoming[editTarget] !== previous.fields[editTarget];
+      let merged: Record<string, unknown>;
+      try {
+        merged = normalizeOperationInput(operation, mergeFields((continuing || correcting) && !targetChanged && !replaceDraft ? previous!.suppliedFields ?? previous!.fields : {}, incoming));
+      } catch (error) {
+        if (error instanceof OperationInputError) error.replaceDraftRequired = true;
+        throw error;
+      }
+      // Keep the last server-derived proposal key only as acceptance provenance, never as an
+      // Admin-supplied field. The context resets consent if the actual impact has changed.
+      const previousDecision = !targetChanged && previous?.fields.decision && typeof previous.fields.decision === "object" ? previous.fields.decision as Record<string, unknown> : undefined;
+      const decision = merged.decision && typeof merged.decision === "object" ? merged.decision as Record<string, unknown> : undefined;
+      const hydrationInput = operationId === "approveProposalAction" && previousDecision?.impactKey && decision ? { ...merged, decision: { ...decision, impactKey: previousDecision.impactKey } } : merged;
+      const fields = normalizeOperationInput(operation, await deps.context.hydrate(operationId, hydrationInput));
+      if (decision?.scopeConfirmed === true && fields.decision && typeof fields.decision === "object" && (fields.decision as Record<string, unknown>).scopeConfirmed === false) decision.scopeConfirmed = false;
+      const validated = validation(operation, fields);
+      validated.missing.push(...await deps.context.requirements?.(operationId, fields) ?? []);
+      // Invalid/unresolved IDs are clarification issues; inspect only fields that already have valid identifier shape.
+      const context = await deps.context.inspect(operationId, validated.fields);
+      const now = new Date();
+      const command: StoredCommand = {
+        id: continuing ? previous!.id : randomUUID(), operation: operationId, title: operation.title,
+        revision: continuing ? previous!.revision + 1 : 1, status: validated.missing.length ? "needs_input" : "ready",
+        fields: validated.fields, missing: validated.missing,
+        suppliedFields: Object.fromEntries(Object.entries(merged).filter(([key]) => key in operation.schema.shape && !operation.secretFields.includes(key))),
+        display: [...Object.entries(validated.fields).map(([key, value]) => ({ label: displayLabelFor(key), value: editTarget && Object.hasOwn(merged, key) && typeof value === "string" && !value.trim() ? "Cleared" : context.displayValues?.[key] ?? (typeof value === "string" && context.labels[value] ? context.labels[value] : Array.isArray(value) ? value.map(v => context.labels[String(v)] ?? (typeof v === "object" ? JSON.stringify(v) : String(v))).join(", ") || "None" : typeof value === "object" ? JSON.stringify(value) : String(value)) })), ...context.details ?? []],
+        secretFields: [...operation.secretFields], secureInputs: operation.secretFields.map(name => ({ name, label: labelFor(name), required: !operation.schema.shape[name]?.safeParse(undefined).success })),
+        ...(operation.browser ? { browser: operation.browser } : {}), expiresAt: new Date(now.getTime() + 10 * 60000).toISOString(),
+        ownerId: deps.identity.userId, sessionHash: deps.identity.sessionHash, conversationId, fingerprint: context.fingerprint,
+        createdAt: continuing ? previous!.createdAt : new Date(Math.max(now.getTime(), previous ? Date.parse(previous.createdAt) + 1 : 0)).toISOString(), retainedUntil: new Date(now.getTime() + 7 * 86400000).toISOString(),
+      };
+      if (!continuing && previous && ["needs_input", "ready", "stale"].includes(previous.status)) {
+        await deps.repository.save(deps.identity, { ...previous, revision: previous.revision + 1, status: "cancelled", result: { text: "Superseded by a different action. No operation was executed." } }, previous.revision);
+      }
+      await deps.repository.save(deps.identity, command, continuing ? previous!.revision : undefined);
+      return publicPreview(command);
     } catch (error) {
-      if (error instanceof OperationInputError) error.replaceDraftRequired = true;
+      if (error instanceof OperationInputError) await invalidate(conversationId, "The requested correction needs clarification. Review a fresh preview before confirming.");
       throw error;
     }
-    // Keep the last server-derived proposal key only as acceptance provenance, never as an
-    // Admin-supplied field. The context resets consent if the actual impact has changed.
-    const previousDecision = !targetChanged && previous?.fields.decision && typeof previous.fields.decision === "object" ? previous.fields.decision as Record<string, unknown> : undefined;
-    const decision = merged.decision && typeof merged.decision === "object" ? merged.decision as Record<string, unknown> : undefined;
-    const hydrationInput = operationId === "approveProposalAction" && previousDecision?.impactKey && decision ? { ...merged, decision: { ...decision, impactKey: previousDecision.impactKey } } : merged;
-    const fields = normalizeOperationInput(operation, await deps.context.hydrate(operationId, hydrationInput));
-    if (decision?.scopeConfirmed === true && fields.decision && typeof fields.decision === "object" && (fields.decision as Record<string, unknown>).scopeConfirmed === false) decision.scopeConfirmed = false;
-    const validated = validation(operation, fields);
-    validated.missing.push(...await deps.context.requirements?.(operationId, fields) ?? []);
-    // Invalid/unresolved IDs are clarification issues; inspect only fields that already have valid identifier shape.
-    const context = await deps.context.inspect(operationId, validated.fields);
-    const now = new Date();
-    const command: StoredCommand = {
-      id: continuing ? previous!.id : randomUUID(), operation: operationId, title: operation.title,
-      revision: continuing ? previous!.revision + 1 : 1, status: validated.missing.length ? "needs_input" : "ready",
-      fields: validated.fields, missing: validated.missing,
-      suppliedFields: Object.fromEntries(Object.entries(merged).filter(([key]) => key in operation.schema.shape && !operation.secretFields.includes(key))),
-      display: [...Object.entries(validated.fields).map(([key, value]) => ({ label: referenceField(key)?.label ?? (key === "commitIndex" ? "existing commit link to correct" : labelFor(key)), value: context.displayValues?.[key] ?? (typeof value === "string" && context.labels[value] ? context.labels[value] : Array.isArray(value) ? value.map(v => context.labels[String(v)] ?? (typeof v === "object" ? JSON.stringify(v) : String(v))).join(", ") || "None" : typeof value === "object" ? JSON.stringify(value) : String(value)) })), ...context.details ?? []],
-      secretFields: [...operation.secretFields], secureInputs: operation.secretFields.map(name => ({ name, label: labelFor(name), required: !operation.schema.shape[name]?.safeParse(undefined).success })),
-      ...(operation.browser ? { browser: operation.browser } : {}), expiresAt: new Date(now.getTime() + 10 * 60000).toISOString(),
-      ownerId: deps.identity.userId, sessionHash: deps.identity.sessionHash, conversationId, fingerprint: context.fingerprint,
-      createdAt: continuing ? previous!.createdAt : new Date(Math.max(now.getTime(), previous ? Date.parse(previous.createdAt) + 1 : 0)).toISOString(), retainedUntil: new Date(now.getTime() + 7 * 86400000).toISOString(),
-    };
-    if (!continuing && previous && ["needs_input", "ready", "stale"].includes(previous.status)) {
-      await deps.repository.save(deps.identity, { ...previous, revision: previous.revision + 1, status: "cancelled", result: { text: "Superseded by a different action. No operation was executed." } }, previous.revision);
-    }
-    await deps.repository.save(deps.identity, command, continuing ? previous!.revision : undefined);
-    return publicPreview(command);
   }
 
   async function confirm(conversationId: string, id: string, revision: number, secretValues: Record<string, string> = {}): Promise<CommandOutcome> {
@@ -129,6 +149,7 @@ export function createCommandService(deps: Dependencies) {
     if (!parsed.success) throw new AssistantError(parsed.error.issues.map(issue => `${String(issue.path[0] ?? "input")}: ${issue.message}`).join("; "));
     const command = await deps.repository.claim(deps.identity, conversationId, id, revision);
     if (!command) throw new AssistantError("This command is already running or its preview changed. Refresh the conversation.", 409);
+    command.fields ??= {}; // Restore empty inputs omitted by legacy persisted commands.
     const perform = async (): Promise<CommandOutcome> => {
       await deps.authorize();
       const context = await deps.context.inspect(operation.id, command.fields);
@@ -205,7 +226,13 @@ export function createCommandService(deps: Dependencies) {
     const schema = operationInputSchema(operation);
     for (const name of operation.secretFields) if (schema.properties) delete schema.properties[name];
     if (schema.required) schema.required = schema.required.filter(key => !operation.secretFields.includes(key));
-    return { operation: operation.id, title: operation.title, readOnly: !!operation.readOnly, schema, instruction: "Use only these UI inputs. Resolve record selectors from names/titles. Omit defaulted and optional fields unless supplied. For edits, prepare only the target and changed fields; the server preserves existing values. Always prepare known fields before asking for more; validation also checks conditional requirements that JSON Schema cannot express.", secureInputs: operation.secretFields.length ? "Secrets are collected only by the secure confirmation card, never ask for them in a message." : undefined };
+    const guidance: Record<string, string> = {
+      updateProjectAction: " For membership requests use addMemberIds to add people and removeMemberIds to remove people; unrelated members are preserved. Use memberIds only when the Admin explicitly requests replacing the entire membership list.",
+      addLeaveAction: " Company-wide holidays omit userId or use userId:null; personal leave selects a teammate. Do not ask which person a company holiday belongs to.",
+      updateSettingsAction: " These are global application settings. autoPauseHours controls the automatic timer pause threshold; defaultHoursPerDay sets team capacity defaults.",
+      saveSprintAction: " Sprint end and phases are calculated from ten shared working days. Ask only for the start date, never an end date.",
+    };
+    return { operation: operation.id, title: operation.title, readOnly: !!operation.readOnly, schema, instruction: "Use only these UI inputs. Resolve record selectors from names/titles. Omit defaulted and optional fields unless supplied. For edits, prepare only the target and changed fields; the server preserves existing values. Always prepare known fields before asking for more; validation also checks conditional requirements that JSON Schema cannot express." + (guidance[operationId] ?? ""), secureInputs: operation.secretFields.length ? "Secrets are collected only by the secure confirmation card, never ask for them in a message." : undefined };
   }
   async function query(operationId: string, input: Record<string, unknown>) {
     await deps.authorize();
@@ -220,6 +247,6 @@ export function createCommandService(deps: Dependencies) {
     if (JSON.stringify(data ?? null).length > 24000) return { status: "too_large", message: "Narrow the report to a smaller date range or one person/project." };
     return { status: "read_result", data, note: "Arrays are capped at 20 records. Narrow the query for more detail." };
   }
-  return { prepare, confirm, cancel, current, describe, query };
+  return { prepare, confirm, cancel, current, describe, query, invalidate };
 }
 export type CommandService = ReturnType<typeof createCommandService>;
