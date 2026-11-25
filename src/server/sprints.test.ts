@@ -96,3 +96,17 @@ it("allows an explicitly confirmed date shift and returns the child schedule upd
   m.items.mockReturnValue(lean([{ _id: "child", title: "API", assigneeId, estimateHours: 8, isProposed: false, plannedStartDate: "2026-11-30", plannedFinishDate: "2026-12-01" }]));
   expect(await validateSprintDraft(projectId, { name: "Sprint 1", startDate: "2026-12-14", rescheduleWork: true }, sprintId)).toMatchObject({ scheduleUpdates: [{ id: "child", plannedStartDate: "2026-12-14", plannedFinishDate: "2026-12-15" }] });
 });
+
+it("names overlaps and finds a free start beyond later sprints and holidays", async () => {
+  m.sprints.mockReturnValue(lean([
+    { _id: "one", name: "Sprint 0", startDate: "2026-11-23", workingDates: ["2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27", "2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"] },
+    { _id: "two", name: "Release", startDate: "2026-12-07", workingDates: ["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"] },
+  ]));
+  m.leaves.mockReturnValue(lean([{ from: "2026-12-21", to: "2026-12-21" }]));
+  await expect(validateSprintDraft(projectId, { name: "Sprint 1", startDate: dates[0] })).rejects.toThrow(/Sprint 0.*Release.*2026-12-22/);
+});
+it("does not suggest a free sprint start outside the project deadline", async () => {
+  m.project.mockReturnValue(lean({ startDate: new Date("2026-11-01"), deadline: new Date("2026-12-11") }));
+  m.sprints.mockReturnValue(lean([{ _id: "one", name: "Sprint 0", startDate: dates[0], workingDates: dates }]));
+  await expect(validateSprintDraft(projectId, { name: "Sprint 1", startDate: dates[0] })).rejects.toThrow(/Sprint 0.*no.*ten.*working.*before.*deadline/i);
+});

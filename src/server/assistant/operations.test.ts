@@ -74,6 +74,8 @@ describe("executable Admin operation registry", () => {
     { id: "saveSprintAction", fields: { projectId, name: "Sprint 1", startDate: "2026-11-26" }, defaults: { rescheduleWork: false } },
     { id: "createUserAction", fields: { name: "Sam", username: "sam", roles: ["member"] }, defaults: { capacityHoursPerDay: 8 } },
     { id: "addLeaveAction", fields: { userId: null, from: "2026-11-26", to: "2026-11-26" }, defaults: { note: "" } },
+    { id: "generatePasswordAction", fields: {}, defaults: {} },
+    { id: "exportData", fields: {}, defaults: {} },
     { id: "markReadAction", fields: {}, defaults: {} },
     { id: "pauseTimerAction", fields: {}, defaults: {} },
   ])("$id asks no extra questions when its actual UI inputs are complete", async ({ id, fields, defaults }) => {

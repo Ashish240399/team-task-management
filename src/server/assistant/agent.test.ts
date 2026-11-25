@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 import { runAssistant, type ModelReply, type AgentDependencies } from "./agent";
 import { OperationInputError } from "./operation-input";
+import { AssistantError } from "./policy";
 
 const id = "123456789012345678901234";
 function fixture(replies: ModelReply[]) {
@@ -102,7 +103,7 @@ describe("bounded assistant", () => {
   it("refuses unregistered tools and unknown arguments before reads", async () => {
     for (const call of [{ id: "x", name: "drop_database", args: {} }, { id: "x", name: "search_team", args: { query: "", actorId: "someone-else" } }]) {
       const { deps } = fixture([{ calls: [call] }]);
-      await expect(runAssistant([], deps, AbortSignal.timeout(1000))).rejects.toThrow(/unsupported|invalid/i);
+      expect((await runAssistant([], deps, AbortSignal.timeout(1000))).text).toBe("Done");
       expect(deps.reads.users).not.toHaveBeenCalled();
     }
   });
@@ -186,4 +187,171 @@ describe("bounded assistant", () => {
     expect(JSON.stringify(inputs)).toContain("invalid_action_contract");
     expect(deps.actions.query).toHaveBeenLastCalledWith("dailyReport", { date: "2026-11-26" }); expect(deps.actions.prepare).not.toHaveBeenCalled();
   });
+});
+
+
+describe("QA agent recovery", () => {
+  it("returns unsupported operation feedback to the model so a sprint can be prepared", async () => {
+    const { deps, inputs } = fixture([
+      { calls: [{ id: "wrong", name: "describe_admin_action", args: { operation: "createSprintAction" } }] },
+      { calls: [{ id: "correct", name: "prepare_admin_action", args: { operation: "saveSprintAction", fields: { projectId: id, name: "Sprint 1", startDate: "2026-12-01" } } }] },
+    ]);
+    deps.actions = { describe: vi.fn().mockImplementation((operation: string) => { if (operation === "createSprintAction") throw new AssistantError("This Admin operation is not supported."); return { readOnly: false }; }), query: vi.fn(), prepare: vi.fn().mockResolvedValue({ title: "Save sprint", status: "ready", secretFields: [], missing: [] }) };
+    expect((await runAssistant([], deps, AbortSignal.timeout(1000))).text).toMatch(/ready/i);
+    expect(JSON.stringify(inputs[1])).toContain("saveSprintAction");
+  });
+  it("recovers a settings mutation mistakenly called as a query without executing it", async () => {
+    const { deps, inputs } = fixture([
+      { calls: [{ id: "wrong", name: "run_admin_query", args: { operation: "updateSettingsAction", fields: { defaultCapacityHours: 30 } } }] },
+      { calls: [{ id: "correct", name: "prepare_admin_action", args: { operation: "updateSettingsAction", fields: { defaultCapacityHours: 30 } } }] },
+    ]);
+    deps.actions = { describe: vi.fn(), query: vi.fn().mockRejectedValue(new AssistantError("This operation requires a reviewed command; it cannot run as a query.")), prepare: vi.fn().mockResolvedValue({ title: "Update settings", status: "needs_input", missing: [{ field: "defaultCapacityHours", message: "Capacity must be at most 24 hours" }] }) };
+    expect((await runAssistant([], deps, AbortSignal.timeout(1000))).text).toContain("24 hours");
+    expect(JSON.stringify(inputs[1])).toContain("prepare_admin_action");
+  });
+  it("runs a mistakenly prepared read-only report immediately with default inputs", async () => {
+    const { deps } = fixture([
+      { calls: [{ id: "report", name: "prepare_admin_action", args: { operation: "auditLog", fields: {} } }] },
+      { text: "The latest event was a task update." },
+    ]);
+    deps.actions = { describe: vi.fn().mockReturnValue({ readOnly: true }), query: vi.fn().mockResolvedValue({ status: "read_result", data: { entries: [{ action: "update" }] } }), prepare: vi.fn() };
+    expect((await runAssistant([], deps, AbortSignal.timeout(1000))).text).toContain("latest event");
+    expect(deps.actions.query).toHaveBeenCalledWith("auditLog", {});
+    expect(deps.actions.prepare).not.toHaveBeenCalled();
+  });
+  it("explains secure confirmation without inviting typed confirm", async () => {
+    const { deps } = fixture([{ calls: [{ id: "secure", name: "prepare_admin_action", args: { operation: "createUserAction", fields: { name: "Tester" } } }] }]);
+    deps.actions = { describe: vi.fn(), query: vi.fn(), prepare: vi.fn().mockResolvedValue({ title: "Add teammate", status: "ready", secretFields: ["password"], secureInputs: [{ name: "password", required: true }], missing: [] }) };
+    const reply = await runAssistant([], deps, AbortSignal.timeout(1000));
+    expect(reply.text).toMatch(/password.*card/i);
+    expect(reply.text).not.toMatch(/reply.*confirm/i);
+  });
+  it("includes assignee names in project inspection instead of requiring an ID join", async () => {
+    const assigneeId = "abcdefabcdefabcdefabcdef";
+    const { deps, inputs } = fixture([{ calls: [{ id: "project", name: "inspect_project", args: { projectId: id } }] }, { text: "Aanchal owns the task." }]);
+    vi.mocked(deps.reads.project).mockResolvedValue({ project: { id, name: "Accounts", code: "ACC" }, items: [{ id, title: "Login", assigneeId, status: "todo" }], sprints: [], members: [{ id: assigneeId, name: "Aanchal Khandelwal" }] } as never);
+    await runAssistant([], deps, AbortSignal.timeout(1000));
+    const result = (inputs[1] as {role: string; text: string}[]).find(m => m.role === "tool")!;
+    expect(JSON.parse(result.text).items.results[0].assigneeName).toBe("Aanchal Khandelwal");
+  });
+  it("looks up the authenticated admin for me without a team search", async () => {
+    const { deps, inputs } = fixture([{ calls: [{ id: "me", name: "resolve_admin_reference", args: { kind: "users", query: "me" } }] }, { text: "Assigned to Team Lead." }]);
+    vi.mocked(deps.authorize).mockResolvedValue({ id, name: "Team Lead", username: "admin", roles: ["admin"], isAdmin: true } as never);
+    deps.resolve = vi.fn();
+    await runAssistant([], deps, AbortSignal.timeout(1000));
+    const result = (inputs[1] as {role: string; text: string}[]).find(m => m.role === "tool")!;
+    expect(JSON.parse(result.text)).toEqual([{ id, label: "Team Lead", name: "Team Lead", username: "admin", roles: ["admin"] }]);
+    expect(deps.resolve).not.toHaveBeenCalled();
+  });
+  it("keeps later actions visible when preparing the first compound step", async () => {
+    const { deps } = fixture([
+      { calls: [{ id: "plan", name: "plan_admin_actions", args: { steps: ["Create the Epsilon project", "Add the epsilon task to Epsilon"] } }] },
+      { calls: [{ id: "first", name: "prepare_admin_action", args: { operation: "createProjectAction", fields: { name: "Epsilon" } } }] },
+    ]);
+    deps.actions = { describe: vi.fn(), query: vi.fn(), prepare: vi.fn().mockResolvedValue({ title: "Create project", status: "ready", secretFields: [], missing: [] }) };
+    const reply = await runAssistant([], deps, AbortSignal.timeout(1000));
+    expect(reply.nextSteps).toEqual(["Add the epsilon task to Epsilon"]);
+    expect(reply.text).toContain("Add the epsilon task to Epsilon");
+    expect(deps.actions.prepare).toHaveBeenCalledTimes(1);
+  });
+});
+
+
+describe("faithful assistant draft input", () => {
+  it("retains an explicit out-of-range estimate rather than preparing the model's clamped number", async () => {
+    const { deps } = fixture([{ calls: [{ id: "clamped", name: "prepare_admin_action", args: { operation: "createItemAction", fields: { title: "Huge", estimateHours: 500 } } }] }]);
+    deps.actions = { describe: vi.fn(), query: vi.fn(), prepare: vi.fn().mockResolvedValue({ title: "Create task", status: "needs_input", missing: [{ field: "estimateHours", message: "The maximum estimate is 500 hours" }] }) };
+    await runAssistant([{ role: "user", text: "Create task Huge, estimate 5000 hours", handoffs: [] }], deps, AbortSignal.timeout(1000));
+    expect(deps.actions.prepare).toHaveBeenCalledWith("createItemAction", { title: "Huge", estimateHours: 5000 });
+  });
+  it("does not prepare a fabricated project name from a long message", async () => {
+    const { deps } = fixture([{ calls: [{ id: "invented", name: "prepare_admin_action", args: { operation: "createProjectAction", fields: { name: "QA-AI Long Message Testing" } } }] }]);
+    deps.actions = { describe: vi.fn(), query: vi.fn(), prepare: vi.fn().mockResolvedValue({ title: "Create project", status: "needs_input", missing: [{ field: "name", message: "What is the project name?" }] }) };
+    const reply = await runAssistant([{ role: "user", text: "Please create a project. " + "Here is some context. ".repeat(100), handoffs: [] }], deps, AbortSignal.timeout(1000));
+    expect(deps.actions.prepare).toHaveBeenCalledWith("createProjectAction", {});
+    expect(reply.text).toContain("project name");
+  });
+});
+
+
+describe("safe remaining actions", () => {
+  it("redacts credentials from queued steps as well as chat text", async () => {
+    const { deps } = fixture([
+      { calls: [{ id: "plan", name: "plan_admin_actions", args: { steps: ["Unlock account", "Reset password: private-fixture"] } }] },
+      { calls: [{ id: "first", name: "prepare_admin_action", args: { operation: "unlockAction", fields: { userId: id } } }] },
+    ]);
+    deps.actions = { describe: vi.fn(), query: vi.fn(), prepare: vi.fn().mockResolvedValue({ title: "Unlock account", status: "ready", missing: [] }) };
+    const reply = await runAssistant([], deps, AbortSignal.timeout(1000));
+    expect(JSON.stringify(reply)).not.toContain("private-fixture");
+  });
+  it.each(["Send an email to Aanchal and post it on Slack", "Slack par message bhejo"])("states unsupported messaging before collecting details: %s", async text => {
+    const { deps } = fixture([{ text: "What Slack channel and email message should I send?" }]);
+    const reply = await runAssistant([{ role: "user", text, handoffs: [] }], deps, AbortSignal.timeout(1000));
+    expect(reply.text).toMatch(/cannot send.*email.*Slack/i);
+    expect(reply.text).not.toMatch(/what.*channel/i);
+  });
+  it("recovers malformed empty-action fields before preparing a secure generation card", async () => {
+    const { deps, inputs } = fixture([
+      { calls: [{ id: "bad", name: "prepare_admin_action", args: { operation: "generatePasswordAction", fields: null } }] },
+      { calls: [{ id: "good", name: "prepare_admin_action", args: { operation: "generatePasswordAction", fields: {} } }] },
+    ]);
+    deps.actions = { describe: vi.fn(), query: vi.fn(), prepare: vi.fn().mockResolvedValue({ title: "Generate password", status: "ready", secretFields: [], missing: [] }) };
+    expect((await runAssistant([], deps, AbortSignal.timeout(1000))).text).toMatch(/ready/i);
+    expect(JSON.stringify(inputs[1])).toContain("fields: {}");
+    expect(deps.actions.prepare).toHaveBeenCalledExactlyOnceWith("generatePasswordAction", {});
+  });
+});
+
+
+describe("membership intent", () => {
+  it.each([{ message: "Add Team Lead to the Accounts project team", key: "addMemberIds" }, { message: "Remove Team Lead from the Accounts project", key: "removeMemberIds" }])("preserves $key intent when the model sends a replacement member list", async ({ message, key }) => {
+    const { deps } = fixture([
+      { calls: [{ id: "membership", name: "prepare_admin_action", args: { operation: "updateProjectAction", fields: { projectId: id, memberIds: [id] } } }] },
+      { calls: [{ id: "correct", name: "prepare_admin_action", args: { operation: "updateProjectAction", fields: { projectId: id, [key]: [id] } } }] },
+    ]);
+    deps.actions = { describe: vi.fn(), query: vi.fn(), prepare: vi.fn().mockResolvedValue({ title: "Edit project", status: "ready", missing: [] }) };
+    await runAssistant([{ role: "user", text: message, handoffs: [] }], deps, AbortSignal.timeout(1000));
+    expect(deps.actions.prepare).toHaveBeenCalledExactlyOnceWith("updateProjectAction", { projectId: id, [key]: [id] });
+  });
+});
+
+
+describe("review regressions", () => {
+  it.each([-2, -0.25, 0.5])("preserves the explicit %s hour estimate without changing its sign or decimal", async hours => {
+    const { deps } = fixture([{ calls: [{ id: "negative", name: "prepare_admin_action", args: { operation: "createItemAction", fields: { estimateHours: hours } } }] }]);
+    deps.actions = { describe: vi.fn(), query: vi.fn(), prepare: vi.fn().mockResolvedValue({ title: "Create task", status: "needs_input", missing: [{ field: "estimateHours", message: "Choose a positive estimate" }] }) };
+    await runAssistant([{ role: "user", text: `Create a task, estimate ${hours === 0.5 ? ".5" : hours} hours`, handoffs: [] }], deps, AbortSignal.timeout(1000));
+    expect(deps.actions.prepare).toHaveBeenCalledExactlyOnceWith("createItemAction", { estimateHours: hours });
+  });
+  it("preserves thousands separators instead of truncating the requested number", async () => {
+    const { deps } = fixture([{ calls: [{ id: "large", name: "prepare_admin_action", args: { operation: "createItemAction", fields: { estimateHours: 5000 } } }] }]);
+    deps.actions = { describe: vi.fn(), query: vi.fn(), prepare: vi.fn().mockResolvedValue({ title: "Create task", status: "needs_input", missing: [] }) };
+    await runAssistant([{ role: "user", text: "Create task, estimate 5,000 hours", handoffs: [] }], deps, AbortSignal.timeout(1000));
+    expect(deps.actions.prepare).toHaveBeenCalledExactlyOnceWith("createItemAction", { estimateHours: 5000 });
+  });
+  it("retains later compound steps across a read-only topic switch", async () => {
+    const { deps } = fixture([{ text: "The team has spare capacity." }]);
+    const reply = await runAssistant([{ role: "assistant", text: "Review first step", handoffs: [], nextSteps: ["Sign Aanchal out"] }, { role: "user", text: "What is the team capacity?", handoffs: [] }], deps, AbortSignal.timeout(1000));
+    expect(reply.nextSteps).toEqual(["Sign Aanchal out"]);
+  });
+  it("keeps the first queued step when continuation needs a clarification before preparing it", async () => {
+    const { deps } = fixture([{ text: "Which project should contain the task?" }]);
+    deps.continuationSteps = ["Add a task to the new project", "Assign its reviewer"];
+    const reply = await runAssistant([], deps, AbortSignal.timeout(1000));
+    expect(reply.nextSteps).toEqual(["Add a task to the new project", "Assign its reviewer"]);
+  });
+});
+
+it("clears queued steps when a natural-language cancellation cancels the draft", async () => {
+  const { deps } = fixture([{ calls: [{ id: "cancel", name: "cancel_admin_action", args: {} }] }]);
+  deps.actions = { describe: vi.fn(), query: vi.fn(), prepare: vi.fn(), cancel: vi.fn().mockResolvedValue({ title: "Create project", status: "cancelled", result: { text: "Cancelled." } }) };
+  const reply = await runAssistant([{ role: "assistant", text: "Review first action", handoffs: [], nextSteps: ["Create the task next"] }, { role: "user", text: "Stop, don't proceed", handoffs: [] }], deps, AbortSignal.timeout(1000));
+  expect(reply.nextSteps).toBeUndefined();
+  expect(reply.text).not.toContain("Next steps");
+});
+
+it("keeps pending requested steps when explaining the external messaging limit", async () => {
+  const { deps } = fixture([]);
+  const result = await runAssistant([{ role: "assistant", text: "Review first step", handoffs: [], nextSteps: ["Create a follow-up task"] }, { role: "user", text: "Send an email to Aanchal", handoffs: [] }], deps, AbortSignal.timeout(1000));
+  expect(result.nextSteps).toEqual(["Create a follow-up task"]);
 });

@@ -8,13 +8,15 @@ import { PauseButton } from "./item-actions";
 import { cn } from "@/lib/utils";
 
 export function useElapsed(startedAt: string | null | undefined, accumulatedMs = 0) {
-  const [now, setNow] = useState(() => Date.now());
+  // The first render must match SSR even when hydration happens several seconds later.
+  const [now, setNow] = useState<number | null>(null);
   useEffect(() => {
     if (!startedAt) return;
+    setNow(Date.now());
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, [startedAt]);
-  return startedAt ? accumulatedMs + Math.max(0, now - new Date(startedAt).getTime()) : 0;
+  return startedAt ? accumulatedMs + Math.max(0, (now ?? new Date(startedAt).getTime()) - new Date(startedAt).getTime()) : 0;
 }
 
 const KIND = { dev: "Working", rework: "Rework", qa: "Testing" } as const;

@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { renderToString } from "react-dom/server";
+import { hydrateRoot } from "react-dom/client";
 import { act, render, screen } from "@testing-library/react";
 const m = vi.hoisted(() => ({ running: null as { itemId: string; title: string; projectCode: string; kind: string; startedAt: string; accumulatedMs: number } | null }));
 vi.mock("./work-provider", () => ({ useWork: () => ({ running: m.running, pending: false, isBusy: () => false }) }));
@@ -23,4 +25,21 @@ it("continues after another break without counting the break itself", () => {
   expect(screen.getByText("30:10")).toBeInTheDocument();
   act(() => { vi.advanceTimersByTime(1000); });
   expect(screen.getByText("30:11")).toBeInTheDocument();
+});
+
+it("hydrates a running timer without differing server and client clock text", async () => {
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  container.innerHTML = renderToString(<TimerBar />);
+  vi.setSystemTime(new Date("2026-11-24T10:00:05Z"));
+  const errors: unknown[] = [];
+  let root!: ReturnType<typeof hydrateRoot>;
+  try {
+    await act(async () => { root = hydrateRoot(container, <TimerBar />, { onRecoverableError: error => errors.push(error) }); });
+    expect(errors).toEqual([]);
+    expect(container).toHaveTextContent("30:10");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
 });

@@ -124,3 +124,11 @@ describe("project action adapters", () => {
     await expect(operation("deleteItemAction").execute!({ itemId })).resolves.toEqual({ ok: false, error: "Admin access required." });
   });
 });
+
+it("accepts membership deltas and rejects conflicting replacements", () => {
+  const schema = operation("updateProjectAction").schema;
+  const input = { projectId, name: "Launch", priority: "high", status: "active", addMemberIds: [userId] };
+  expect(schema.safeParse(input).success).toBe(true);
+  expect(schema.safeParse({ ...input, memberIds: [userId] }).success).toBe(false);
+  expect(schema.safeParse({ ...input, removeMemberIds: [userId] }).success).toBe(false);
+});

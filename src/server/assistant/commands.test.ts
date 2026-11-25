@@ -2,9 +2,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 vi.mock("server-only", () => ({}));
-import { projectSchema, sprintSchema, scheduleFields, requestFields, changeRequestSchema, manualEntrySchema } from "@/lib/validation";
+import { projectSchema, sprintSchema, scheduleFields, requestFields, changeRequestSchema, manualEntrySchema, userSchema, userUpdateSchema } from "@/lib/validation";
 import { defineOperation } from "./operation-definition";
 import { createCommandService, type StoredCommand, type CommandRepository } from "./commands";
+import { normalizeOperationInput, operationInputSchema } from "./operation-input";
 
 const conversationId = "123456789012345678901234";
 const identity = { userId: "admin", sessionHash: "session" };
@@ -67,7 +68,7 @@ describe("conversational Admin commands", () => {
       operations: [defineOperation({ id: "project", title: "Project", schema: z.object({ projectId: z.string() }), execute: async () => ({ ok: true, data: undefined }) })],
     });
     const draft = await commands.prepare(conversationId, "project", { projectId: conversationId });
-    expect(draft.display).toEqual([{ label: "project name or code", value: "Accounts" }]);
+    expect(draft.display).toEqual([{ label: "Project", value: "Accounts" }]);
   });
 
   it("asks for exactly the missing project fields instead of opening a form or writing", async () => {
@@ -185,11 +186,14 @@ describe("conversational Admin commands", () => {
     const second = await commands.prepare(conversationId, "updateItemAction", { itemId: "B" });
     expect(second.fields).toEqual({ itemId: "B", title: "Task B", estimateHours: 8 });
   });
-  it("rejects unrecognized model fields without replacing the current draft", async () => {
+  it("invalidates a ready approval when a correction violates the operation contract", async () => {
     const commands = service();
-    const prior = await commands.prepare(conversationId, "createProjectAction", { name: "Demo" });
+    const prior = await commands.prepare(conversationId, "createProjectAction", complete);
     await expect(commands.prepare(conversationId, "createProjectAction", { unexpectedField: "incorrect" })).rejects.toThrow(/contract/i);
-    expect(await commands.current(conversationId)).toEqual(prior);
+    const invalidated = await commands.current(conversationId);
+    expect(invalidated).toMatchObject({ id: prior.id, status: "stale", revision: prior.revision + 1, fields: prior.fields });
+    await expect(commands.confirm(conversationId, prior.id, prior.revision)).rejects.toThrow();
+    expect(writes).toBe(0);
     expect((await commands.prepare(conversationId, "createProjectAction", complete)).status).toBe("ready");
   });
   it("orders a replacement command after the previous one even within the same millisecond", async () => {
@@ -313,9 +317,135 @@ describe("assistant operation input compatibility", () => {
     await expect(commands.prepare(conversationId, "nested", { name: "Proposal", range: { anotherWrongDate: "2026-11-25" } }, true)).rejects.toThrow(/contract/i);
     expect(records.get(draft.id)).toEqual(before);
     const ready = await commands.prepare(conversationId, "nested", corrected, true);
-    expect(ready.id).toBe(draft.id); expect(ready.revision).toBe(draft.revision + 1); expect(ready.status).toBe("ready");
+    expect(ready.id).toBe(draft.id); expect(ready.revision).toBe(draft.revision + 2); expect(ready.status).toBe("ready");
     expect(ready.fields).toEqual(corrected); expect(execute).not.toHaveBeenCalled();
     await expect(commands.confirm(conversationId, draft.id, draft.revision)).rejects.toThrow();
     await commands.confirm(conversationId, ready.id, ready.revision); expect(execute).toHaveBeenCalledWith(corrected);
+  });
+});
+
+
+describe("review approval safety", () => {
+  it("disables a ready preview when the assistant rejects a correction before preparation", async () => {
+    const commands = service();
+    const ready = await commands.prepare(conversationId, "createProjectAction", complete);
+    const stale = await commands.invalidate(conversationId, "The requested correction needs clarification.");
+    expect(stale).toMatchObject({ id: ready.id, status: "stale", revision: ready.revision + 1, fields: ready.fields });
+    await expect(commands.confirm(conversationId, ready.id, ready.revision)).rejects.toThrow();
+    await expect(commands.confirm(conversationId, ready.id, stale!.revision)).rejects.toThrow();
+    expect(writes).toBe(0);
+    const corrected = await commands.prepare(conversationId, "createProjectAction", { name: "Corrected" });
+    expect(corrected).toMatchObject({ status: "ready", fields: { ...complete, name: "Corrected" } });
+  });
+
+  it("does not alter completed commands or fabricate a draft when invalidating", async () => {
+    const commands = service();
+    expect(await commands.invalidate(conversationId, "Clarify")).toBeNull();
+    const ready = await commands.prepare(conversationId, "createProjectAction", complete);
+    const result = await commands.confirm(conversationId, ready.id, ready.revision);
+    expect(await commands.invalidate(conversationId, "Clarify")).toEqual(result.command);
+    expect(writes).toBe(1);
+  });
+
+  it("keeps an explicitly invalid estimate visible and unconfirmable instead of clamping it", async () => {
+    const commands = createCommandService({ identity, authorize, repository: repo,
+      context: { hydrate: async (_operation, fields) => fields, inspect: async () => ({ fingerprint, labels: {} }) },
+      operations: [defineOperation({ id: "createItemAction", title: "Create task", schema: z.object({ estimateHours: z.number().min(0.25).max(500) }).strict(), execute: async () => { writes++; return { ok: true, data: undefined }; } })],
+    });
+    const ready = await commands.prepare(conversationId, "createItemAction", { estimateHours: 4 });
+    const correction = await commands.prepare(conversationId, "createItemAction", { estimateHours: 5000 });
+    expect(correction).toMatchObject({ status: "needs_input", fields: { estimateHours: 5000 } });
+    expect(correction.missing).toEqual([expect.objectContaining({ field: "estimateHours" })]);
+    await expect(commands.confirm(conversationId, ready.id, ready.revision)).rejects.toThrow();
+    await expect(commands.confirm(conversationId, correction.id, correction.revision)).rejects.toThrow();
+    expect(writes).toBe(0);
+  });
+
+  it("uses readable display labels independently of missing-input questions", async () => {
+    const commands = createCommandService({ identity, authorize, repository: repo,
+      context: { hydrate: async (_operation, fields) => fields, inspect: async () => ({ fingerprint, labels: { [conversationId]: "Accounts" } }) },
+      operations: [defineOperation({ id: "display", title: "Display", schema: z.object({ name: z.string(), username: z.string(), roles: z.array(z.string()), capacityHoursPerDay: z.number(), priority: z.string(), projectId: z.string() }).strict() })],
+    });
+    const draft = await commands.prepare(conversationId, "display", { name: "Ana", username: "ana", roles: ["member"], capacityHoursPerDay: 8, priority: "high", projectId: conversationId });
+    expect(draft.display).toEqual([{ label: "Name", value: "Ana" }, { label: "Username", value: "ana" }, { label: "Roles", value: "member" }, { label: "Capacity hours per day", value: "8" }, { label: "Priority", value: "high" }, { label: "Project", value: "Accounts" }]);
+  });
+});
+
+
+describe("project membership input intent", () => {
+  const operation = defineOperation({ id: "updateProjectAction", title: "Edit project", schema: z.object({ projectId: z.string(), memberIds: z.array(z.string()).optional(), addMemberIds: z.array(z.string()).optional(), removeMemberIds: z.array(z.string()).optional() }).strict() });
+
+  it.each([
+    { memberIds: ["kept"], addMemberIds: ["new"] },
+    { memberIds: [], removeMemberIds: ["removed"] },
+    { addMemberIds: ["same"], removeMemberIds: ["same"] },
+  ])("rejects conflicting membership instructions before hydration: %j", fields => {
+    expect(() => normalizeOperationInput(operation, { projectId: "project", ...fields })).toThrow(/contract/i);
+  });
+
+  it("preserves additive and removal selectors without reinterpreting them as a replacement", () => {
+    const fields = { projectId: "project", addMemberIds: ["new"], removeMemberIds: ["removed"] };
+    expect(normalizeOperationInput(operation, fields)).toEqual(fields);
+    const schema = operationInputSchema(operation);
+    expect(schema.properties?.addMemberIds).toMatchObject({ description: expect.stringContaining("resolve_admin_reference kind=users") });
+    expect(schema.properties?.removeMemberIds).toMatchObject({ description: expect.stringContaining("resolve_admin_reference kind=users") });
+  });
+});
+
+
+describe("reviewing explicitly cleared fields", () => {
+  it("shows a cleared edit rather than hiding it with empty optional defaults", async () => {
+    const commands = createCommandService({ identity, authorize, repository: repo,
+      context: { hydrate: async (_operation, fields) => ({ description: "Old description", ...fields }), inspect: async () => ({ fingerprint, labels: {} }) },
+      operations: [defineOperation({ id: "updateProjectAction", title: "Edit project", schema: z.object({ projectId: z.string(), description: z.string().default("") }).strict() })],
+    });
+    const draft = await commands.prepare(conversationId, "updateProjectAction", { projectId: "project", description: "" });
+    expect(draft.fields.description).toBe("");
+    expect(draft.display).toContainEqual({ label: "Description", value: "Cleared" });
+  });
+});
+
+
+describe("single role input compatibility", () => {
+  function userCommands(operationId: "createUserAction" | "updateUserAction") {
+    const create = operationId === "createUserAction";
+    const operation = defineOperation({ id: operationId, title: "Save teammate",
+      schema: create ? userSchema.strict() : userUpdateSchema.extend({ userId: z.string() }).strict(),
+      ...(create ? { mode: "secure" as const, secretFields: ["password"] } : {}),
+      execute: async () => { writes++; return { ok: true, data: undefined }; },
+    });
+    const commands = createCommandService({ identity, authorize, repository: repo,
+      context: { hydrate: async (_operation, fields) => fields, inspect: async () => ({ fingerprint, labels: {} }) },
+      operations: [operation],
+    });
+    return { commands, operation, fields: create ? { name: "Ana", username: "ana" } : { userId: conversationId, name: "Ana" } };
+  }
+
+  it.each(["createUserAction", "updateUserAction"] as const)("%s accepts a recognized single role without asking about arrays", async operationId => {
+    const { commands, fields } = userCommands(operationId);
+    const draft = await commands.prepare(conversationId, operationId, { ...fields, roles: "member" });
+    expect(draft.status).toBe("ready");
+    expect(draft.missing).toEqual([]);
+    expect(draft.fields.roles).toEqual(["member"]);
+    const qa = await commands.prepare(conversationId, operationId, { roles: "qa" });
+    expect(qa.status).toBe("ready");
+    expect(qa.fields.roles).toEqual(["qa"]);
+    expect(writes).toBe(0);
+  });
+
+  it.each(["admin", "member, qa", "member and qa", "Member", ""])("does not infer a recognized role from %j", async roles => {
+    const { commands, fields, operation } = userCommands("createUserAction");
+    expect(normalizeOperationInput(operation, { roles })).toEqual({ roles });
+    const draft = await commands.prepare(conversationId, "createUserAction", { ...fields, roles });
+    expect(draft).toMatchObject({ status: "needs_input", fields: { roles } });
+    expect(draft.missing).toEqual(expect.arrayContaining([expect.objectContaining({ field: "roles" })]));
+    expect(writes).toBe(0);
+  });
+
+  it("preserves explicit role arrays and leaves other schema fields untouched", () => {
+    const { operation } = userCommands("createUserAction");
+    expect(normalizeOperationInput(operation, { roles: ["member", "qa"] })).toEqual({ roles: ["member", "qa"] });
+    const textRole = defineOperation({ id: "textRole", title: "Text role", schema: z.object({ roles: z.string(), members: z.array(z.enum(["member", "qa"])) }).strict() });
+    expect(normalizeOperationInput(textRole, { roles: "member", members: "qa" })).toEqual({ roles: "member", members: "qa" });
   });
 });
