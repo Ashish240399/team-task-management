@@ -3,7 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Dialog as DialogPrimitive } from "radix-ui";
 
-const navigation = vi.hoisted(() => ({ refresh: vi.fn() }));
+const navigation = vi.hoisted(() => ({ refresh: vi.fn(), login: vi.fn(), pathname: "/projects" }));
+vi.mock("next/navigation", () => ({ usePathname: () => navigation.pathname }));
+vi.mock("@/lib/session-navigation", () => ({ redirectToLogin: navigation.login }));
 vi.mock("@/lib/build-version", () => ({ APP_VERSION: "build-a" }));
 vi.mock("@/lib/deployment-refresh", async original => ({ ...await original<typeof import("@/lib/deployment-refresh")>(), refreshDeployment: navigation.refresh }));
 import { DeploymentUpdates } from "./deployment-updates";
@@ -13,6 +15,7 @@ const response = (version: unknown) => Response.json({ version });
 beforeEach(() => {
   vi.stubEnv("NODE_ENV", "production");
   vi.clearAllMocks();
+  navigation.pathname = "/projects";
   window.history.replaceState(null, "", "/projects?status=active#sprints");
   sessionStorage.clear();
   vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
@@ -27,11 +30,44 @@ async function initialCheck() {
   expect(network).toHaveBeenCalledTimes(1);
 }
 
-it("keeps current users in place and requests only an uncached public version", async () => {
+it("keeps current users in place and requests an uncached authenticated version", async () => {
   await initialCheck();
-  expect(network).toHaveBeenCalledWith("/api/app-version", expect.objectContaining({ cache: "no-store", credentials: "omit", signal: expect.any(AbortSignal) }));
+  expect(network).toHaveBeenCalledWith("/api/app-version", expect.objectContaining({ cache: "no-store", credentials: "same-origin", signal: expect.any(AbortSignal) }));
   expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   expect(navigation.refresh).not.toHaveBeenCalled();
+});
+it("leaves login accessible without making authenticated requests", () => {
+  navigation.pathname = "/login";
+  render(<DeploymentUpdates />);
+  expect(network).not.toHaveBeenCalled();
+});
+it("sends an expired API session to login without showing an update popup", async () => {
+  network.mockResolvedValue(new Response(null, { status: 401 }));
+  await initialCheck();
+  expect(navigation.login).toHaveBeenCalled();
+  expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+});
+it("signs out at the reported cutoff even while idle and hidden", async () => {
+  vi.useFakeTimers();
+  network.mockImplementation(async () => Response.json({ version: "build-a", sessionExpiresAt: Date.now() + 10_000, serverNow: Date.now() }));
+  await initialCheck();
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  await act(async () => { await vi.advanceTimersByTimeAsync(9999); });
+  expect(navigation.login).not.toHaveBeenCalled();
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  expect(navigation.login).toHaveBeenCalledTimes(1);
+});
+it.each([-3_600_000, 3_600_000])("uses the server's cutoff delay when the device clock differs by %sms", async skew => {
+  vi.useFakeTimers();
+  const serverNow = new Date("2026-11-26T01:29:50Z").getTime();
+  vi.setSystemTime(serverNow + skew);
+  network.mockImplementation(async () => Response.json({ version: "build-a", sessionExpiresAt: new Date("2026-11-26T01:30:00Z").getTime(), serverNow }));
+  await initialCheck();
+  expect(navigation.login).not.toHaveBeenCalled();
+  await act(async () => { await vi.advanceTimersByTimeAsync(9999); });
+  expect(navigation.login).not.toHaveBeenCalled();
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  expect(navigation.login).toHaveBeenCalledTimes(1);
 });
 it("automatically refreshes a stale initial load once", async () => {
   network.mockResolvedValue(response("build-b"));

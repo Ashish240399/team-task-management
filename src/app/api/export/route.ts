@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { sessionUnauthorized } from "@/lib/session-response";
 import mongoose from "mongoose";
 import { connectDb } from "@/server/db";
 import { getCurrentUser } from "@/server/auth";
@@ -7,7 +8,8 @@ import { audit } from "@/server/audit";
 /** §5.16 "Export all data (JSON)". Admin only. Password hashes/ciphertexts and sessions are left out. */
 export async function GET() {
   const me = await getCurrentUser();
-  if (!me?.isAdmin) return NextResponse.json({ error: "Only the admin can export data." }, { status: 403 });
+  if (!me) return sessionUnauthorized();
+  if (!me.isAdmin) return NextResponse.json({ error: "Only the admin can export data." }, { status: 403 });
   await connectDb();
   const db = mongoose.connection.db!;
   const names = (await db.listCollections().toArray()).map((c) => c.name).filter((n) => !["sessions", "pushsubscriptions"].includes(n) && !n.toLowerCase().startsWith("assistant"));

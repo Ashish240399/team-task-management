@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 const m = vi.hoisted(() => ({ actor: vi.fn(), session: vi.fn(), user: vi.fn(), cookie: vi.fn() }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: m.cookie }) }));
-vi.mock("@/server/auth", () => ({ adminActor: m.actor }));
+vi.mock("@/server/auth", () => ({ adminActor: m.actor, getCurrentUser: m.actor }));
 vi.mock("@/server/models", () => ({ Session: { exists: m.session }, User: { exists: m.user } }));
 import { assistantIdentity, verifyAssistantIdentity } from "./identity";
 import { hashToken } from "@/lib/domain/session";
@@ -12,6 +12,12 @@ it("binds chats to a hashed server cookie, never a supplied actor", async () => 
   m.cookie.mockReturnValue({ value: "session-cookie" });
   expect(await assistantIdentity()).toEqual({ userId: "admin", sessionHash: hashToken("session-cookie") });
   expect(m.session).toHaveBeenCalledWith(expect.objectContaining({ userId: "admin", tokenHash: hashToken("session-cookie"), expiresAt: { $gt: expect.any(Date) } }));
+});
+it("returns authentication failure for a signed-out user and permission failure for a non-admin", async () => {
+  m.actor.mockResolvedValue(null);
+  await expect(assistantIdentity()).rejects.toMatchObject({ status: 401 });
+  m.actor.mockResolvedValue({ id: "member", isAdmin: false });
+  await expect(assistantIdentity()).rejects.toMatchObject({ status: 403 });
 });
 it("rejects an expired/forced-out session despite a cached actor", async () => {
   m.session.mockResolvedValue(null);

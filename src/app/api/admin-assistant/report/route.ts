@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { UserError } from "@/server/auth";
+import { sessionUnauthorized } from "@/lib/session-response";
 import { connectDb } from "@/server/db";
 import { AssistantConversation } from "@/server/assistant/models";
 import { assistantIdentity, verifyAssistantIdentity } from "@/server/assistant/identity";
@@ -35,7 +36,7 @@ export async function GET(request: Request) {
     const encodedFilename = encodeURIComponent(download.filename).replace(/'/g, "%27");
     return new Response(download.content, { headers: { ...headers, "content-type": "text/csv;charset=utf-8", "content-disposition": `attachment; filename="${asciiFilename}"; filename*=UTF-8''${encodedFilename}` } });
   } catch (error) {
-    if (error instanceof AssistantError) return errorResponse(error.message, error.status);
+    if (error instanceof AssistantError) return error.status === 401 ? sessionUnauthorized(error.message) : errorResponse(error.message, error.status);
     if (error instanceof UserError) return errorResponse(error.message, 403);
     if (error instanceof z.ZodError) return errorResponse("This report request is invalid. Prepare and confirm the report again.", 400);
     return errorResponse("The report download could not be completed. Please try again.", 502);

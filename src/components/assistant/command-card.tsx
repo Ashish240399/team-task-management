@@ -1,4 +1,5 @@
 "use client";
+import { authenticatedFetch } from "@/lib/api-client";
 
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -107,7 +108,7 @@ function BrowserDownload({ csv, conversationId, commandId }: { csv: boolean; con
     inFlight.current = true; setBusy(true); setError("");
     let url: string | undefined;
     try {
-      const response = await fetch(endpoint, { cache: "no-store", credentials: "same-origin" });
+      const response = await authenticatedFetch(endpoint, { cache: "no-store", credentials: "same-origin" });
       if (!response.ok) throw new Error("Download failed");
       url = URL.createObjectURL(await response.blob());
       const link = document.createElement("a");

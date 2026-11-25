@@ -34,6 +34,13 @@ let records: Map<string, StoredCommand>;
 const request = (body: unknown, method = "POST") => new Request("https://team.invalid/api/admin-assistant", { method, headers: { origin: "https://team.invalid", "content-type": "application/json" }, body: JSON.stringify(body) });
 const scriptedPrepare = (fields: Record<string, unknown>, callId: string) => ({ calls: [{ id: callId, name: "prepare_admin_action", args: { operation: "createProjectAction", fields } }] });
 
+it("clears the cookie when the Assistant detects an ended session", async () => {
+  h.identity.mockRejectedValue(new AssistantError("Session ended", 401));
+  const response = await GET();
+  expect(response.status).toBe(401);
+  expect(response.headers.get("set-cookie")).toContain("tt_session=");
+});
+
 beforeEach(() => {
   vi.resetAllMocks();
   vi.stubEnv("ADMIN_ASSISTANT_ENABLED", "true"); vi.stubEnv("OPENAI_API_KEY", "fixture-only"); vi.stubEnv("OPENAI_MODEL", "fixture-model");

@@ -37,6 +37,7 @@ const sessionSchema = new Schema(
   {
     userId: { type: ObjectId, ref: "User", required: true, index: true },
     tokenHash: { type: String, required: true, unique: true },
+    authVersion: { type: Number, default: 1 },
     userAgent: String,
     expiresAt: { type: Date, required: true },
   },

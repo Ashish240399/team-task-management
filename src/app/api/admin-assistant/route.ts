@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { sessionUnauthorized } from "@/lib/session-response";
 import { chatRequestSchema, conversationIdSchema, redactSecrets } from "@/lib/assistant/contracts";
 import { UserError } from "@/server/auth";
 import { projectCards, usersAdmin, projectDetail, itemDetail } from "@/server/queries";
@@ -23,7 +24,7 @@ const json = (body: unknown, status = 200) => Response.json(body, { status, head
 async function respond(work: () => Promise<Response>) {
   try { return await work(); }
   catch (error) {
-    if (error instanceof AssistantError) return json({ error: error.message }, error.status);
+    if (error instanceof AssistantError) return error.status === 401 ? sessionUnauthorized(error.message) : json({ error: error.message }, error.status);
     if (error instanceof UserError) return json({ error: error.message }, 403);
     if (error instanceof z.ZodError || error instanceof SyntaxError) return json({ error: "Please check your message and start a new chat if needed." }, 400);
     // Provider and DB errors can include prompts, keys or records. Never echo or log raw exceptions here.

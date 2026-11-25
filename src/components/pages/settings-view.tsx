@@ -1,4 +1,5 @@
 "use client";
+import { authenticatedFetch } from "@/lib/api-client";
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -31,7 +32,7 @@ function ExportButton() {
   const go = async () => {
     setBusy(true);
     try {
-      const res = await fetch("/api/export");
+      const res = await authenticatedFetch("/api/export");
       if (!res.ok) throw new Error(String(res.status));
       const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "teamtrack-backup.json";
       const url = URL.createObjectURL(await res.blob());

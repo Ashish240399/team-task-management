@@ -5,14 +5,12 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { loginAction } from "@/app/actions/auth";
 
 export function LoginForm({ next = "/" }: { next?: string }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [remember, setRemember] = useState(true);
   const [show, setShow] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -28,7 +26,7 @@ export function LoginForm({ next = "/" }: { next?: string }) {
             if (!username.trim() || !password) return setError("Enter your username and password.");
             setError(null);
             start(async () => {
-              const r = await loginAction({ username, password, remember, next });
+              const r = await loginAction({ username, password, remember: true, next });
               if (r && !r.ok) setError(r.error);
             });
           }}
@@ -47,10 +45,7 @@ export function LoginForm({ next = "/" }: { next?: string }) {
               </Button>
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            <Checkbox id="remember" checked={remember} onCheckedChange={(v) => setRemember(v === true)} />
-            <Label htmlFor="remember" className="font-normal">Keep me signed in on this device (7 days)</Label>
-          </div>
+          <p className="text-sm text-muted-foreground">Your session expires at the next 7:00 AM IST. Sign in again after that time.</p>
           <Button type="submit" size="lg" className="h-11 w-full" loading={pending}>
             Sign in
           </Button>
