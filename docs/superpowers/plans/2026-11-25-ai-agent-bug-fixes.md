@@ -70,3 +70,9 @@ Files: src/server/assistant/agent.ts, tools.ts, store.ts, src/app/api/admin-assi
 - `git diff --check`: passed.
 - Remote dev re-fetched before publication: still cb444f7, no base changes.
 - Independent review: all material findings addressed with observed failing regressions and passing focused/final runs; no deferred minor findings.
+
+## Pull request
+
+[PR #1 — agent chat and action preview fixes](https://github.com/Ashish240399/team-task-management/pull/1) targets `dev`. The worktree is retained for feedback.
+
+The first Vercel check could not associate the automatically configured local Git author with a GitHub account. The follow-up documentation commit uses the authenticated owner's GitHub noreply identity for author/committer attribution; application code and the verified test tree are unchanged.
