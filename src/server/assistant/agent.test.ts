@@ -415,6 +415,7 @@ it("recovers reference questions before validating summary wording", async () =>
 
 it.each([
   { request: "Set the default hours per day to 30", field: "defaultHoursPerDay", modelValue: 16, supplied: 30 },
+  { request: "Set the default hours per day to 30.", field: "defaultHoursPerDay", modelValue: 16, supplied: 30 },
   { request: "Set auto-pause to 100 hours", field: "autoPauseHours", modelValue: 24, supplied: 100 },
   { request: "Set the deadline buffer to -2 days", field: "deadlineBufferDays", modelValue: 0, supplied: -2 },
 ])("retains the explicit numeric setting in $request", async ({ request, field, modelValue, supplied }) => {
@@ -463,4 +464,21 @@ it.each(["Please go ahead and unlock Aanchal's account", "Find Aanchal and unloc
   deps.actions = { describe: vi.fn(), query: vi.fn(), prepare: vi.fn().mockResolvedValue({ title: "Unlock account", status: "ready", missing: [] }) };
   expect((await runAssistant([{ role: "user", text, handoffs: [] }], deps, AbortSignal.timeout(1000))).text).toContain("Ready to unlock account");
   expect(deps.actions.prepare).toHaveBeenCalledTimes(1);
+});
+
+
+it("omits unrelated model-invented settings from an explicit single-setting update", async () => {
+  const { deps } = fixture([{ calls: [{ id: "settings", name: "prepare_admin_action", args: { operation: "updateSettingsAction", fields: { defaultHoursPerDay: 6, autoPauseHours: 8, deadlineBufferDays: 0, overEstimateRemainderPct: 0, withinEstimateTolerancePct: 0, defaultWorkDays: [1, 2, 3, 4, 5, 6] } } }] }]);
+  deps.actions = { describe: vi.fn(), query: vi.fn(), prepare: vi.fn().mockResolvedValue({ title: "Update settings", status: "ready", missing: [] }) };
+  await runAssistant([{ role: "user", text: "Set the default hours per day to 6", handoffs: [] }], deps, AbortSignal.timeout(1000));
+  expect(deps.actions.prepare).toHaveBeenCalledWith("updateSettingsAction", { defaultHoursPerDay: 6 });
+});
+
+
+it("retains an explicitly requested working-week change alongside numeric settings", async () => {
+  const fields = { defaultHoursPerDay: 6, defaultWorkDays: [1, 2, 3, 4, 5, 6] };
+  const { deps } = fixture([{ calls: [{ id: "settings", name: "prepare_admin_action", args: { operation: "updateSettingsAction", fields } }] }]);
+  deps.actions = { describe: vi.fn(), query: vi.fn(), prepare: vi.fn().mockResolvedValue({ title: "Update settings", status: "ready", missing: [] }) };
+  await runAssistant([{ role: "user", text: "Set default hours per day to 6 and default work days to Monday through Saturday", handoffs: [] }], deps, AbortSignal.timeout(1000));
+  expect(deps.actions.prepare).toHaveBeenCalledWith("updateSettingsAction", fields);
 });

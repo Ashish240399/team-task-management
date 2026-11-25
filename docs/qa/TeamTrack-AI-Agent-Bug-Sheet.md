@@ -4,7 +4,7 @@ Tested 25 Nov 2026 on `teamtrack-inky-three.vercel.app` (production, `OPENAI_MOD
 
 **Test data created** (all prefixed `QA-AI`): projects **QA-AI Alpha** (`QAAI1`) and **QA-AI Epsilon** (`QAAI5`), sprint **QA-AI Sprint 1**, task **QA-AI login page** with one comment, user **qaai-tester** (deactivated). Aanchal was added as a member of QA-AI Alpha, and QA-AI Alpha's deadline was moved to 15 Jan 2027. The assistant cannot delete projects, so remove these from the UI or database when you are done.
 
-**Fix status, 25 Nov 2026:** 26 **Fixed** in code with automated regression evidence; 2 **Partly fixed** (AI-17, AI-24) require live-model reproduction/retest. Fixed does not mean independently verified in production. The original observations below are retained as historical QA evidence. See the fix-pass ledger at the end.
+**Fix status, 25 Nov 2026:** 27 **Fixed** in code with automated regression evidence; 1 **Partly fixed** (AI-17) require live-model reproduction/retest. Fixed does not mean independently verified in production. The original observations below are retained as historical QA evidence. See the fix-pass ledger at the end.
 
 Scenario IDs in brackets (for example `[C5b]`) refer to the test log at the end.
 
@@ -39,7 +39,7 @@ Scenario IDs in brackets (for example `[C5b]`) refer to the test log at the end.
 | AI-21 | Low | Input | Empty message error tells you to start a new chat | Fixed |
 | AI-22 | Low | Command card | Card shows raw field names and empty rows | Fixed |
 | AI-23 | Low | Sprints | Sprint overlap message doesn't say which sprint or which date is free | Fixed |
-| AI-24 | Low | Tone | Assistant guesses a teammate's gender from their name | Partly fixed |
+| AI-24 | Low | Tone | Assistant guesses a teammate's gender from their name | Fixed |
 | AI-25 | Low | UI | Greeting reads "What can I help with, Team?" | Fixed |
 | AI-26 | Low | UI | React hydration error #418 on /assistant | Fixed |
 | AI-27 | Low | Drafts | Assistant asks about schema details ("roles expects an array") and optional fields | Fixed |
@@ -258,7 +258,7 @@ Base: `origin/dev` at `cb444f7`. Branch: `codex/TASK-027-qa-bug-sheet-fixes`. Th
 | AI-21 | Fixed | Empty messages return `Enter a message.` before conversation storage or model use. Other malformed requests get bounded input guidance. Route tests. |
 | AI-22 | Fixed | Cards use readable labels, omit empty optional rows and explicitly show cleared edit values. Zero, false and None remain visible. Command-service and command-card tests. |
 | AI-23 | Fixed | Sprint overlap errors name conflicts/ranges and suggest the earliest later free working start that fits holidays, all other sprints and the deadline. If no ten-day window fits, the reason is explicit. Sprint tests. |
-| AI-24 | Partly fixed | The prompt requires a person's name or they/them instead of inferring gender. This is a linguistic policy change; scripted model tests cannot demonstrate production compliance. Live retest remains required. |
+| AI-24 | Fixed | A prompt alone still failed in the live capacity report. A bounded final-prose check now asks for one neutral rewrite, forbids action tools during that rewrite, and rejects repeated invalid wording. Quoted titles/apostrophes and reference-recovery interactions have regressions. The deployed capacity report used Aanchal's name with correct capacity numbers. |
 | AI-25 | Fixed | Greeting uses the full display name, including Team Lead. Assistant-view regression. |
 | AI-26 | Fixed | Reproduced an actual React hydration failure from the running timer rendering different server/client clocks. Initial markup is deterministic and updates on mount. Timer-bar SSR/hydration regression; a production browser pass is still needed to rule out additional causes. |
 | AI-27 | Fixed | Known singleton role literals normalize to the role array required by the app; unknown/comma-separated roles remain invalid. Input descriptions and agent recovery avoid exposing schema questionnaires and optional defaults. Command-service create/update tests. |
@@ -275,7 +275,7 @@ Base: `origin/dev` at `cb444f7`. Branch: `codex/TASK-027-qa-bug-sheet-fixes`. Th
 
 ### Verification and limits
 
-Final verification: `npm test` **1,288 passed across 124 files**; `npm run lint`, `npm run build`, standalone `npm run typecheck` after build and `git diff --check` all passed. Independent review findings received regression fixes; no minor findings were deferred. No deployment, database migration, production mutation, credential reveal or live model evaluation was performed. Four partly fixed entries remain explicitly identified above; the linguistic fixes and original browser scenarios require live retesting against the deployed PR preview.
+Initial implementation verification (before authenticated preview testing): `npm test` **1,288 passed across 124 files**; `npm run lint`, `npm run build`, standalone `npm run typecheck` after build and `git diff --check` all passed. Independent review findings received regression fixes; no minor findings were deferred. No deployment, database migration, production mutation, credential reveal or live model evaluation was performed. Four partly fixed entries remain explicitly identified above; the linguistic fixes and original browser scenarios require live retesting against the deployed PR preview.
 
 
 ### Authenticated preview retest · 25 Nov 2026
@@ -296,3 +296,12 @@ Final verification: `npm test` **1,288 passed across 124 files**; `npm run lint`
 - AI-17 first claimed the existing sprint was missing. A project inspection proved it exists; replay then prepared the correct task dates, 2–3 December 2026, without changing sprint dates. This inconsistent initial lookup remains a live reliability limitation pending the fresh-session retest.
 - Other live checks passed: adding Team Lead preserved Aanchal and showed added/kept deltas; rejected date correction revoked the old approval; 5,000 hours was rejected without clamping; the capacity starter knew the Admin's team; the audit log returned five entries immediately with no report approval; full-name greeting rendered without browser console errors.
 - Final follow-up verification: **1,313 tests passed across 124 files**; lint, production build, typecheck and diff checks passed. Every new behavior guard had an observed failing regression. Review findings received their own red-to-green fixes. Updated-deployment retests for the last changes are pending.
+
+
+### Reviewed deployment rechecks
+
+On `c8606a3`, a fresh session prepared the original Hinglish task request on its first attempt with the correct task dates, 2–3 December, and no sprint change. AI-17 remains partly fixed because an earlier mixed-topic chat falsely reported the existing sprint missing; a successful fresh retry does not establish that this lookup is reliable in longer chats.
+
+The same deployed preview now retained the 30-hour setting and blocked confirmation, showed sign-out as the queued step after unlock, and reported 80 hours capacity / 5 hours remaining work / 75 hours available with neutral wording. Account actions were canceled without execution. Empty cancel/confirm decisions gave local guidance; email/Slack requests stated the capability boundary immediately. No browser console errors or warnings were observed.
+
+The blocked settings card revealed model-invented values for other settings when compared with the Settings page. The final narrow patch canonicalizes complete simple numeric setting sentences to only their requested field; server hydration restores other current settings. Compound settings requests, current-value descriptions and corrections remain intact. Invented defaults, combined working-week requests and terminal punctuation all received observed red-to-green regressions. Final suite: **1,316 passed across 124 files**, with lint, build, typecheck and diff checks passing. Live verification of this last narrow patch is pending.

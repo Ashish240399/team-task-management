@@ -11,8 +11,9 @@ function faithfulFields(operation: string, fields: Record<string, unknown>, hist
   const supplied = history.filter(message => message.role === "user");
   const latest = supplied.at(-1)?.text ?? "";
   const result = { ...fields };
-  const numeric = "([+-]?(?:\\d+(?:,\\d{3})*(?:\\.\\d+)?|\\.\\d+)(?:[eE][+-]?\\d+)?)(?![\\w.,/])";
-  if (operation === "updateSettingsAction" && [...latest.matchAll(new RegExp("(?<![\\w.,/+-])" + numeric, "g"))].length === 1) {
+  const numericValue = "([+-]?(?:\\d+(?:,\\d{3})*(?:\\.\\d+)?|\\.\\d+)(?:[eE][+-]?\\d+)?)";
+  const numeric = numericValue + "(?![\\w.,/])";
+  if (operation === "updateSettingsAction") {
     const names: Record<string, string> = {
       defaultHoursPerDay: "default\\s+(?:hours?\\s+per\\s+day|daily\\s+hours?)",
       autoPauseHours: "auto[ -]?pause(?:\\s+(?:hours?|threshold))?",
@@ -21,8 +22,9 @@ function faithfulFields(operation: string, fields: Record<string, unknown>, hist
       withinEstimateTolerancePct: "within[ -]?estimate\\s+tolerance(?:\\s+(?:percent(?:age)?|pct))?",
     };
     for (const [key, name] of Object.entries(names)) {
-      const explicit = latest.match(new RegExp("\\b(?:" + name + ")\\s*(?:to|at|[:=])?\\s*" + numeric, "i"))?.[1];
-      if (explicit !== undefined && Number.isFinite(Number(explicit.replaceAll(",", "")))) result[key] = Number(explicit.replaceAll(",", ""));
+      // A complete single-setting sentence is safe to canonicalize; compound requests remain intact.
+      const explicit = latest.match(new RegExp("^\\s*(?:please\\s+)?(?:set|change|update|make)\\s+(?:the\\s+)?(?:" + name + ")\\s*(?:to|at|[:=])?\\s*" + numericValue + "\\s*(?:hours?|days?|%|percent(?:age)?)?[.!]?\\s*$", "i"))?.[1];
+      if (explicit !== undefined && Number.isFinite(Number(explicit.replaceAll(",", "")))) return { [key]: Number(explicit.replaceAll(",", "")) };
     }
   }
   if (operation === "updateProjectAction" && Array.isArray(result.memberIds) && /^\s*(?:please\s+)?add\b/i.test(latest) && /\b(?:project|team|members?)\b/i.test(latest) && result.addMemberIds === undefined && result.removeMemberIds === undefined) {
