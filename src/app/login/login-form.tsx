@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { loginAction } from "@/app/actions/auth";
+import { ThemeSelector } from "@/components/theme-selector";
 
 export function LoginForm({ next = "/" }: { next?: string }) {
   const [username, setUsername] = useState("");
@@ -16,6 +17,8 @@ export function LoginForm({ next = "/" }: { next?: string }) {
   const [pending, start] = useTransition();
 
   return (
+    <>
+    <div className="fixed right-4 top-4"><ThemeSelector /></div>
     <Card>
       <CardContent>
         <form
@@ -53,5 +56,6 @@ export function LoginForm({ next = "/" }: { next?: string }) {
         </form>
       </CardContent>
     </Card>
+    </>
   );
 }

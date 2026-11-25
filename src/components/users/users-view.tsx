@@ -1,5 +1,6 @@
 "use client";
 import { MissingHint } from "@/components/missing-hint";
+import { AccountDialog } from "@/components/shell/account-dialog";
 import { useEffect, useState, useTransition } from "react";
 import { useBusy } from "@/hooks/use-busy";
 import Link from "next/link";
@@ -28,20 +29,22 @@ export function UsersView({ users, me }: { users: U[]; me: string }) {
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<U | null>(null);
   const [resetting, setResetting] = useState<U | null>(null);
+  const [ownAccount, setOwnAccount] = useState<string | null>(null);
   return (
     <>
       <div className="mb-4 flex justify-end"><Button onClick={() => setCreating(true)}><UserPlus />Add person</Button></div>
       <div className="grid gap-3 md:grid-cols-2">
-        {users.map((u) => <UserCard key={u.id} u={u} me={me} onEdit={() => setEditing(u)} onReset={() => setResetting(u)} />)}
+        {users.map((u) => <UserCard key={u.id} u={u} me={me} onEdit={() => setEditing(u)} onReset={() => setResetting(u)} onChangeOwn={() => setOwnAccount(u.username)} />)}
       </div>
       {creating && <UserDialog onClose={() => setCreating(false)} />}
       {editing && <UserDialog user={editing} onClose={() => setEditing(null)} />}
       {resetting && <ResetDialog user={resetting} onClose={() => setResetting(null)} />}
+      {ownAccount !== null && <AccountDialog username={ownAccount} mode="password" onClose={() => setOwnAccount(null)} />}
     </>
   );
 }
 
-function UserCard({ u, me, onEdit, onReset }: { u: U; me: string; onEdit: () => void; onReset: () => void }) {
+function UserCard({ u, me, onEdit, onReset, onChangeOwn }: { u: U; me: string; onEdit: () => void; onReset: () => void; onChangeOwn: () => void }) {
   const [pw, setPw] = useState<string | null>(null);
   const { run, isBusy, busy } = useBusy();
   const isAdmin = u.roles.includes("admin");
@@ -91,6 +94,7 @@ function UserCard({ u, me, onEdit, onReset }: { u: U; me: string; onEdit: () => 
             {u.locked && <Badge variant="destructive"><Lock />Locked</Badge>}
           </div>
         </div>
+        {isAdmin && u.id === me && <Button variant="outline" size="sm" onClick={onChangeOwn}><KeyRound />Change password</Button>}
         {!isAdmin && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label={`Actions for ${u.name}`}><MoreHorizontal /></Button></DropdownMenuTrigger>

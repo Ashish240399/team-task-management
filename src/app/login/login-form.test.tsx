@@ -7,6 +7,10 @@ vi.mock("@/app/actions/auth", () => ({ loginAction: login }));
 import { LoginForm } from "./login-form";
 
 describe("LoginForm", () => {
+  it("offers the theme selector before sign-in", () => {
+    render(<LoginForm />);
+    expect(screen.getByRole("button", { name: "Change theme" })).toBeInTheDocument();
+  });
   it("BUG-35 Sign in is enabled and says what's missing", async () => {
     render(<LoginForm />);
     const btn = screen.getByRole("button", { name: "Sign in" });

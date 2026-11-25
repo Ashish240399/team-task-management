@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { act, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 const m = vi.hoisted(() => ({ unread: vi.fn() }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/notifications" }));
 vi.mock("@/app/actions/notifications", () => ({ unreadCountAction: m.unread }));
@@ -9,6 +10,15 @@ vi.mock("./account-dialog", () => ({ AccountDialog: () => null }));
 vi.mock("@/components/work/timer-bar", () => ({ TimerBar: () => null }));
 vi.mock("./link-pending", () => ({ LinkIcon: () => null }));
 import { AppShell } from "./app-shell";
+it("offers an explicit admin Change password action in the account menu", async () => {
+  render(<AppShell me={{ name: "Admin", username: "admin", roles: ["admin"], isAdmin: true, isQa: false }} unread={0}>Admin</AppShell>);
+  await userEvent.click(screen.getByRole("button", { name: "Account menu" }));
+  expect(screen.getByRole("menuitem", { name: "Change password" })).toBeInTheDocument();
+});
+it("exposes theme selection in the shared header for members", () => {
+  render(<AppShell me={{ name: "Dev", username: "dev", roles: ["member"], isAdmin: false, isQa: false }} unread={0}>Member</AppShell>);
+  expect(screen.getByRole("button", { name: "Change theme" })).toBeInTheDocument();
+});
 afterEach(() => vi.useRealTimers());
 it("shows the Assistant navigation only to Admins", () => {
   const { unmount } = render(<AppShell me={{ name: "Admin", username: "admin", roles: ["admin"], isAdmin: true, isQa: false }} unread={0}>Admin</AppShell>);
