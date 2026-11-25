@@ -8,6 +8,7 @@ import { run } from "@/server/action";
 import { audit } from "@/server/audit";
 import { Sprint, WorkItem } from "@/server/models";
 import { loadProjectSprint, projectSprints, validateSprintDraft } from "@/server/sprints";
+import { deleteWorkItems } from "@/server/deletion";
 
 export async function sprintChoicesAction(projectId: string) {
   return run(async () => {
@@ -39,10 +40,11 @@ export async function deleteSprintAction(projectId: string, sprintId: string) {
       await connectDb();
       const admin = await adminActor();
       const sprint = await loadProjectSprint(projectId, sprintId);
-      if (await WorkItem.exists({ sprintId })) throw new UserError("This sprint contains work. Move its tasks first.");
+      const work = await WorkItem.find({ projectId, sprintId }, { _id: 1 }).lean();
+      const items = await deleteWorkItems(projectId, work.map((item) => item._id));
       const deleted = await Sprint.deleteOne({ _id: sprintId, projectId });
       if (!deleted.deletedCount) throw new UserError("Sprint no longer exists. Refresh and try again.");
-      await audit(admin.id, "sprint", sprintId, "delete", sprint, null);
+      await audit(admin.id, "sprint", sprintId, "delete", { ...sprint, items }, null);
       revalidatePath("/", "layout");
     });
   });

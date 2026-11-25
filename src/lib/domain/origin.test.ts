@@ -2,10 +2,8 @@ import { describe, it, expect } from "vitest";
 import { defaultOrigin, resolveOrigin, lateSummary, ORIGIN_LABEL, originFor } from "./origin";
 
 describe("defaultOrigin", () => {
-  it("is Original while planning, late (stakeholder) once the project runs", () => {
-    expect(defaultOrigin("planning")).toBe("original");
-    expect(defaultOrigin("active")).toBe("late_stakeholder");
-    expect(defaultOrigin("on_hold")).toBe("late_stakeholder");
+  it("defaults direct task entry to original PRD scope regardless of project status", () => {
+    expect(defaultOrigin()).toBe("original");
   });
   it("has the agreed labels", () => {
     expect(ORIGIN_LABEL).toEqual({ original: "Original (PRD)", late_stakeholder: "Late — stakeholder", late_missed: "Late — missed by me" });

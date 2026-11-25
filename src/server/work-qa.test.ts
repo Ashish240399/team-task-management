@@ -3,23 +3,24 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Types } from "mongoose";
 
 const lean = <T,>(v: T) => ({ lean: async () => v, sort: () => ({ lean: async () => v }) });
-const m = vi.hoisted(() => ({ notify: vi.fn(), activity: vi.fn(), userFind: vi.fn(), item: vi.fn(), issues: vi.fn(), subs: vi.fn(), project: vi.fn(), waiting: vi.fn(), subCreate: vi.fn(), audit: vi.fn() }));
+const m = vi.hoisted(() => ({ notify: vi.fn(), activity: vi.fn(), userFind: vi.fn(), item: vi.fn(), issues: vi.fn(), subs: vi.fn(), project: vi.fn(), waiting: vi.fn(), subCreate: vi.fn(), subUpdate: vi.fn(), audit: vi.fn(), running: vi.fn(), logCreate: vi.fn(), issueCreate: vi.fn(), issueById: vi.fn(), issueLast: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("./auth", () => ({ UserError: class extends Error {} }));
 vi.mock("./audit", () => ({ activity: m.activity, audit: m.audit, notify: m.notify }));
 vi.mock("./models", () => ({
   User: { find: m.userFind },
   WorkItem: { findById: m.item, find: m.waiting, exists: async () => null },
-  Issue: { find: m.issues },
-  Submission: { find: m.subs, create: m.subCreate },
+  Issue: { find: m.issues, create: m.issueCreate, findById: m.issueById, findOne: m.issueLast },
+  Submission: { find: m.subs, create: m.subCreate, updateOne: m.subUpdate },
   Project: { findById: (...args: unknown[]) => { const q = m.project(...args); return { lean: async () => ({ status: "active", startDate: new Date("2026-01-01"), ...await q.lean() }) }; } },
   Sprint: { findById: () => lean({ projectId: "64b000000000000000000002", startDate: "2026-01-01" }) },
-  TimeLog: { find: () => lean([]), findOne: async () => null },
+  TimeLog: { find: () => lean([]), findOne: m.running, create: m.logCreate },
   Settings: { findOne: () => lean(null) },
   Dependency: {},
 }));
 
-import { completeWork, notifyWaitingQa, startQa } from "./work";
+import { completeWork, notifyWaitingQa, startQa, startTimer, finishTesting, assertActiveQaTimer, stopRunning } from "./work";
+import { createIssue, actOnIssue } from "./issues";
 
 const dev = { id: new Types.ObjectId().toString(), name: "Dev", roles: ["member"], isAdmin: false, isQa: false };
 const adminId = new Types.ObjectId().toString();
@@ -33,6 +34,7 @@ const commit = { url: "https://github.com/acme/web/commit/a1b2c3d4e5", descripti
 beforeEach(() => {
   vi.clearAllMocks();
   m.issues.mockReturnValue(lean([]));
+  m.running.mockResolvedValue(null);
   m.subs.mockReturnValue(lean([]));
   m.project.mockReturnValue(lean({ name: "Alpha", memberIds: [dev.id] }));
 });
@@ -80,6 +82,92 @@ describe("BUG-03: a QA-failed item can't skip QA", () => {
     m.item.mockResolvedValue({ ...item(), qaCycles: 1, submissionCount: 1 });
     await expect(completeWork(dev as never, new Types.ObjectId().toString(), { commits: [commit], fixDescription: "fixed", qaReady: false })).rejects.toThrow(/go back to QA/);
   });
+});
+it("prevents QA from changing development status on a legacy assignment", async () => {
+  const qa = { id: qaId, name: "QA", roles: ["qa"], isAdmin: false, isQa: true };
+  m.project.mockReturnValue(lean({ memberIds: [qaId] }));
+  const task = { ...item(), assigneeId: new Types.ObjectId(qaId), status: "todo" };
+  m.item.mockResolvedValue(task);
+  await expect(startTimer(qa as never, new Types.ObjectId().toString())).rejects.toThrow(/assignee|developer/i);
+  expect(task.save).not.toHaveBeenCalled();
+});
+it("does not let QA start testing before developer submission", async () => {
+  const qa = { id: qaId, name: "QA", roles: ["qa"], isAdmin: false, isQa: true };
+  m.project.mockReturnValue(lean({ memberIds: [qaId] }));
+  const task = item(); m.item.mockResolvedValue(task);
+  await expect(startQa(qa as never, new Types.ObjectId().toString())).rejects.toThrow();
+  expect(task.save).not.toHaveBeenCalled();
+});
+it("requires the active QA timer before finishing a testing round", async () => {
+  const qa = { id: qaId, name: "QA", roles: ["qa"], isAdmin: false, isQa: true };
+  m.project.mockReturnValue(lean({ memberIds: [qaId] }));
+  const task = { ...item(), status: "in_qa", qaUserId: new Types.ObjectId(qaId), submissionCount: 1 };
+  m.item.mockResolvedValue(task);
+  await expect(finishTesting(qa as never, new Types.ObjectId().toString())).rejects.toThrow(/timer/i);
+  expect(task.save).not.toHaveBeenCalled();
+});
+it("accepts only the live QA timer on this task and submission", async () => {
+  const qa = { id: qaId, name: "QA", roles: ["qa"], isAdmin: false, isQa: true };
+  const task = { ...item(), status: "in_qa", qaUserId: new Types.ObjectId(qaId), submissionCount: 2 };
+  const log = { workItemId: task._id, startedAt: new Date(), kind: "qa", submissionNumber: 2 };
+  m.running.mockResolvedValue(log);
+  expect(await assertActiveQaTimer(qa as never, task)).toBe(log);
+  for (const wrong of [{ ...log, kind: "dev" }, { ...log, submissionNumber: 1 }, { ...log, workItemId: new Types.ObjectId() }]) {
+    m.running.mockResolvedValue(wrong);
+    await expect(assertActiveQaTimer(qa as never, task)).rejects.toThrow(/timer/);
+  }
+});
+it("runs the timed bug, developer fix, resubmission and QA pass loop", async () => {
+  const qa = { id: qaId, name: "QA", roles: ["qa"], isAdmin: false, isQa: true };
+  const task = item();
+  const submissions: { workItemId: Types.ObjectId; number: number; developerId: string; commits: unknown[]; qa: { result: string } }[] = [];
+  const bugs: { id: string; _id: Types.ObjectId; workItemId: Types.ObjectId; number: number; status: string; title: string; createdBy: string; events: { status: string; by: string }[]; save: () => Promise<void> }[] = [];
+  m.item.mockResolvedValue(task);
+  m.project.mockReturnValue(lean({ memberIds: [dev.id, qaId], name: "Alpha" }));
+  m.userFind.mockImplementation((filter) => lean(filter.roles === "qa" ? [{ _id: qaId }] : [{ _id: adminId }]));
+  m.issues.mockImplementation(() => lean(bugs));
+  m.subs.mockImplementation(() => lean(submissions));
+  m.subCreate.mockImplementation(async (data) => { submissions.push(data); return data; });
+  m.subUpdate.mockImplementation(async (filter, update) => Object.assign(submissions.find((submission) => submission.number === filter.number)!, update));
+  m.logCreate.mockImplementation(async (data) => {
+    const log = { ...data, endedAt: null, durationMin: 0, save: async () => { if (log.endedAt) m.running.mockResolvedValue(null); }, toObject: () => ({ ...data }) };
+    m.running.mockResolvedValue(log);
+    return log;
+  });
+  m.issueLast.mockImplementation(() => lean(bugs.at(-1) ?? null));
+  m.issueCreate.mockImplementation(async (data) => {
+    const id = new Types.ObjectId(); const bug = { ...data, _id: id, id: String(id), status: "open", save: async () => {} };
+    bugs.push(bug); return bug;
+  });
+  m.issueById.mockImplementation(async () => bugs[0]);
+
+  await completeWork(dev as never, task._id.toString(), { commits: [commit], qaReady: true });
+  expect(task.status).toBe("ready_for_qa");
+  await startQa(qa as never, task._id.toString());
+  expect(m.logCreate).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "qa", submissionNumber: 1, userId: qaId }));
+  await createIssue(qa as never, task._id.toString(), { title: "Invalid input crashes", description: "Enter an invalid email", severity: "high" });
+  expect(bugs).toHaveLength(1);
+  await expect(actOnIssue(dev as never, bugs[0].id, "fix", "Added validation")).rejects.toThrow(/rework/);
+  await stopRunning(qa as never, "Break");
+  await expect(finishTesting(qa as never, task._id.toString())).rejects.toThrow(/timer/);
+  await expect(createIssue(qa as never, task._id.toString(), { title: "Another issue", description: "Paused", severity: "low" })).rejects.toThrow(/timer/);
+  await startTimer(qa as never, task._id.toString());
+  expect(await finishTesting(qa as never, task._id.toString())).toEqual({ clean: false });
+  expect(task.status).toBe("qa_failed");
+  expect(submissions[0].qa.result).toBe("fail");
+
+  await startTimer(dev as never, task._id.toString());
+  await actOnIssue(dev as never, bugs[0].id, "fix", "Added email validation");
+  expect(bugs[0].status).toBe("fixed");
+  await completeWork(dev as never, task._id.toString(), { commits: [{ ...commit, url: "https://github.com/acme/web/commit/b1b2c3d4e5" }], fixDescription: "Added email validation", qaReady: true });
+  expect(task.submissionCount).toBe(2);
+  await expect(actOnIssue(qa as never, bugs[0].id, "verify")).rejects.toThrow(/timer/);
+  await startQa(qa as never, task._id.toString());
+  await actOnIssue(qa as never, bugs[0].id, "verify");
+  expect(await finishTesting(qa as never, task._id.toString())).toEqual({ clean: true });
+  expect(task.status).toBe("ready_for_prod");
+  expect(submissions[1].qa.result).toBe("pass");
+  expect(m.notify.mock.calls.some((call) => call[0].includes(dev.id) && call[1].type === "qa_failed")).toBe(true);
 });
 
 describe("BUG-01: whoever submitted the work can't QA it", () => {

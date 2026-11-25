@@ -22,13 +22,17 @@ beforeEach(() => {
   vi.clearAllMocks();
   m.sprint.mockReturnValue(lean({ _id: sprintId, projectId, name: "Sprint 1", workingDates: dates, startDate: dates[0] }));
   m.project.mockReturnValue(lean({ _id: projectId, memberIds: [assigneeId], startDate: new Date("2026-11-01"), deadline: new Date("2027-01-31") }));
-  m.user.mockReturnValue(lean({ isActive: true, capacityHoursPerDay: 8, workDays: [1, 2, 3, 4, 5] }));
+  m.user.mockReturnValue(lean({ isActive: true, roles: ["member"], capacityHoursPerDay: 8, workDays: [1, 2, 3, 4, 5] }));
   m.leaves.mockReturnValue(lean([]));
   m.sprints.mockReturnValue(lean([]));
   m.items.mockReturnValue(lean([]));
 });
 it("requires sprint membership before creating a task", async () => {
   await expect(validateItemSchedule(projectId, { ...input, sprintId: undefined })).rejects.toThrow(/sprint/i);
+});
+it("rejects QA-only assignees at the shared schedule boundary", async () => {
+  m.user.mockReturnValue(lean({ isActive: true, roles: ["qa"], capacityHoursPerDay: 8, workDays: [1, 2, 3, 4, 5] }));
+  await expect(validateItemSchedule(projectId, input)).rejects.toThrow(/developer/i);
 });
 it("rejects a sprint from a different project", async () => {
   m.sprint.mockReturnValue(lean({ projectId: new Types.ObjectId(), workingDates: dates }));

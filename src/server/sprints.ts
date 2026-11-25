@@ -7,6 +7,7 @@ import { serialize } from "./serialize";
 import { buildSprintDates, developmentRangeError, shiftDevelopmentRange, sprintPhases, type DevelopmentRange, type SprintRow } from "@/lib/domain/sprints";
 import { addDays, capacityOn } from "@/lib/domain/capacity";
 import { sprintSchema } from "@/lib/validation";
+import { canDevelop } from "@/lib/domain/permissions";
 
 type ScheduleInput = DevelopmentRange & { sprintId?: string | null; assigneeId: string; estimateHours: number };
 type Parent = { projectId: unknown; sprintId?: unknown };
@@ -33,11 +34,12 @@ export async function validateItemSchedule(projectId: string | Types.ObjectId, i
   const workingDates = draftWorkingDates ?? sprint.workingDates as string[];
   const rangeError = developmentRangeError(workingDates, input);
   if (rangeError) throw new UserError(rangeError);
-  const person = await User.findById(input.assigneeId, { isActive: 1, workDays: 1, capacityHoursPerDay: 1 }).lean();
+  const person = await User.findById(input.assigneeId, { isActive: 1, roles: 1, workDays: 1, capacityHoursPerDay: 1 }).lean();
   const project = await Project.findById(projectId, { memberIds: 1 }).lean();
   const leave = await Leave.find({ $or: [{ userId: input.assigneeId }, { userId: null }] }).lean();
   if (!project?.memberIds.some((id: Types.ObjectId) => String(id) === input.assigneeId)) throw new UserError("Add the assignee to this project first.");
   if (!person?.isActive) throw new UserError("Choose an active project member.");
+  if (!canDevelop({ roles: person.roles ?? [] })) throw new UserError("Assign development work to a developer. QA testers are added to the project.");
   const calendar = { workDays: person.workDays?.length ? person.workDays : [1, 2, 3, 4, 5], hoursPerDay: person.capacityHoursPerDay ?? 8, leaves: leave.map((l) => ({ from: l.from, to: l.to })) };
   const capacity = workingDates.slice(0, 6).filter((d) => d >= input.plannedStartDate! && d <= input.plannedFinishDate!).reduce((sum, d) => sum + capacityOn(d, calendar, []), 0);
   if (!Number.isFinite(input.estimateHours) || input.estimateHours <= 0 || input.estimateHours > capacity) throw new UserError(`The estimate exceeds the assignee's ${capacity} h capacity in these development dates. Adjust the dates, estimate or assignee.`);

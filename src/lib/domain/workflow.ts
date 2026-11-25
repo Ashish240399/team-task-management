@@ -64,7 +64,7 @@ function next(from: Status, a: Action): Status | null {
     case "complete":
       return from === "in_progress" || from === "paused" ? (a.qaReady ? "ready_for_qa" : "done") : null;
     case "startQa":
-      return from === "ready_for_qa" ? "in_qa" : null;
+      return from === "ready_for_qa" || from === "ready_for_prod" || from === "done" ? "in_qa" : null;
     case "qaPass":
       return from === "in_qa" ? "ready_for_prod" : null;
     case "qaFail":

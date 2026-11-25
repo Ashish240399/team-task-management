@@ -34,7 +34,7 @@ function setup(status: string) {
   const project = { status, name: "Alpha", baselineVersion: 2, memberIds: [dep.providerId] };
   m.project.mockImplementation(() => Object.assign(Promise.resolve(project), { lean: async () => project }));
   m.sprint.mockReturnValue({ lean: async () => ({ projectId: dep.projectId, workingDates: ["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11"] }) });
-  m.user.mockReturnValue({ lean: async () => ({ name: "test user2", isActive: true, capacityHoursPerDay: 8, workDays: [1, 2, 3, 4, 5] }) });
+  m.user.mockReturnValue({ lean: async () => ({ name: "test user2", isActive: true, roles: ["member"], capacityHoursPerDay: 8, workDays: [1, 2, 3, 4, 5] }) });
   m.item.mockResolvedValue({ title: "Signup", priority: "high", blockedByItemIds: [], save: vi.fn() });
   m.create.mockResolvedValue({ _id: new Types.ObjectId(), id: "t1" });
   m.crCreate.mockResolvedValue({ _id: crId });

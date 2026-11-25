@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { createProjectAction, updateProjectAction, changeProjectDateAction } from "@/app/actions/projects";
+import { createProjectAction, updateProjectAction, changeProjectDateAction, deleteProjectAction } from "@/app/actions/projects";
 import { sprintChoicesAction, saveSprintAction, deleteSprintAction } from "@/app/actions/sprints";
 import { createItemAction, updateItemAction, proposeSubtaskAction, approveProposalAction, addCommentAction, editCommentAction, deleteCommentAction, deleteItemAction } from "@/app/actions/items";
 import { previewChangeRequestAction, applyChangeRequestAction, reorderQueueAction, setBlockedByAction } from "@/app/actions/planning";
@@ -84,6 +84,7 @@ export const projectOperations: OperationDefinition[] = [
     if (addMemberIds || removeMemberIds || !input.memberIds) throw new Error("Review the resulting project membership before execution.");
     return updateProjectAction(projectId, { ...input, memberIds: input.memberIds });
   } }),
+  defineOperation({ id: "deleteProjectAction", title: "Delete project and all its work", schema: z.object({ projectId: recordId }).strict(), execute: ({ projectId }) => deleteProjectAction(projectId), resultHref: () => "/projects" }),
   defineOperation({ id: "changeProjectDateAction", title: "Change project date", schema: dateChangeSchema.safeExtend({ projectId: recordId }).strict(), execute: ({ projectId, ...input }) => changeProjectDateAction(projectId, input) }),
   defineOperation({ id: "sprintChoicesAction", title: "List project sprints", schema: z.object({ projectId: recordId }).strict(), readOnly: true, execute: ({ projectId }) => sprintChoicesAction(projectId) }),
   defineOperation({ id: "saveSprintAction", title: "Save sprint", schema: sprintSchema.safeExtend({ projectId: recordId, sprintId: recordId.optional() }).strict(), execute: ({ projectId, sprintId, ...input }) => saveSprintAction(projectId, input, sprintId) }),

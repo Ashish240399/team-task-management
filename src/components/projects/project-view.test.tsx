@@ -17,6 +17,7 @@ vi.mock("./project-timeline", () => ({ ProjectTimeline: () => null }));
 vi.mock("./project-report", () => ({ ProjectReport: () => null }));
 vi.mock("./project-issues", () => ({ ProjectIssues: () => null }));
 vi.mock("./project-changes", () => ({ ProjectChanges: () => null }));
+vi.mock("./delete-control", () => ({ DeleteControl: ({ target }: { target: { kind: string } }) => <button>Delete {target.kind}</button> }));
 import { ProjectView } from "./project-view";
 
 type Props = ComponentProps<typeof ProjectView>;
@@ -84,4 +85,9 @@ it("explains why Add task is disabled without any sprints", () => {
   const p = props(); p.me.isAdmin = true; p.d.sprints = [];
   render(view(p));
   expect(screen.getByRole("button", { name: "Add task" })).toHaveAttribute("title", "Create a sprint first");
+});
+it("offers direct original-scope task entry on an active project", () => {
+  const p = props(); p.me.isAdmin = true; p.d.project.status = "active";
+  render(view(p));
+  expect(screen.getAllByRole("button", { name: "Add task" }).length).toBeGreaterThan(0);
 });

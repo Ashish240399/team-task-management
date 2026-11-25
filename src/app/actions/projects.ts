@@ -5,7 +5,9 @@ import { connectDb } from "@/server/db";
 import { adminActor, UserError } from "@/server/auth";
 import { run } from "@/server/action";
 import { audit, notify } from "@/server/audit";
-import { Project, User, WorkItem } from "@/server/models";
+import { Baseline, ChangeRequest, Dependency, Issue, Notification, Project, Sprint, Submission, TimeLog, User, WorkItem } from "@/server/models";
+import { Types } from "mongoose";
+import { deleteWorkItems } from "@/server/deletion";
 import { FINISHED } from "@/lib/domain/workflow";
 import { saveBaseline } from "@/server/baseline";
 import { getProjection } from "@/server/planning";
@@ -15,6 +17,26 @@ import type { z } from "zod";
 import { assertProjectSprintBounds } from "@/server/sprints";
 
 const day = (d: string) => new Date(`${d}T00:00:00Z`);
+
+export async function deleteProjectAction(id: string) {
+  return run(async () => {
+    if (!Types.ObjectId.isValid(id)) throw new UserError("Project not found.");
+    return withProjectPlanning(id, async () => {
+      await connectDb();
+      const admin = await adminActor();
+      const project = await Project.findById(id).lean();
+      if (!project) throw new UserError("Project not found.");
+      const work = await WorkItem.find({ projectId: id }, { _id: 1 }).lean();
+      const items = await deleteWorkItems(id, work.map((item) => item._id));
+      // Also clear older project-scoped records whose task was already removed.
+      for (const model of [TimeLog, Submission, Issue, Dependency, ChangeRequest, Baseline, Sprint]) await model.deleteMany({ projectId: id });
+      await Notification.deleteMany({ href: { $regex: `^/projects/${id}(?:[/?#]|$)` } });
+      await Project.deleteOne({ _id: id });
+      await audit(admin.id, "project", id, "delete", { ...project, items }, null);
+      revalidatePath("/", "layout");
+    });
+  });
+}
 
 export async function createProjectAction(input: z.input<typeof projectSchema>) {
   return run(async () => {

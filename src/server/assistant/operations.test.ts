@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/server/auth", () => ({ adminActor: mocks.adminActor, logout: mocks.logout, UserError: class UserError extends Error {} }));
 vi.mock("@/server/queries", () => ({ dailyWorkReport: mocks.dailyWorkReport, notificationsFor: mocks.notificationsFor }));
 vi.mock("@/server/insights", () => ({ timesheet: mocks.timesheet, scorecard: mocks.scorecard, projectReport: mocks.projectReport, projectPlan: mocks.projectPlan, auditLog: mocks.auditLog, workloadNext2Weeks: mocks.workloadNext2Weeks }));
-vi.mock("@/app/actions/projects", () => Object.fromEntries(["createProjectAction", "updateProjectAction", "changeProjectDateAction"].map(id => [id, vi.fn()])));
+vi.mock("@/app/actions/projects", () => Object.fromEntries(["createProjectAction", "updateProjectAction", "changeProjectDateAction", "deleteProjectAction"].map(id => [id, vi.fn()])));
 vi.mock("@/app/actions/sprints", () => Object.fromEntries(["sprintChoicesAction", "saveSprintAction", "deleteSprintAction"].map(id => [id, vi.fn()])));
 vi.mock("@/app/actions/items", () => Object.fromEntries(["createItemAction", "updateItemAction", "proposeSubtaskAction", "approveProposalAction", "addCommentAction", "editCommentAction", "deleteCommentAction", "deleteItemAction"].map(id => [id, vi.fn()])));
 vi.mock("@/app/actions/planning", () => Object.fromEntries(["previewChangeRequestAction", "applyChangeRequestAction", "reorderQueueAction", "setBlockedByAction"].map(id => [id, vi.fn()])));

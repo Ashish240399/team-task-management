@@ -330,6 +330,7 @@ export function createOperationContext(user: CurrentUser) {
       const calendar = await calendarSnapshot(dates, records.filter(([key]) => key.startsWith("users:")).map(([, row]) => String(row._id)));
       const state = { operation, records, calendar, settings: await settings(), sprintDraft: sprint?.draft ?? null, sprintError: sprint?.error ?? null, ...(timerOperations.has(operation) ? { runningTimer: await running(user) } : {}) };
       const details: { label: string; value: string }[] = [];
+      if (["deleteProjectAction", "deleteSprintAction", "deleteItemAction"].includes(operation)) details.push({ label: "Permanent deletion", value: "Deletes this target and its contained work, including time logs, submissions, issues and comments. This cannot be undone." });
       const displayValues: Record<string, string> = {};
       if (operation === "fixCommitLinkAction" && validId(fields.submissionId) && typeof fields.commitIndex === "number") {
         const submission = visited.get(`submissions:${fields.submissionId}`);

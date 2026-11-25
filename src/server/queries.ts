@@ -408,7 +408,7 @@ export async function itemDetail(user: CurrentUser, id: string) {
   const item = await WorkItem.findById(id).lean();
   if (!item) throw new UserError("That item no longer exists.");
   const project = await assertCanViewItem(user, item);
-  const { timezone } = await getSettings();
+  const { timezone, autoPauseHours } = await getSettings();
   const [subtasks, submissions, deps, comments, acts, logs, parent] = await Promise.all([
     WorkItem.find({ parentId: item._id, ...itemVisibilityFilter(user) }).sort({ createdAt: 1 }).lean(),
     Submission.find({ workItemId: item._id }).sort({ number: -1 }).lean(),
@@ -431,6 +431,7 @@ export async function itemDetail(user: CurrentUser, id: string) {
   const closed = logs.filter((l) => l.endedAt);
   const assigneeId = item.assigneeId?.toString() ?? null;
   const qaSubj = { assigneeId, developerIds: [...new Set(submissions.map((s) => s.developerId?.toString()).filter((d): d is string => !!d))] };
+  const qaTimerActive = item.status === "in_qa" && logs.some((log) => String(log.userId) === user.id && log.kind === "qa" && log.source === "timer" && !log.endedAt && log.submissionNumber === item.submissionCount && Date.now() - log.startedAt.getTime() <= autoPauseHours * 3_600_000);
   // BUG-08: these lookups don't depend on each other, so run them in one round.
   const [[row], subtaskRows, proj, siblings, blockers, users, requesters, admin, issues] = await Promise.all([
     toRows([item], user),
@@ -483,15 +484,15 @@ export async function itemDetail(user: CurrentUser, id: string) {
     projectItems: siblings.filter((x) => !x.parentId?.equals(item._id) && !(item.parentId && x._id.equals(item.parentId))).map((x) => ({ id: x._id.toString(), title: x.title, isSubtask: !!x.parentId })),
     issues,
     can: {
-      fixIssues: !row.executionBlockedReason && canWorkOnItem(user, { assigneeId }),
-      qaIssues: !row.executionBlockedReason && canQaItem(user, qaSubj),
-      logIssue: !row.executionBlockedReason && canQaItem(user, qaSubj) && ((item.status === "in_qa" && (user.isAdmin || item.qaUserId?.toString() === user.id)) || item.status === "ready_for_prod"),
+      fixIssues: !row.executionBlockedReason && canWorkOnItem(user, { assigneeId }) && ["qa_failed", "in_progress", "paused"].includes(item.status),
+      qaIssues: !row.executionBlockedReason && qaTimerActive && canQaItem(user, qaSubj) && (user.isAdmin || item.qaUserId?.toString() === user.id),
+      logIssue: !row.executionBlockedReason && qaTimerActive && canQaItem(user, qaSubj) && (user.isAdmin || item.qaUserId?.toString() === user.id),
       work: canWorkOnItem(user, { assigneeId }),
-      raise: !!assigneeId && assigneeId === user.id,
-      qa: canQaItem(user, qaSubj) && item.status === "ready_for_qa",
+      raise: canWorkOnItem(user, { assigneeId }) && assigneeId === user.id,
+      qa: canQaItem(user, qaSubj) && ["ready_for_qa", "ready_for_prod", "done"].includes(item.status) && item.submissionCount > 0,
       recordQa: canQaItem(user, qaSubj) && item.status === "in_qa" && (user.isAdmin || item.qaUserId?.toString() === user.id),
       admin: user.isAdmin,
-      propose: !user.isAdmin && item.type === "task" && assigneeId === user.id,
+      propose: !user.isAdmin && item.type === "task" && canWorkOnItem(user, { assigneeId }),
     },
   };
 }

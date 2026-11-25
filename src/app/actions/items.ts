@@ -6,7 +6,7 @@ import { connectDb } from "@/server/db";
 import { actor, adminActor, UserError } from "@/server/auth";
 import { run } from "@/server/action";
 import { activity, audit, notify } from "@/server/audit";
-import { Comment, Dependency, Project, Sprint, TimeLog, User, WorkItem } from "@/server/models";
+import { Comment, Project, Sprint, TimeLog, User, WorkItem } from "@/server/models";
 import { assertCanView, assertCanViewItem, loadItem, recomputeParent } from "@/server/work";
 import { commentSchema, itemSchema, proposeSchema } from "@/lib/validation";
 import { extractMentions } from "@/lib/domain/mentions";
@@ -14,10 +14,11 @@ import { defaultOrigin, resolveOrigin } from "@/lib/domain/origin";
 import { remainderAfterFirstSubtask } from "@/lib/domain/subtasks";
 import { proposalImpact, type ProposalDecision } from "@/lib/domain/proposals";
 import { saveBaseline } from "@/server/baseline";
-import { canViewItem } from "@/lib/domain/permissions";
+import { canViewItem, canWorkOnItem, canDevelop } from "@/lib/domain/permissions";
 import { loadProjectSprint, validateItemSchedule } from "@/server/sprints";
 import { developmentRangeError, rollupSchedule, shiftDevelopmentRange, type DevelopmentRange } from "@/lib/domain/sprints";
 import { z } from "zod";
+import { deleteWorkItems } from "@/server/deletion";
 
 type ItemInput = z.input<typeof itemSchema>;
 const refresh = () => revalidatePath("/", "layout");
@@ -27,6 +28,8 @@ async function assertMember(projectId: string | Types.ObjectId, userId: string) 
   const p = await Project.findById(projectId, { memberIds: 1 }).lean();
   if (!p) throw new UserError("Project not found.");
   if (!(p.memberIds ?? []).some((m: Types.ObjectId) => m.equals(userId))) throw new UserError("Add this person to the project first.");
+  const person = await User.findById(userId, { roles: 1, isActive: 1 }).lean();
+  if (!person?.isActive || !canDevelop({ roles: person.roles ?? [] })) throw new UserError("Choose an active developer from this project. QA testers are added to the project.");
   return p;
 }
 
@@ -50,11 +53,6 @@ export async function createItemAction(projectId: string, parentId: string | nul
     const admin = await adminActor();
     const v = itemSchema.parse(input);
     await assertMember(projectId, v.assigneeId);
-    // Late work is tracked per task: new tasks on an Active project go through a Change Request.
-    // Subtasks are just how a task is broken down, so they can be added directly.
-    if (!parentId && (await Project.findById(projectId, { status: 1 }).lean())?.status === "active") {
-      throw new UserError("This project is Active — add new tasks through a Change Request so late work is tracked.");
-    }
     let parent: Awaited<ReturnType<typeof loadItem>> | null = null;
     if (parentId) {
       parent = await loadItem(parentId);
@@ -65,10 +63,9 @@ export async function createItemAction(projectId: string, parentId: string | nul
     const { remainderHours, remainder } = parent ? await prepareTaskSplit(parent, v.estimateHours, schedule) : { remainderHours: 0, remainder: null };
     // Who asked and when (tasks only — subtasks take their task's).
     const { origin, requestedBy, requestedAt, ...fields } = v;
-    const status = (await Project.findById(projectId, { status: 1 }).lean())?.status ?? "planning";
     const request = parentId
       ? {}
-      : { origin: origin ?? defaultOrigin(status), requestedBy: requestedBy ?? admin.name, requestedAt: requestedAt ? new Date(requestedAt) : new Date() };
+      : { origin: origin ?? defaultOrigin(), requestedBy: requestedBy ?? admin.name, requestedAt: requestedAt ? new Date(requestedAt) : new Date() };
     const item = await WorkItem.create({ ...fields, ...schedule, ...request, projectId, parentId, type: parentId ? "subtask" : "task" });
     await activity(item.id, admin.id, `created this ${item.type} (est ${v.estimateHours} h)`);
     await audit(admin.id, "workItem", item.id, "create", null, v);
@@ -126,7 +123,8 @@ export async function updateItemAction(itemId: string, input: ItemInput) {
     if (moving) for (const child of children.filter((c) => c.isProposed)) childUpdates.push({ id: String(child._id), sprintId: requestedSprintId });
     const before = { title: item.title, assigneeId: item.assigneeId?.toString(), estimateHours: item.estimateHours, priority: item.priority, qaRequired: item.qaRequired, sprintId: String(item.sprintId), plannedStartDate: item.plannedStartDate, plannedFinishDate: item.plannedFinishDate };
     const project = await Project.findById(item.projectId, { status: 1 }).lean();
-    if (project?.status === "active" && before.estimateHours !== v.estimateHours && !item.isProposed && !item.parentId && !approved.length) {
+    const emptyPlan = before.estimateHours === 0 && !item.plannedStartDate && !item.plannedFinishDate;
+    if (project?.status === "active" && before.estimateHours !== v.estimateHours && !item.isProposed && !item.parentId && !approved.length && !emptyPlan) {
       throw new UserError("This project is Active — change a task's estimate through a Change Request (subtasks can be edited directly).");
     }
     const reassigned = before.assigneeId !== v.assigneeId;
@@ -159,6 +157,7 @@ export async function proposeSubtaskAction(parentId: string, input: z.input<type
     const v = proposeSchema.parse(input);
     const parent = await loadItem(parentId);
     await assertCanView(user, parent.projectId);
+    if (!canWorkOnItem(user, { assigneeId: parent.assigneeId?.toString() })) throw new UserError("Only the task's developer can propose subtasks.");
     if (parent.parentId) throw new UserError("Subtasks can't have their own subtasks.");
     if (!parent.assigneeId?.equals(user.id)) throw new UserError("You can only propose subtasks under your own task.");
     if (!parent.sprintId) throw new UserError("Assign this task to a sprint before proposing subtasks.");
@@ -285,15 +284,12 @@ export async function deleteItemAction(itemId: string) {
     await connectDb();
     const admin = await adminActor();
     const item = await loadItem(itemId);
-    if (!item.parentId && (await Project.findById(item.projectId, { status: 1 }).lean())?.status === "active") {
-      throw new UserError("This project is Active — remove tasks through a Change Request.");
-    }
-    const ids = [item._id, ...(await WorkItem.find({ parentId: item._id }, { _id: 1 }).lean()).map((k) => k._id)];
-    if (await TimeLog.exists({ workItemId: { $in: ids } })) throw new UserError("Time has been logged on this item, so it can't be deleted.");
-    await WorkItem.deleteMany({ _id: { $in: ids } });
-    await Dependency.deleteMany({ workItemId: { $in: ids } });
-    await audit(admin.id, "workItem", item.id, "delete", { title: item.title });
+    const items = await deleteWorkItems(item.projectId, [item._id]);
+    await audit(admin.id, "workItem", item.id, "delete", { title: item.title, items }, null);
     await recomputeParent(item.parentId);
+    if (item.parentId && !item.isProposed && !(await WorkItem.exists({ parentId: item.parentId, isProposed: false }))) {
+      await WorkItem.updateOne({ _id: item.parentId, projectId: item.projectId }, { $set: { estimateHours: 0, status: "todo", plannedStartDate: null, plannedFinishDate: null, completedAt: null } });
+    }
     refresh();
   }));
 }
