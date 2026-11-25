@@ -43,9 +43,9 @@
 
 ### Task 3: Verify and deliver
 
-- [x] Run full tests, lint, typecheck and build; inspect failures and fix regressions. Final suite: 127 files / 1,236 tests passed. TypeScript and lint passed. Production build passed its lint/type checks and generated routes successfully.
+- [x] Run full tests, lint, typecheck and build; inspect failures and fix regressions. After rebasing onto latest `dev` (`95ab09b`), 129 files / 1,357 tests passed. TypeScript passed. Production build passed its lint/type checks and generated routes successfully.
 - [x] Obtain independent branch review and resolve material findings with regression tests. Proposed-only deletion preserves its executable parent; an emptied active parent can be replanned; fixes require developer rework before QA retests a new submission. All three regressions failed before the fixes and passed afterward. A server-level full QA cycle test also passed.
-- [ ] Commit, push task branch and create a PR against `dev`; update TASK-028 registry.
+- [x] Commit, push task branch and create a PR against `dev`: [PR #3](https://github.com/Ashish240399/team-task-management/pull/3). TASK-028 is in review; its worktree is preserved for follow-up.
 
 ## Review decisions
 
