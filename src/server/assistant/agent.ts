@@ -6,27 +6,31 @@ import type { CommandPreview } from "@/lib/assistant/command-contracts";
 import { AssistantError } from "./policy";
 import { referenceFields } from "./operation-input";
 
+const numericValue = "([+-]?(?:\\d+(?:,\\d{3})*(?:\\.\\d+)?|\\.\\d+)(?:[eE][+-]?\\d+)?)";
+
+function explicitSettingsAssignment(request: string) {
+  const names: Record<string, string> = {
+    defaultHoursPerDay: "default\\s+(?:hours?\\s+per\\s+day|daily\\s+hours?)",
+    autoPauseHours: "auto[ -]?pause(?:\\s+(?:hours?|threshold))?",
+    deadlineBufferDays: "deadline\\s+buffer(?:\\s+days?)?",
+    overEstimateRemainderPct: "over[ -]?estimate\\s+remainder(?:\\s+(?:percent(?:age)?|pct))?",
+    withinEstimateTolerancePct: "within[ -]?estimate\\s+tolerance(?:\\s+(?:percent(?:age)?|pct))?",
+  };
+  for (const [key, name] of Object.entries(names)) {
+    const unit = key.endsWith("Pct") ? "%|percent(?:age)?" : key.endsWith("Days") ? "days?" : "hours?";
+    // A complete single-setting sentence is safe to canonicalize; compound requests remain intact.
+    const explicit = request.match(new RegExp("^\\s*(?:please\\s+)?(?:set|change|update|make)\\s+(?:the\\s+)?(?:" + name + ")\\s*(?:to|at|[:=])?\\s*" + numericValue + "\\s*(?:" + unit + ")?[.!]?\\s*$", "i"))?.[1];
+    if (explicit !== undefined && Number.isFinite(Number(explicit.replaceAll(",", "")))) return { [key]: Number(explicit.replaceAll(",", "")) };
+  }
+  return undefined;
+}
+
 // Retain explicit numeric inputs only when their meaning is unambiguous.
 function faithfulFields(operation: string, fields: Record<string, unknown>, history: ChatMessage[], pending?: CommandPreview | null) {
   const supplied = history.filter(message => message.role === "user");
   const latest = supplied.at(-1)?.text ?? "";
   const result = { ...fields };
-  const numericValue = "([+-]?(?:\\d+(?:,\\d{3})*(?:\\.\\d+)?|\\.\\d+)(?:[eE][+-]?\\d+)?)";
   const numeric = numericValue + "(?![\\w.,/])";
-  if (operation === "updateSettingsAction") {
-    const names: Record<string, string> = {
-      defaultHoursPerDay: "default\\s+(?:hours?\\s+per\\s+day|daily\\s+hours?)",
-      autoPauseHours: "auto[ -]?pause(?:\\s+(?:hours?|threshold))?",
-      deadlineBufferDays: "deadline\\s+buffer(?:\\s+days?)?",
-      overEstimateRemainderPct: "over[ -]?estimate\\s+remainder(?:\\s+(?:percent(?:age)?|pct))?",
-      withinEstimateTolerancePct: "within[ -]?estimate\\s+tolerance(?:\\s+(?:percent(?:age)?|pct))?",
-    };
-    for (const [key, name] of Object.entries(names)) {
-      // A complete single-setting sentence is safe to canonicalize; compound requests remain intact.
-      const explicit = latest.match(new RegExp("^\\s*(?:please\\s+)?(?:set|change|update|make)\\s+(?:the\\s+)?(?:" + name + ")\\s*(?:to|at|[:=])?\\s*" + numericValue + "\\s*(?:hours?|days?|%|percent(?:age)?)?[.!]?\\s*$", "i"))?.[1];
-      if (explicit !== undefined && Number.isFinite(Number(explicit.replaceAll(",", "")))) return { [key]: Number(explicit.replaceAll(",", "")) };
-    }
-  }
   if (operation === "updateProjectAction" && Array.isArray(result.memberIds) && /^\s*(?:please\s+)?add\b/i.test(latest) && /\b(?:project|team|members?)\b/i.test(latest) && result.addMemberIds === undefined && result.removeMemberIds === undefined) {
     result.addMemberIds = result.memberIds;
     delete result.memberIds;
@@ -73,11 +77,27 @@ export type AgentDependencies = {
   resolve?: (input: { kind: string; query: string; projectId?: string }) => Promise<unknown>;
 };
 
+function preparedReply(prepared: CommandPreview, nextSteps: string[]) {
+  if (prepared.status === "cancelled") nextSteps = [];
+  const text = prepared.status === "cancelled" ? prepared.result?.text ?? "The action was cancelled. No operation was executed." : prepared.status === "needs_input" ? `To ${prepared.title.toLowerCase()}, I still need:\n${prepared.missing.map(m => `• ${m.message}`).join("\n")}\nReply with these details; I will keep what you already supplied.` : `Ready to ${prepared.title.toLowerCase()}. Review the exact details below and choose Confirm action, or reply “confirm”. You can send corrections before confirming.`;
+  const secure = prepared.status === "ready" && prepared.secretFields?.length ? `Ready to ${prepared.title.toLowerCase()}. Enter the password in the secure card below (or generate one), then choose Confirm action. Credentials never belong in a chat message.` : text;
+  const planned = nextSteps.length ? `${secure}\nNext steps after confirmation:\n${nextSteps.map(step => `• ${step}`).join("\n")}` : secure;
+  return assistantReplySchema.parse({ text: planned, handoffs: [], ...(nextSteps.length ? { nextSteps } : {}) });
+}
+
 export async function runAssistant(history: ChatMessage[], deps: AgentDependencies, signal: AbortSignal) {
   const actor = await deps.authorize();
   const latestRequest = history.findLast(message => message.role === "user")?.text.trim() ?? "";
   if (/^(?:please\s+)?(?:send\b.*\b(?:email|Slack)\b|(?:post|message)\b.*\bSlack\b|(?:email|Slack)\b.*(?:send|post|bhej|message))/i.test(latestRequest)) {
     return assistantReplySchema.parse({ text: "I cannot send email or Slack messages. I can help draft the text or add an in-app TeamTrack comment. Tell me which TeamTrack action you would like to prepare.", handoffs: [], ...(history.findLast(message => message.role === "assistant")?.nextSteps?.length ? { nextSteps: history.findLast(message => message.role === "assistant")!.nextSteps } : {}) });
+  }
+  const setting = explicitSettingsAssignment(latestRequest);
+  if (setting && deps.actions) {
+    signal.throwIfAborted();
+    const prepared = await deps.actions.prepare("updateSettingsAction", setting);
+    await deps.authorize();
+    const remaining = deps.continuationSteps ? deps.continuationSteps.slice(1) : history.findLast(message => message.role === "assistant")?.nextSteps ?? [];
+    return preparedReply(prepared, remaining);
   }
   // These clauses introduce independent actions, rather than fields such as "and set priority".
   const requiresActionPlan = /\b(?:unlock|reset|create|add|remove|delete|update|change|set|deactivate|activate|sign|log)\b[\s\S]*?\b(?:and(?:\s+also)?|then)\s+(?:sign\b|(?:force\s+)?log\b|unlock\b|(?:create|add)\s+(?:(?:a|an|the)\s+)?(?:project|task|subtask|sprint|teammate|user|holiday)\b)/i.test(summaryProse(latestRequest));
@@ -180,11 +200,7 @@ No external messaging or operations outside TeamTrack. State immediately that yo
     }
     if (prepared) {
       await deps.authorize();
-      if (prepared.status === "cancelled") nextSteps = [];
-      const text = prepared.status === "cancelled" ? prepared.result?.text ?? "The action was cancelled. No operation was executed." : prepared.status === "needs_input" ? `To ${prepared.title.toLowerCase()}, I still need:\n${prepared.missing.map(m => `• ${m.message}`).join("\n")}\nReply with these details; I will keep what you already supplied.` : `Ready to ${prepared.title.toLowerCase()}. Review the exact details below and choose Confirm action, or reply “confirm”. You can send corrections before confirming.`;
-      const secure = prepared.status === "ready" && prepared.secretFields?.length ? `Ready to ${prepared.title.toLowerCase()}. Enter the password in the secure card below (or generate one), then choose Confirm action. Credentials never belong in a chat message.` : text;
-      const planned = nextSteps.length ? `${secure}\nNext steps after confirmation:\n${nextSteps.map(step => `• ${step}`).join("\n")}` : secure;
-      return assistantReplySchema.parse({ text: planned, handoffs: [], ...(nextSteps.length ? { nextSteps } : {}) });
+      return preparedReply(prepared, nextSteps);
     }
   }
   throw new AssistantError("The assistant reached its step limit. Please split the request into smaller steps.", 429);

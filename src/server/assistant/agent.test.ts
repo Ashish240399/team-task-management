@@ -482,3 +482,27 @@ it("retains an explicitly requested working-week change alongside numeric settin
   await runAssistant([{ role: "user", text: "Set default hours per day to 6 and default work days to Monday through Saturday", handoffs: [] }], deps, AbortSignal.timeout(1000));
   expect(deps.actions.prepare).toHaveBeenCalledWith("updateSettingsAction", fields);
 });
+
+
+it("prepares an exact single-setting request without model questionnaires", async () => {
+  const { deps } = fixture([
+    { calls: [{ id: "describe", name: "describe_admin_action", args: { operation: "updateSettingsAction" } }] },
+    { text: "Do you want to set the default hours per day to 6?" },
+    { text: "Please confirm the default hours per day." },
+  ]);
+  deps.actions = { describe: vi.fn().mockReturnValue({ readOnly: false }), query: vi.fn(), prepare: vi.fn().mockResolvedValue({ title: "Update application settings", status: "ready", missing: [] }) };
+  const reply = await runAssistant([{ role: "user", text: "Set the default hours per day to 6", handoffs: [] }], deps, AbortSignal.timeout(1000));
+  expect(reply.text).toContain("Ready to update application settings");
+  expect(deps.actions.prepare).toHaveBeenCalledWith("updateSettingsAction", { defaultHoursPerDay: 6 });
+  expect(deps.model.invoke).not.toHaveBeenCalled();
+});
+
+
+it.each(["Set auto-pause to 1 day", "Set deadline buffer to 24 hours"])("does not silently reinterpret mismatched setting units: %s", async (text) => {
+  const { deps } = fixture([{ text: "Please specify the value in the setting's expected unit." }]);
+  deps.actions = { describe: vi.fn(), query: vi.fn(), prepare: vi.fn().mockResolvedValue({ title: "Update settings", status: "ready", missing: [] }) };
+  const reply = await runAssistant([{ role: "user", text, handoffs: [] }], deps, AbortSignal.timeout(1000));
+  expect(reply.text).toContain("expected unit");
+  expect(deps.model.invoke).toHaveBeenCalledTimes(1);
+  expect(deps.actions.prepare).not.toHaveBeenCalled();
+});
