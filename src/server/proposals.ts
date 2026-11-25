@@ -5,6 +5,7 @@ import type { ProposalCapacityContext, ProposalPlan } from "@/lib/domain/proposa
 import { FINISHED } from "@/lib/domain/workflow";
 
 export async function proposalContext(parentId: unknown, assigneeId?: unknown) {
+  if (!parentId) return {};
   const parent = await WorkItem.findById(parentId).lean();
   if (!parent) throw new UserError("The parent task no longer exists.");
   const children = await WorkItem.find({ parentId: parent._id, isProposed: false }).lean();

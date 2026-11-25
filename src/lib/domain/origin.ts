@@ -7,8 +7,8 @@ export const ORIGIN_LABEL: Record<Origin, string> = {
   late_missed: "Late — missed by me",
 };
 
-/** Planning = still reading the PRD; once the project runs, new work is late by default. */
-export const defaultOrigin = (projectStatus: string): Origin => (projectStatus === "planning" ? "original" : "late_stakeholder");
+/** Entering original PRD work later does not itself make it a scope change. */
+export const defaultOrigin = (): Origin => "original";
 
 /** Fill in who/when/type, including for items created before these fields existed. */
 export function resolveOrigin(

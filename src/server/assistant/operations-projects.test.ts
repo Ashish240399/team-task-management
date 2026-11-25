@@ -2,15 +2,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 const actions = vi.hoisted(() => Object.fromEntries([
-  "createProjectAction", "updateProjectAction", "changeProjectDateAction",
+  "createProjectAction", "updateProjectAction", "changeProjectDateAction", "deleteProjectAction",
   "sprintChoicesAction", "saveSprintAction", "deleteSprintAction",
-  "createItemAction", "updateItemAction", "proposeSubtaskAction", "approveProposalAction",
+  "createItemAction", "updateItemAction", "proposeTaskAction", "proposeSubtaskAction", "approveProposalAction",
   "addCommentAction", "editCommentAction", "deleteCommentAction", "deleteItemAction",
   "previewChangeRequestAction", "applyChangeRequestAction", "reorderQueueAction", "setBlockedByAction",
 ].map(id => [id, vi.fn()])));
-vi.mock("@/app/actions/projects", () => ({ createProjectAction: actions.createProjectAction, updateProjectAction: actions.updateProjectAction, changeProjectDateAction: actions.changeProjectDateAction }));
+vi.mock("@/app/actions/projects", () => ({ createProjectAction: actions.createProjectAction, updateProjectAction: actions.updateProjectAction, changeProjectDateAction: actions.changeProjectDateAction, deleteProjectAction: actions.deleteProjectAction }));
 vi.mock("@/app/actions/sprints", () => ({ sprintChoicesAction: actions.sprintChoicesAction, saveSprintAction: actions.saveSprintAction, deleteSprintAction: actions.deleteSprintAction }));
-vi.mock("@/app/actions/items", () => ({ createItemAction: actions.createItemAction, updateItemAction: actions.updateItemAction, proposeSubtaskAction: actions.proposeSubtaskAction, approveProposalAction: actions.approveProposalAction, addCommentAction: actions.addCommentAction, editCommentAction: actions.editCommentAction, deleteCommentAction: actions.deleteCommentAction, deleteItemAction: actions.deleteItemAction }));
+vi.mock("@/app/actions/items", () => ({ createItemAction: actions.createItemAction, updateItemAction: actions.updateItemAction, proposeTaskAction: actions.proposeTaskAction, proposeSubtaskAction: actions.proposeSubtaskAction, approveProposalAction: actions.approveProposalAction, addCommentAction: actions.addCommentAction, editCommentAction: actions.editCommentAction, deleteCommentAction: actions.deleteCommentAction, deleteItemAction: actions.deleteItemAction }));
 vi.mock("@/app/actions/planning", () => ({ previewChangeRequestAction: actions.previewChangeRequestAction, applyChangeRequestAction: actions.applyChangeRequestAction, reorderQueueAction: actions.reorderQueueAction, setBlockedByAction: actions.setBlockedByAction }));
 
 import { projectOperations } from "./operations-projects";
@@ -36,6 +36,7 @@ describe("project action adapters", () => {
     { id: "createProjectAction", input: { name: " Launch ", code: "app", priority: "high", startDate: "2026-11-24", deadline: "2026-12-24" }, args: [{ name: "Launch", code: "APP", priority: "high", startDate: "2026-11-24", deadline: "2026-12-24", description: "", status: "planning", memberIds: [] }] },
     { id: "updateProjectAction", input: { projectId, name: "Launch", priority: "high", status: "active", memberIds: [userId] }, args: [projectId, { name: "Launch", description: "", priority: "high", status: "active", memberIds: [userId] }] },
     { id: "changeProjectDateAction", input: { projectId, field: "deadline", to: "2026-12-25", reason: " Client request " }, args: [projectId, { field: "deadline", to: "2026-12-25", reason: "Client request" }] },
+    { id: "deleteProjectAction", input: { projectId }, args: [projectId] },
     { id: "sprintChoicesAction", input: { projectId }, args: [projectId] },
     { id: "saveSprintAction", input: { projectId, sprintId, name: " Delivery ", startDate: "2026-11-24", rescheduleWork: true }, args: [projectId, { name: "Delivery", startDate: "2026-11-24", rescheduleWork: true }, sprintId] },
     { id: "saveSprintAction", input: { projectId, name: "Delivery", startDate: "2026-11-24" }, args: [projectId, { name: "Delivery", startDate: "2026-11-24", rescheduleWork: false }, undefined] },

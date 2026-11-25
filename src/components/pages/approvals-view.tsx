@@ -74,12 +74,12 @@ export function ApprovalsView({ d }: { d: D }) {
       )}
 
       {d.proposed.length > 0 && (
-        <Section title="Proposed subtasks" count={d.proposed.length}>
+        <Section title="Proposed tasks and subtasks" count={d.proposed.length}>
           <Card className="gap-0 divide-y p-0">
             {d.proposed.map((p) => (
               <Row key={p.id} icon={<Sparkles className="text-primary" />}
                 title={<><button className="font-medium hover:underline" onClick={() => w.openItem(p.id)}>{p.title}</button> <span className="text-muted-foreground">by {p.user}</span></>}
-                meta={`Under “${p.parent}”${p.sprintName ? ` · ${p.sprintName}` : ""}${p.description ? ` · ${p.description}` : ""}`}>
+                meta={`${p.parent ? `Under “${p.parent}”` : "Task proposal"}${p.projectName ? ` · ${p.projectName}` : ""}${p.sprintName ? ` · ${p.sprintName}` : ""}${p.description ? ` · ${p.description}` : ""}`}>
                 <ProposalReview proposal={p} onDone={() => router.refresh()} />
               </Row>
             ))}

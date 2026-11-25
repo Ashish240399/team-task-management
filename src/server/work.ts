@@ -201,7 +201,7 @@ export async function startTimer(user: CurrentUser, itemId: string, confirmSwitc
   const item = await loadItem(itemId);
   await assertCanViewItem(user, item);
   await assertExecution(item);
-  if (item.isProposed) throw new UserError("This subtask is waiting for the admin's approval.");
+  if (item.isProposed) throw new UserError("This work is waiting for the admin's approval.");
   if (await hasSubtasks(item._id)) throw new UserError("Track time on the subtasks of this task.");
 
   if (item.status === "in_qa") {
@@ -355,6 +355,7 @@ export async function startQa(user: CurrentUser, itemId: string, confirmSwitch =
   if (!canQaItem(user, subject)) {
     throw new UserError(subject.developerIds.includes(user.id) || user.isQa ? "You can't QA an item you developed." : "Only QA can test items.");
   }
+  if (item.submissionCount < 1) throw new UserError("Wait for the developer to submit this task before starting QA.");
   const next = apply(item, { type: "startQa" });
   const pending = await beginLog(user, item, "qa", confirmSwitch);
   if (pending) return pending;
@@ -366,6 +367,15 @@ export async function startQa(user: CurrentUser, itemId: string, confirmSwitch =
   return { needsConfirm: false as const };
 }
 
+/** Testing mutations require this tester's live timer for the current submission. */
+export async function assertActiveQaTimer(user: CurrentUser, item: { _id: Types.ObjectId; status: string; submissionCount: number; qaUserId?: Types.ObjectId | null }) {
+  const running = await getRunningLog(user.id);
+  if (item.status !== "in_qa" || (!user.isAdmin && !item.qaUserId?.equals(user.id)) || !running || running.kind !== "qa" || !running.workItemId.equals(item._id) || running.submissionNumber !== item.submissionCount) {
+    throw new UserError("Start or resume the QA timer on this task before recording testing results or issues.");
+  }
+  return running;
+}
+
 /** QA finishes a test round: Ready for prod when nothing is left to fix, otherwise back to the developer. */
 export async function finishTesting(user: CurrentUser, itemId: string) {
   const item = await loadItem(itemId);
@@ -373,6 +383,7 @@ export async function finishTesting(user: CurrentUser, itemId: string) {
   await assertExecution(item);
   if (!canQaItem(user, await qaSubject(item))) throw new UserError("Only eligible QA can finish testing this task.");
   if (!user.isAdmin && !item.qaUserId?.equals(user.id)) throw new UserError("Only the person testing this task can finish testing.");
+  const running = await assertActiveQaTimer(user, item);
   const issues = await Issue.find({ workItemId: item._id }, { number: 1, title: 1, status: 1 }).sort({ number: 1 }).lean();
   const gate = finishTestingGate(issues.map((i) => i.status as IssueStatus));
   if (!gate.ok) throw new UserError(gate.error);
@@ -380,8 +391,7 @@ export async function finishTesting(user: CurrentUser, itemId: string) {
   const reason = gate.clean ? null : failSummary(issues.map((i) => ({ number: i.number, title: i.title, status: i.status as IssueStatus })));
   const next = apply(item, { type: gate.clean ? "qaPass" : "qaFail" });
 
-  const running = await getRunningLog(user.id);
-  if (running?.workItemId.equals(item._id) && running.kind === "qa") await closeLog(running);
+  await closeLog(running);
   const qaLogs = await TimeLog.find({ workItemId: item._id, kind: "qa", submissionNumber: item.submissionCount }, { durationMin: 1 }).lean();
   const qaHours = qaLogs.reduce((s, l) => s + l.durationMin, 0) / 60;
 
@@ -407,6 +417,7 @@ export async function finishTesting(user: CurrentUser, itemId: string) {
 export async function raiseDependency(user: CurrentUser, itemId: string, input: { providerId: string; description: string; neededBy?: Date | null; keepWorking: boolean }) {
   const item = await loadItem(itemId);
   const project = await assertCanView(user, item.projectId);
+  if (item.isProposed) throw new UserError("Wait for admin approval before raising dependencies on this task.");
   if (!canWorkOnItem(user, { assigneeId: item.assigneeId?.toString() })) throw new UserError("You can only raise dependencies on your own items.");
   if (input.providerId === user.id) throw new UserError("Pick someone other than yourself.");
   if (!(project.memberIds ?? []).some((m: Types.ObjectId) => m.equals(input.providerId))) throw new UserError("That person isn't on this project.");

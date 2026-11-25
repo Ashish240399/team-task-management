@@ -56,7 +56,7 @@ export function SprintFormDialog({ open, onOpenChange, projectId, projectStart, 
       {(error || serverError) && <p role="alert" className="text-sm text-destructive">{serverError || error}</p>}
       <Button type="submit" className="h-11 w-full" title={error || (!name.trim() ? "Enter a sprint name" : undefined)} disabled={!name.trim() || !!error || confirmDelete} loading={pending}>{initial ? "Save sprint" : "Create sprint"}</Button>
       {initial && (confirmDelete ? <div className="space-y-3 rounded-lg border border-destructive/30 p-3">
-        <p className="text-sm">Delete “{initial.name}”? Sprint deletion is permanent. Move or remove its tasks first.</p>
+        <p className="text-sm">Permanently delete “{initial.name}” and all its tasks and subtasks, including time logs, submissions, issues and comments? This cannot be undone.</p>
         <div className="flex gap-2">
           <Button type="button" variant="outline" disabled={pending} onClick={() => setConfirmDelete(false)}>Cancel deletion</Button>
           <Button type="button" variant="destructive" loading={pending} onClick={() => start(async () => {

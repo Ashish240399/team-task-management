@@ -11,7 +11,7 @@ vi.mock("@/server/auth", () => ({ actor: async () => ({ id: "admin", name: "Admi
 vi.mock("@/server/action", () => ({ run: async (fn: () => Promise<unknown>) => { try { return { ok: true, data: await fn() }; } catch (e) { return { ok: false, error: (e as Error).message }; } } }));
 vi.mock("@/server/audit", () => ({ activity: vi.fn(), audit: vi.fn(), notify: vi.fn() }));
 vi.mock("@/server/work", () => ({ loadItem: m.parent, recomputeParent: vi.fn(), getSettings: vi.fn() }));
-vi.mock("@/server/models", () => ({ Project: { findById: m.project }, WorkItem: { exists: async () => false, create: m.create }, TimeLog: { exists: async () => false }, Sprint: {}, User: {}, Leave: {} }));
+vi.mock("@/server/models", () => ({ Project: { findById: m.project }, WorkItem: { exists: async () => false, create: m.create }, TimeLog: { exists: async () => false }, Sprint: {}, User: { findById: () => ({ lean: async () => ({ isActive: true, roles: ["member"] }) }) }, Leave: {} }));
 import { createItemAction } from "./items";
 const projectId = new Types.ObjectId().toString();
 const assigneeId = new Types.ObjectId().toString();

@@ -22,6 +22,7 @@ import type { ItemRow, UserLite } from "@/server/queries";
 import { cn } from "@/lib/utils";
 import { SprintFields, initialSchedule, type ScheduleValue } from "./sprint-fields";
 import type { SprintRow } from "@/lib/domain/sprints";
+import { canDevelop } from "@/lib/domain/permissions";
 
 type Preview = Extract<Awaited<ReturnType<typeof previewChangeRequestAction>>, { ok: true }>["data"];
 type NewRow = { tempId: string; title: string; assigneeId: string; estimateHours: string; priority: (typeof PRIORITIES)[number] } & ScheduleValue;
@@ -125,7 +126,7 @@ export function ChangeRequestDialog({ open, onOpenChange, projectId, items, memb
                 <Select value={a.assigneeId} onValueChange={(v) => set({ assigneeId: v })}>
                   <SelectTrigger className="h-9 w-full" aria-label="Assignee"><SelectValue placeholder={members.length ? "Assignee" : "No team members"} /></SelectTrigger>
                   <SelectContent>
-                    {members.map((m) => <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>)}
+                    {members.filter(canDevelop).map((m) => <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>)}
                     {/* BUG-06: explain an empty picker */}
                     {!members.length && <p className="p-2 text-xs text-muted-foreground">This project has no members. Add people with Edit project first.</p>}
                   </SelectContent>

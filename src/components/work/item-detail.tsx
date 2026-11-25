@@ -42,6 +42,7 @@ import { cn } from "@/lib/utils";
 import { SprintBadge } from "@/components/sprint-badge";
 import { ProposalForm, ProposalReview } from "./proposal-forms";
 import { sprintPhases } from "@/lib/domain/sprints";
+import { DeleteControl } from "@/components/projects/delete-control";
 
 type Detail = Extract<Awaited<ReturnType<typeof getItemDetailAction>>, { ok: true }>["data"];
 
@@ -149,6 +150,7 @@ function ItemBody({ d, me, reload }: { d: Detail; me: string; reload: () => Prom
             </p>}
           </div>
           {d.can.admin && <Button variant="outline" size="sm" onClick={() => setEdit(true)}><Pencil />Edit</Button>}
+          {d.can.admin && <DeleteControl target={{ kind: item.type, id: item.id, name: item.title, projectId: item.projectId, parentId: item.parentId }} />}
         </div>
         <ItemActions item={item} can={d.can} size="lg" />
         {item.isProposed && d.can.admin && <ProposalReview proposal={{ ...item, request: item.proposalRequest, ...d.proposalContext, workingDates: sprint?.workingDates }} onDone={reload} />}
@@ -271,7 +273,7 @@ function ItemBody({ d, me, reload }: { d: Detail; me: string; reload: () => Prom
                   </button>
                 ))}
                 {!d.subtasks.length && <p className="py-4 text-center text-sm text-muted-foreground">No subtasks.</p>}
-                {d.can.admin && <Button variant="outline" className="w-full" onClick={() => setAddSub(true)}><Plus />Add subtask</Button>}
+                {d.can.admin && !item.isProposed && <Button variant="outline" className="w-full" onClick={() => setAddSub(true)}><Plus />Add subtask</Button>}
                 {d.can.propose && <ProposeSubtask parentId={item.id} workingDates={sprint?.workingDates ?? []} onDone={reload} />}
               </TabsContent>
             )}
@@ -292,7 +294,7 @@ function ItemBody({ d, me, reload }: { d: Detail; me: string; reload: () => Prom
         </div>
       </div>
 
-      {edit && <ItemFormDialog open onOpenChange={(o) => { setEdit(o); if (!o) reload(); }} projectId={item.projectId} members={d.members} initial={item} lockEstimate={item.hasSubtasks || (d.projectStatus === "active" && !item.isProposed && item.type === "task")} requesters={d.requesters} adminName={d.adminName} projectStatus={d.projectStatus} isSubtask={item.type === "subtask"} sprints={d.sprints} parentHasSubtasks={item.hasSubtasks} />}
+      {edit && <ItemFormDialog open onOpenChange={(o) => { setEdit(o); if (!o) reload(); }} projectId={item.projectId} members={d.members} initial={item} lockEstimate={item.hasSubtasks || (d.projectStatus === "active" && !item.isProposed && item.type === "task" && (item.estimateHours > 0 || !!item.plannedStartDate || !!item.plannedFinishDate))} requesters={d.requesters} adminName={d.adminName} projectStatus={d.projectStatus} isSubtask={item.type === "subtask"} sprints={d.sprints} parentHasSubtasks={item.hasSubtasks} />}
       {addSub && <ItemFormDialog open onOpenChange={(o) => { setAddSub(o); if (!o) reload(); }} projectId={item.projectId} parentId={item.id} parentTitle={item.title} members={d.members} initial={{ assigneeId: item.assigneeId, qaRequired: item.qaRequired, priority: item.priority, sprintId: item.sprintId, plannedStartDate: item.plannedStartDate, plannedFinishDate: item.plannedFinishDate }} requesters={d.requesters} adminName={d.adminName} projectStatus={d.projectStatus} isSubtask sprints={d.sprints} />}
     </div>
   );
