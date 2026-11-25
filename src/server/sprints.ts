@@ -5,7 +5,7 @@ import { UserError } from "./auth";
 import { getSettings } from "./work";
 import { serialize } from "./serialize";
 import { buildSprintDates, developmentRangeError, shiftDevelopmentRange, sprintPhases, type DevelopmentRange, type SprintRow } from "@/lib/domain/sprints";
-import { capacityOn } from "@/lib/domain/capacity";
+import { addDays, capacityOn } from "@/lib/domain/capacity";
 import { sprintSchema } from "@/lib/validation";
 
 type ScheduleInput = DevelopmentRange & { sprintId?: string | null; assigneeId: string; estimateHours: number };
@@ -60,7 +60,23 @@ export async function validateSprintDraft(projectId: string, input: { name: stri
   catch (error) { throw new UserError((error as Error).message); }
   const end = sprintPhases(workingDates).endDate;
   if (value.startDate < dateOf(project.startDate) || end > dateOf(project.deadline)) throw new UserError("The sprint must fit between the project's start date and deadline.");
-  if (siblings.some((s) => String(s._id) !== sprintId && value.startDate <= s.workingDates[9] && end >= s.startDate)) throw new UserError("This sprint overlaps another sprint in the project.");
+  const others = siblings.filter(s => String(s._id) !== sprintId);
+  const overlaps = others.filter(s => value.startDate <= s.workingDates[9] && end >= s.startDate);
+  if (overlaps.length) {
+    const names = overlaps.map(s => `“${s.name}” (${s.startDate} through ${s.workingDates[9]})`).join(", ");
+    let candidate = addDays(value.startDate, 1);
+    let freeStart: string | undefined;
+    const sharedHolidays = holidays.map(h => ({ from: h.from, to: h.to }));
+    for (let guard = 0; guard < 3660 && candidate <= dateOf(project.deadline); guard++, candidate = addDays(candidate, 1)) {
+      let proposed: string[];
+      try { proposed = buildSprintDates(candidate, settings.defaultWorkDays, sharedHolidays); }
+      catch { continue; }
+      const proposedEnd = proposed[9];
+      if (proposedEnd > dateOf(project.deadline)) break;
+      if (!others.some(s => candidate <= s.workingDates[9] && proposedEnd >= s.startDate)) { freeStart = candidate; break; }
+    }
+    throw new UserError(`This sprint overlaps ${names}. ${freeStart ? `The earliest free start on or after the requested date is ${freeStart}.` : "There is no room for ten working days before the project deadline; change the project dates or reschedule existing sprints."}`);
+  }
   const scheduleUpdates: { id: string; plannedStartDate: string; plannedFinishDate: string }[] = [];
   if (sprintId) {
     const items = await WorkItem.find({ sprintId }).lean();

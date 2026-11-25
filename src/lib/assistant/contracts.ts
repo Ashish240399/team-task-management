@@ -15,10 +15,12 @@ export const handoffSchema = z.object({
 }).strict();
 export const assistantReplySchema = z.object({
   text: z.string().min(1).max(12000), handoffs: z.array(handoffSchema).max(6),
+  nextSteps: z.array(z.string().trim().min(1).max(500)).max(5).optional(),
 }).strict();
 export const chatMessageSchema = z.object({
   role: z.enum(["user", "assistant"]), text: z.string().max(12000),
   handoffs: z.array(handoffSchema).max(6).default([]),
+  nextSteps: z.array(z.string().trim().min(1).max(500)).max(5).optional(),
 }).strict();
 export const conversationSchema = z.object({
   id: conversationIdSchema, messages: z.array(chatMessageSchema).max(42),

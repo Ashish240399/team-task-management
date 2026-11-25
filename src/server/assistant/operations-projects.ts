@@ -9,6 +9,19 @@ import type { DevelopmentRange } from "@/lib/domain/sprints";
 import { defineOperation, type OperationDefinition } from "./operation-definition";
 
 const recordId = z.string().regex(/^[0-9a-f]{24}$/i, "Choose a valid record");
+const updateProjectSchema = projectEditSchema.omit({ memberIds: true }).safeExtend({
+  projectId: recordId,
+  memberIds: z.array(recordId).optional(),
+  addMemberIds: z.array(recordId).optional(),
+  removeMemberIds: z.array(recordId).optional(),
+}).strict().superRefine((value, ctx) => {
+  if (value.memberIds !== undefined && (value.addMemberIds !== undefined || value.removeMemberIds !== undefined)) {
+    ctx.addIssue({ code: "custom", path: ["memberIds"], message: "Choose either a full member replacement or members to add/remove." });
+  }
+  if (value.addMemberIds?.some(id => value.removeMemberIds?.includes(id))) {
+    ctx.addIssue({ code: "custom", path: ["removeMemberIds"], message: "A person cannot be both added and removed." });
+  }
+});
 
 // The actions also check the actual sprint's working days and assignee capacity.
 // Collect the dates first so missing data never reaches mutation confirmation.
@@ -67,7 +80,10 @@ export const projectOperations: OperationDefinition[] = [
       return result.success ? `/projects/${result.data.id}` : undefined;
     },
   }),
-  defineOperation({ id: "updateProjectAction", title: "Update project", schema: projectEditSchema.safeExtend({ projectId: recordId }).strict(), execute: ({ projectId, ...input }) => updateProjectAction(projectId, input) }),
+  defineOperation({ id: "updateProjectAction", title: "Update project", schema: updateProjectSchema, execute: ({ projectId, addMemberIds, removeMemberIds, ...input }) => {
+    if (addMemberIds || removeMemberIds || !input.memberIds) throw new Error("Review the resulting project membership before execution.");
+    return updateProjectAction(projectId, { ...input, memberIds: input.memberIds });
+  } }),
   defineOperation({ id: "changeProjectDateAction", title: "Change project date", schema: dateChangeSchema.safeExtend({ projectId: recordId }).strict(), execute: ({ projectId, ...input }) => changeProjectDateAction(projectId, input) }),
   defineOperation({ id: "sprintChoicesAction", title: "List project sprints", schema: z.object({ projectId: recordId }).strict(), readOnly: true, execute: ({ projectId }) => sprintChoicesAction(projectId) }),
   defineOperation({ id: "saveSprintAction", title: "Save sprint", schema: sprintSchema.safeExtend({ projectId: recordId, sprintId: recordId.optional() }).strict(), execute: ({ projectId, sprintId, ...input }) => saveSprintAction(projectId, input, sprintId) }),

@@ -20,6 +20,8 @@ export const referenceFields = {
   providerItemId: { kind: "items", label: "provider task title" },
   assigneeId: { kind: "users", label: "assignee name" },
   memberIds: { kind: "users", label: "project members" },
+  addMemberIds: { kind: "users", label: "members to add" },
+  removeMemberIds: { kind: "users", label: "members to remove" },
   userId: { kind: "users", label: "teammate name" },
   providerId: { kind: "users", label: "provider name" },
   requesterId: { kind: "users", label: "requester name" },
@@ -121,6 +123,9 @@ export function normalizeOperationInput(operation: OperationDefinition, input: R
       const serialized = /^(\d{4}-\d{2}-\d{2})T00:00:00(?:\.0{1,3})?(?:Z|\+00:00)$/.exec(value);
       if (serialized && isCalendarDate(serialized[1])) return serialized[1];
     }
+    // A single recognized role is the same choice as a one-item roles array.
+    // Unknown values remain untouched so validation can ask for clarification.
+    if (path.at(-1) === "roles" && node.type === "array" && typeof value === "string" && node.items?.enum?.includes(value)) return [value];
     if (Array.isArray(value) && node.items) return value.map((entry, index) => normalize(node.items!, entry, [...path, String(index)]));
     if (object(value) && node.properties) {
       return Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined).map(([key, entry]) => {
@@ -132,6 +137,14 @@ export function normalizeOperationInput(operation: OperationDefinition, input: R
     return value;
   }
   const fields = { ...input };
+  if (operation.id === "updateProjectAction") {
+    if (fields.memberIds !== undefined && (fields.addMemberIds !== undefined || fields.removeMemberIds !== undefined)) {
+      issues.push({ field: "memberIds", message: "Choose either an explicit full member-list replacement or additions/removals. Do not combine them or guess which instruction takes priority." });
+    }
+    if (Array.isArray(fields.addMemberIds) && Array.isArray(fields.removeMemberIds) && fields.addMemberIds.some(id => (fields.removeMemberIds as unknown[]).includes(id))) {
+      issues.push({ field: "addMemberIds", message: "The same teammate cannot be added and removed in one action. Ask which membership change the Admin intends." });
+    }
+  }
   if (operation.id === "approveProposalAction" && fields.approve === false) {
     // Rejection ignores the previous approval estimate/range, just like the UI action.
     delete fields.estimateHours;

@@ -11,7 +11,8 @@
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "seed": "tsx --env-file=.env.local scripts/seed.ts",
-    "reset:project-data": "tsx --env-file=.env.local scripts/reset-project-data.ts"
+    "reset:project-data": "tsx --env-file=.env.local scripts/reset-project-data.ts",
+    "reset:all-data": "tsx --env-file=.env.local scripts/reset-all-data.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

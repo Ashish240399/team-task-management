@@ -2,7 +2,9 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 const navigation = vi.hoisted(() => ({ refresh: vi.fn() }));
+const secure = vi.hoisted(() => ({ generate: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => navigation }));
+vi.mock("@/app/actions/users", () => ({ generatePasswordAction: secure.generate }));
 vi.mock("@/app/actions/admin", () => ({ savePushSubscriptionAction: vi.fn(), deletePushSubscriptionAction: vi.fn() }));
 import { AssistantView } from "./assistant-view";
 
@@ -197,4 +199,26 @@ it("keeps an unresolved outcome visible after another reply", async () => {
   fetcher.mockResolvedValueOnce(json({ conversation: { id, messages: [{ role: "assistant", text: "Check the project before trying again.", handoffs: [] }], command: { ...preview, status: "unknown", result: { text: "Outcome uncertain." } } } }));
   view();
   expect(await screen.findByRole("region", { name: "Command: Create a project" })).toBeInTheDocument();
+});
+
+it("greets the authenticated admin by their full display name", async () => {
+  render(<AssistantView availability={{ enabled: true }} adminName="Team Lead" />);
+  expect(await screen.findByRole("heading", { name: "What can I help with, Team Lead?" })).toBeInTheDocument();
+});
+
+it("keeps a generated password out of conversation requests and submits it only in secure confirmation", async () => {
+  secure.generate.mockResolvedValueOnce({ ok: true, data: "generated-private-123" });
+  const command = { ...preview, operation: "createUserAction", title: "Add teammate", secretFields: ["password"], secureInputs: [{ name: "password", label: "Password", required: true }] };
+  fetcher.mockResolvedValueOnce(json({ conversation: { id, messages: [], command } }));
+  const user = userEvent.setup(); view();
+  await user.click(await screen.findByRole("button", { name: "Generate password" }));
+  await waitFor(() => expect(screen.getByLabelText("Password")).toHaveValue("generated-private-123"));
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("log")).not.toHaveTextContent("generated-private-123");
+  fetcher.mockResolvedValueOnce(json({ conversation: { id, messages: [{ role: "assistant", text: "Teammate added.", handoffs: [] }], command: { ...command, status: "succeeded" } } }));
+  await user.click(screen.getByRole("button", { name: "Confirm action" }));
+  await screen.findByText("Teammate added.");
+  expect(fetcher.mock.calls.at(-1)![1].method).toBe("PATCH");
+  expect(JSON.parse(fetcher.mock.calls.at(-1)![1].body).secretValues).toEqual({ password: "generated-private-123" });
+  expect(screen.getByRole("log")).not.toHaveTextContent("generated-private-123");
 });

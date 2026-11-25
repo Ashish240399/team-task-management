@@ -6,13 +6,13 @@ import { buildSprintDates } from "@/lib/domain/sprints";
 const db = vi.hoisted(() => {
   const names = ["Project", "User", "WorkItem", "Sprint", "Issue", "Comment", "Dependency", "TimeLog", "TimeCorrection", "Submission", "Leave", "Notification", "Settings"];
   const models = Object.fromEntries(names.map(name => [name, { rows: [] as Record<string, unknown>[], find: vi.fn(), findOne: vi.fn() }]));
-  return { models, connectDb: vi.fn(), validateSprintDraft: vi.fn() };
+  return { models, connectDb: vi.fn(), validateSprintDraft: vi.fn(), validateItemSchedule: vi.fn() };
 });
 vi.mock("server-only", () => ({}));
 vi.mock("@/server/db", () => ({ connectDb: db.connectDb }));
 vi.mock("@/server/auth", () => ({ UserError: class extends Error {} }));
 vi.mock("@/server/models", () => db.models);
-vi.mock("@/server/sprints", () => ({ validateSprintDraft: db.validateSprintDraft }));
+vi.mock("@/server/sprints", () => ({ validateSprintDraft: db.validateSprintDraft, validateItemSchedule: db.validateItemSchedule }));
 import { createOperationContext, referenceSchema, resolveAdminReference } from "./operation-context";
 
 const ownerId = "111111111111111111111111";
@@ -445,5 +445,92 @@ describe("trusted proposal review context", () => {
     const refreshed = await context.hydrate("approveProposalAction", accepted);
     expect(refreshed.decision).toMatchObject({ scopeConfirmed: false, scopeReason: "Accept new scope", impactKey: '[9,"2026-11-24","2026-11-25",12,"2026-11-24","2026-11-25"]' });
     expect((await context.requirements("approveProposalAction", refreshed)).map(issue => issue.field)).toEqual(["decision.scopeConfirmed"]);
+  });
+});
+
+
+describe("domain-aware draft requirements", () => {
+  it("blocks a duplicate project code before confirmation", async () => {
+    db.models.Project.rows = [{ ...project, code: "DEMO" }];
+    expect(await createOperationContext(admin).requirements("createProjectAction", { code: "demo" })).toEqual([{ field: "code", message: expect.stringMatching(/DEMO.*already used/i) }]);
+    expect(await createOperationContext(admin).requirements("createProjectAction", { code: "NEW" })).toEqual([]);
+  });
+  it.each([["deadline", "2020-01-01"], ["startDate", "2027-01-01"]])("blocks invalid changed project %s", async (field, to) => {
+    db.models.Project.rows = [{ ...project, startDate: "2026-11-01", deadline: "2026-12-31" }];
+    expect(await createOperationContext(admin).requirements("changeProjectDateAction", { projectId, field, to })).toEqual([{ field: "to", message: expect.stringMatching(/deadline.*on or after.*start/i) }]);
+  });
+  it("explains how to fix a task assignee outside project membership", async () => {
+    db.models.Project.rows = [project];
+    db.models.User.rows.push({ _id: otherId, name: "Aanchal", isActive: true });
+    expect(await createOperationContext(admin).requirements("createItemAction", { projectId, assigneeId: otherId })).toContainEqual({ field: "assigneeId", message: expect.stringMatching(/Aanchal.*add.*project.*first/i) });
+  });
+  it("blocks task dates outside project bounds", async () => {
+    db.models.Project.rows = [{ ...project, startDate: "2026-11-01", deadline: "2026-12-31" }];
+    expect(await createOperationContext(admin).requirements("createItemAction", { projectId, assigneeId: ownerId, sprintId: otherId, plannedStartDate: "2027-03-01", plannedFinishDate: "2027-03-02" })).toContainEqual({ field: "plannedFinishDate", message: expect.stringMatching(/2026-11-01.*2026-12-31/) });
+  });
+  it("checks the owning project when editing an existing task", async () => {
+    db.models.Project.rows = [project];
+    db.models.WorkItem.rows = [{ ...item, projectId }];
+    db.models.User.rows.push({ _id: otherId, name: "Aanchal", isActive: true });
+    expect(await createOperationContext(admin).requirements("updateItemAction", { itemId, assigneeId: otherId })).toContainEqual({ field: "assigneeId", message: expect.stringMatching(/add.*project.*first/i) });
+  });
+  it("offers a first sprint when a project has none", async () => {
+    db.models.Project.rows = [project];
+    db.models.Sprint.rows = [];
+    expect(await createOperationContext(admin).requirements("createItemAction", { projectId })).toContainEqual({ field: "sprintId", message: expect.stringMatching(/Launch.*no sprints.*create.*Sprint 1.*start date.*end date.*calculated/i) });
+  });
+  it("adds members without removing unrelated members and describes the changes", async () => {
+    db.models.Project.rows = [project];
+    db.models.User.rows.push({ _id: otherId, name: "Aanchal", isActive: true });
+    const context = createOperationContext(admin);
+    const fields = await context.hydrate("updateProjectAction", { projectId, addMemberIds: [otherId] });
+    expect(fields.memberIds).toEqual([ownerId, otherId]);
+    expect(fields).not.toHaveProperty("addMemberIds");
+    expect((await context.inspect("updateProjectAction", fields)).details).toContainEqual({ label: "Members added", value: "Aanchal" });
+    expect((await context.inspect("updateProjectAction", fields)).details).toContainEqual({ label: "Members kept", value: "Admin" });
+  });
+  it("removes only requested members", async () => {
+    db.models.Project.rows = [{ ...project, memberIds: [ownerId, otherId] }];
+    const fields = await createOperationContext(admin).hydrate("updateProjectAction", { projectId, removeMemberIds: [otherId] });
+    expect(fields.memberIds).toEqual([ownerId]);
+    expect(fields).not.toHaveProperty("removeMemberIds");
+  });
+});
+
+it("blocks a task whose sprint calendar or capacity validator rejects its otherwise valid fields", async () => {
+  db.models.Project.rows = [{ ...project, startDate: "2026-11-01", deadline: "2026-12-31" }];
+  db.validateItemSchedule.mockRejectedValue(new UserError("The estimate exceeds the assignee's 8 h capacity in these development dates."));
+  expect(await createOperationContext(admin).requirements("createItemAction", { ...item, projectId, title: "New task" })).toContainEqual({ field: "plannedFinishDate", message: expect.stringMatching(/8 h capacity/) });
+});
+
+it("preserves malformed membership deltas for clarification instead of silently dropping them", async () => {
+  db.models.Project.rows = [project];
+  const fields = await createOperationContext(admin).hydrate("updateProjectAction", { projectId, removeMemberIds: ["unknown-person"] });
+  expect(fields.removeMemberIds).toEqual(["unknown-person"]);
+});
+
+describe("parent sprint move preview", () => {
+  const nextSprint = "555555555555555555555555";
+  const childId = "666666666666666666666666";
+  function movingParent() {
+    db.models.Project.rows = [{ ...project, startDate: "2026-11-01", deadline: "2026-12-31" }];
+    db.models.Sprint.rows = [{ _id: otherId, projectId, name: "Old sprint", workingDates: buildSprintDates("2026-11-24", [1, 2, 3, 4, 5], []) }, { _id: nextSprint, projectId, name: "Next sprint", workingDates: buildSprintDates("2026-12-08", [1, 2, 3, 4, 5], []) }];
+    db.models.WorkItem.rows = [{ ...item, projectId, parentId: null }, { ...item, _id: childId, parentId: itemId, projectId, isProposed: false }];
+    return { ...item, itemId, projectId, sprintId: nextSprint, rescheduleSubtasks: false };
+  }
+  it("requires explicit consent before shifting approved subtasks", async () => {
+    const fields = movingParent();
+    expect(await createOperationContext(admin).requirements("updateItemAction", fields)).toContainEqual({ field: "rescheduleSubtasks", message: expect.stringMatching(/confirm.*shift.*subtask/i) });
+  });
+  it("previews each shifted child's authoritative schedule failure", async () => {
+    const fields = { ...movingParent(), rescheduleSubtasks: true };
+    db.validateItemSchedule.mockRejectedValue(new UserError("The estimate exceeds the assignee's 0 h capacity in these development dates."));
+    expect(await createOperationContext(admin).requirements("updateItemAction", fields)).toContainEqual({ field: "sprintId", message: expect.stringMatching(/Fix input.*0 h capacity/) });
+  });
+  it("leaves unchanged parent metadata editable when child capacity has changed", async () => {
+    const fields = { ...movingParent(), sprintId: otherId };
+    db.validateItemSchedule.mockRejectedValue(new UserError("Capacity changed"));
+    expect(await createOperationContext(admin).requirements("updateItemAction", fields)).toEqual([]);
+    expect(db.validateItemSchedule).not.toHaveBeenCalled();
   });
 });
