@@ -7,7 +7,7 @@ import { connectDb } from "@/server/db";
 import { Project, User, WorkItem, Sprint, Issue, Comment, Dependency, TimeLog, TimeCorrection, Submission, Leave, Notification, Settings } from "@/server/models";
 import { projectEditSchema, itemSchema, userUpdateSchema, settingsSchema, sprintSchema } from "@/lib/validation";
 import { proposalImpact, type ProposalPlan } from "@/lib/domain/proposals";
-import { developmentRangeError, isCalendarDate, rollupSchedule, shiftDevelopmentRange, sprintPhases } from "@/lib/domain/sprints";
+import { developmentRangeError, isCalendarDate, rollupSchedule, shiftDevelopmentRange, sprintPhases, type SprintAllocation } from "@/lib/domain/sprints";
 import { validateItemSchedule, validateSprintDraft } from "@/server/sprints";
 import { getSettings } from "@/server/work";
 import { AssistantError } from "./policy";
@@ -27,7 +27,7 @@ const columns: Record<Kind, readonly string[]> = {
   projects: ["name", "code", "description", "priority", "status", "startDate", "deadline", "memberIds", "archived", "baselineVersion", "planningVersion"],
   users: ["name", "username", "email", "phone", "roles", "isActive", "capacityHoursPerDay", "workDays", "failedLogins", "lockedUntil"],
   items: ["projectId", "parentId", "sprintId", "title", "description", "priority", "assigneeId", "estimateHours", "qaRequired", "status", "branch", "qaCycles", "qaUserId", "submissionCount", "plannedStartDate", "plannedFinishDate", "isProposed", "blockedByItemIds", "origin", "requestedBy", "requestedAt", "originalPlan", "proposalRequest"],
-  sprints: ["projectId", "name", "startDate", "workingDates"],
+  sprints: ["projectId", "name", "startDate", "workingDates", "durationDays", "developmentDays", "qaDays", "deploymentDays"],
   issues: ["projectId", "workItemId", "number", "title", "description", "severity", "status"],
   comments: ["workItemId", "authorId", "body", "editedAt", "createdAt"],
   dependencies: ["projectId", "workItemId", "requesterId", "providerId", "providerItemId", "description", "status", "neededBy", "keepWorking"],
@@ -174,7 +174,7 @@ async function proposalReview(user: CurrentUser, item: Row, fields: Row) {
 }
 async function sprintReview(operation: string, fields: Row) {
   if (operation !== "saveSprintAction" || !validId(fields.projectId) || fields.sprintId !== undefined && !validId(fields.sprintId)) return null;
-  const input = sprintSchema.safeParse({ name: fields.name, startDate: fields.startDate, rescheduleWork: fields.rescheduleWork });
+  const input = sprintSchema.safeParse(pick(fields, ["name", "startDate", "rescheduleWork", "durationDays", "developmentDays", "qaDays", "deploymentDays"]));
   if (!input.success) return null;
   try {
     // This service reads only; it is also the save action's authoritative calendar/shift validator.
@@ -216,7 +216,7 @@ export function createOperationContext(user: CurrentUser) {
       if (operation === "saveSprintAction" && validId(fields.sprintId)) {
         await connectDb();
         const sprint = await load("sprints", fields.sprintId, user);
-        return { ...pick(sprint, ["projectId", "name", "startDate"]), ...fields };
+        return { ...pick(sprint, ["projectId", "name", "startDate", "durationDays", "developmentDays", "qaDays", "deploymentDays"]), ...fields };
       }
       if (["adminEditLogAction", "requestCorrectionAction"].includes(operation) && validId(fields.logId)) {
         await connectDb();
@@ -350,12 +350,12 @@ export function createOperationContext(user: CurrentUser) {
       }
       if (sprint?.draft) {
         const { workingDates, scheduleUpdates } = sprint.draft;
-        const phases = sprintPhases(workingDates);
+        const phases = sprintPhases(workingDates, sprint.draft);
         details.push(
           { label: "Working dates", value: workingDates.join(", ") },
-          { label: "Development", value: `${phases.devStart} through ${phases.devEnd}` },
-          { label: "QA", value: `${phases.qaStart} through ${phases.qaEnd}` },
-          { label: "Deployment", value: phases.deployDate },
+          ...(phases.devStart ? [{ label: "Development", value: `${phases.devStart} through ${phases.devEnd}` }] : []),
+          ...(phases.qaStart ? [{ label: "QA", value: `${phases.qaStart} through ${phases.qaEnd}` }] : []),
+          ...(phases.deployDate ? [{ label: "Deployment", value: phases.deployDate === phases.endDate ? phases.deployDate : `${phases.deployDate} through ${phases.endDate}` }] : []),
           { label: "Sprint end", value: phases.endDate },
           { label: "Work rescheduling", value: scheduleUpdates.length ? `${scheduleUpdates.length} existing work item${scheduleUpdates.length === 1 ? "" : "s"} will shift` : "No existing work item dates change" },
         );
@@ -418,9 +418,11 @@ export function createOperationContext(user: CurrentUser) {
             else for (const child of children) {
               try {
                 const source = { plannedStartDate: typeof child.plannedStartDate === "string" ? child.plannedStartDate : null, plannedFinishDate: typeof child.plannedFinishDate === "string" ? child.plannedFinishDate : null };
-                const rangeError = developmentRangeError(from.workingDates as string[], source);
+                const rangeError = developmentRangeError(from.workingDates as string[], source, from as Partial<SprintAllocation>);
                 if (rangeError) throw new UserError(rangeError);
-                const range = shiftDevelopmentRange(from.workingDates as string[], to.workingDates as string[], source);
+                let range: ReturnType<typeof shiftDevelopmentRange>;
+                try { range = shiftDevelopmentRange(from.workingDates as string[], to.workingDates as string[], source, from as Partial<SprintAllocation>, to as Partial<SprintAllocation>); }
+                catch (error) { throw new UserError((error as Error).message); }
                 await validateItemSchedule(projectId, { ...range, sprintId, estimateHours: Number(child.estimateHours), assigneeId: String(child.assigneeId) });
               } catch (error) {
                 if (!(error instanceof UserError)) throw error;

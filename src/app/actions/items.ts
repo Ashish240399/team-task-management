@@ -105,9 +105,11 @@ export async function updateItemAction(itemId: string, input: ItemInput) {
       if (moving && (!from || !to || String(to.projectId) !== String(item.projectId))) throw new UserError("Choose a sprint from this project.");
       if (moving) for (const child of approved) {
         try {
-          const rangeError = developmentRangeError(from!.workingDates, child);
+          const rangeError = developmentRangeError(from!.workingDates, child, from!);
           if (rangeError) throw new UserError(rangeError);
-          const range = shiftDevelopmentRange(from!.workingDates, to!.workingDates, child);
+          let range: ReturnType<typeof shiftDevelopmentRange>;
+          try { range = shiftDevelopmentRange(from!.workingDates, to!.workingDates, child, from!, to!); }
+          catch (error) { throw new UserError((error as Error).message); }
           const validated = await validateItemSchedule(item.projectId, { ...range, sprintId: requestedSprintId, estimateHours: child.estimateHours, assigneeId: String(child.assigneeId) });
           childUpdates.push({ id: String(child._id), ...validated });
         } catch (error) {
@@ -184,7 +186,7 @@ export async function proposeSubtaskAction(parentId: string, input: z.input<type
     if (!parent.assigneeId?.equals(user.id)) throw new UserError("You can only propose subtasks under your own task.");
     if (!parent.sprintId) throw new UserError("Assign this task to a sprint before proposing subtasks.");
     const sprint = await loadProjectSprint(parent.projectId, String(parent.sprintId));
-    const rangeError = developmentRangeError(sprint.workingDates, v);
+    const rangeError = developmentRangeError(sprint.workingDates, v, sprint);
     if (rangeError) throw new UserError(rangeError);
     const item = await WorkItem.create({ ...v, proposalRequest: v, projectId: parent.projectId, sprintId: parent.sprintId, parentId, type: "subtask", assigneeId: user.id, isProposed: true, proposedBy: user.id, priority: parent.priority });
     await activity(parent.id, user.id, `proposed a subtask "${v.title}"`);

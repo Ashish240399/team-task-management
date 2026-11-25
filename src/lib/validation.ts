@@ -1,10 +1,19 @@
 import { z } from "zod";
-import { isCalendarDate } from "./domain/sprints";
+import { isCalendarDate, MAX_SPRINT_DAYS, sprintAllocation } from "./domain/sprints";
 
 const objectId = (msg: string) => z.string().regex(/^[0-9a-f]{24}$/i, msg);
 const isoDate = (msg: string) => z.string().regex(/^\d{4}-\d{2}-\d{2}$/, msg).refine(isCalendarDate, msg).meta({ format: "date" });
 const calendarDate = z.string().refine(isCalendarDate, "Pick a valid date").meta({ format: "date" });
-export const sprintSchema = z.object({ name: z.string().trim().min(1, "Enter a sprint name").max(100), startDate: calendarDate, rescheduleWork: z.boolean().default(false) });
+export const sprintSchema = z.object({
+  name: z.string().trim().min(1, "Enter a sprint name").max(100), startDate: calendarDate, rescheduleWork: z.boolean().default(false),
+  durationDays: z.number().int().min(1).max(MAX_SPRINT_DAYS).optional().describe("Total working days; defaults to 10 (fixed 6 Development / 3 QA / 1 Deployment)."),
+  developmentDays: z.number().int().min(0).optional().describe("Required for a non-10-day sprint. Development working days; 0 omits this phase."),
+  qaDays: z.number().int().min(0).optional().describe("Required for a non-10-day sprint. QA and bug-fix working days; 0 omits this phase."),
+  deploymentDays: z.number().int().min(0).optional().describe("Required for a non-10-day sprint. Deployment / DevOps working days; 0 omits this phase. All three allocations must total durationDays."),
+}).superRefine((value, ctx) => {
+  try { sprintAllocation(value.durationDays, value); }
+  catch (error) { ctx.addIssue({ code: "custom", path: ["developmentDays"], message: (error as Error).message }); }
+});
 export const scheduleFields = z.object({
   sprintId: objectId("Pick a sprint").optional(),
   plannedStartDate: calendarDate.nullable().optional(),

@@ -19,6 +19,46 @@ it("previews 6/3/1 dates and prevents saving a non-working start", async () => {
 
 const existing = { id: "s1", projectId: "p", name: "Accounts", startDate: "2026-11-30", workingDates: ["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11"] };
 const props = { open: true, onOpenChange: vi.fn(), projectId: "p", projectStart: "2026-11-30", deadline: "2027-01-31", calendar: { workDays: [1, 2, 3, 4, 5], holidays: [{ from: "2026-12-14", to: "2026-12-14" }] } };
+it("previews and submits a five-day 4/1/0 sprint with no deployment", async () => {
+  const { saveSprintAction } = await import("@/app/actions/sprints");
+  vi.mocked(saveSprintAction).mockResolvedValue({ ok: true, data: { id: "short" } });
+  render(<SprintFormDialog {...props} />);
+  fireEvent.change(screen.getByLabelText("Sprint name"), { target: { value: "Short" } });
+  fireEvent.change(screen.getByLabelText("Duration (working days)"), { target: { value: "5" } });
+  fireEvent.change(screen.getByLabelText("Development days"), { target: { value: "4" } });
+  fireEvent.change(screen.getByLabelText("QA days"), { target: { value: "1" } });
+  fireEvent.change(screen.getByLabelText("Deployment / DevOps days"), { target: { value: "0" } });
+  expect(screen.getByLabelText("Sprint phase preview")).toHaveTextContent(/Development · 4 days/);
+  expect(screen.getByLabelText("Sprint phase preview")).toHaveTextContent(/QA \+ bug fixes · 1 day/);
+  expect(screen.getByLabelText("Sprint phase preview")).not.toHaveTextContent("Deployment");
+  await userEvent.click(screen.getByRole("button", { name: "Create sprint" }));
+  await waitFor(() => expect(saveSprintAction).toHaveBeenCalledWith("p", { name: "Short", startDate: "2026-11-30", durationDays: 5, developmentDays: 4, qaDays: 1, deploymentDays: 0, rescheduleWork: false }, undefined));
+});
+it("blocks incorrect totals and resets the standard split when returning to ten days", () => {
+  render(<SprintFormDialog {...props} />);
+  fireEvent.change(screen.getByLabelText("Sprint name"), { target: { value: "Short" } });
+  fireEvent.change(screen.getByLabelText("Duration (working days)"), { target: { value: "5" } });
+  fireEvent.change(screen.getByLabelText("Development days"), { target: { value: "5" } });
+  fireEvent.change(screen.getByLabelText("QA days"), { target: { value: "1" } });
+  fireEvent.change(screen.getByLabelText("Deployment / DevOps days"), { target: { value: "0" } });
+  expect(screen.getByRole("alert")).toHaveTextContent(/add up/);
+  expect(screen.getByRole("button", { name: "Create sprint" })).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("Duration (working days)"), { target: { value: "10" } });
+  expect(screen.getByLabelText("Sprint phase preview")).toHaveTextContent(/Development · 6 days/);
+  expect(screen.getByLabelText("Sprint phase preview")).toHaveTextContent(/Deployment · 1 day/);
+  expect(screen.queryByLabelText("Development days")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Create sprint" })).toBeEnabled();
+});
+it("initializes custom edits and starts the next sprint after the actual final working day", () => {
+  const custom = { ...existing, workingDates: existing.workingDates.slice(0, 5), durationDays: 5, developmentDays: 4, qaDays: 1, deploymentDays: 0 };
+  const view = render(<SprintFormDialog {...props} initial={custom} existingSprints={[custom]} />);
+  expect(screen.getByLabelText("Duration (working days)")).toHaveValue(5);
+  expect(screen.getByLabelText("Development days")).toHaveValue(4);
+  expect(screen.getByRole("button", { name: "Save sprint" })).toBeEnabled();
+  view.unmount();
+  render(<SprintFormDialog {...props} existingSprints={[custom]} />);
+  expect(screen.getByLabelText("Sprint start")).toHaveValue("2026-12-07");
+});
 it("defaults the next sprint after the last deployment, skipping weekends and shared holidays", () => {
   render(<SprintFormDialog {...props} existingSprints={[existing]} />);
   expect(screen.getByLabelText("Sprint start")).toHaveValue("2026-12-15");

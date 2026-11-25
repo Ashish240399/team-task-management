@@ -2,6 +2,7 @@ import mongoose, { Schema, type InferSchemaType, type Model } from "mongoose";
 import { STATUSES } from "@/lib/domain/workflow";
 import { DEP_STATUSES } from "@/lib/domain/dependencies";
 import { ORIGINS } from "@/lib/domain/origin";
+import { sprintPhases } from "@/lib/domain/sprints";
 
 const { ObjectId } = Schema.Types;
 const PRIORITIES = ["low", "medium", "high", "critical"] as const;
@@ -84,7 +85,18 @@ const sprintSchema = new Schema({
   projectId: { type: ObjectId, ref: "Project", required: true, index: true },
   name: { type: String, required: true, trim: true, maxlength: 100 },
   startDate: { type: String, required: true },
-  workingDates: { type: [String], required: true, validate: { validator: (dates: string[]) => dates.length === 10, message: "A sprint needs ten working dates." } },
+  durationDays: { type: Number, default: 10 },
+  developmentDays: Number,
+  qaDays: Number,
+  deploymentDays: Number,
+  workingDates: { type: [String], required: true, validate: { validator: function (dates: string[]): boolean {
+    const read = (key: string) => this.get(key) as number | undefined;
+    try {
+      if (dates.length !== (read("durationDays") ?? 10) || dates[0] !== this.get("startDate")) return false;
+      sprintPhases(dates, { developmentDays: read("developmentDays"), qaDays: read("qaDays"), deploymentDays: read("deploymentDays") });
+      return true;
+    } catch { return false; }
+  }, message: "Sprint working dates must match its duration, start and team allocations." } },
 }, { timestamps: true });
 sprintSchema.index({ projectId: 1, startDate: 1 }, { unique: true });
 sprintSchema.index({ projectId: 1, name: 1 }, { unique: true, collation: { locale: "en", strength: 2 } });

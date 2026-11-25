@@ -10,19 +10,21 @@ import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DevelopmentDateFields, developmentDatesError } from "@/components/projects/sprint-fields";
 import { SprintFields, initialSchedule } from "@/components/projects/sprint-fields";
-import type { SprintRow } from "@/lib/domain/sprints";
+import type { SprintAllocation, SprintRow } from "@/lib/domain/sprints";
 
 type ProposalTarget = { parentId: string; workingDates: string[]; projectId?: never; sprints?: never; initialSprintId?: never } | { projectId: string; sprints: SprintRow[]; initialSprintId?: string; parentId?: never; workingDates?: never };
-export function ProposalForm({ parentId, projectId, workingDates: parentDates = [], sprints = [], initialSprintId, onDone }: ProposalTarget & { onDone: () => void }) {
+export function ProposalForm({ parentId, projectId, workingDates: parentDates = [], allocation: parentAllocation, sprints = [], initialSprintId, onDone }: ProposalTarget & { allocation?: Partial<SprintAllocation>; onDone: () => void }) {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [hours, setHours] = useState("");
   const [reason, setReason] = useState("");
-  const [range, setRange] = useState(() => projectId ? initialSchedule(sprints, { sprintId: initialSprintId }) : { sprintId: "", plannedStartDate: parentDates[0] ?? "", plannedFinishDate: parentDates[5] ?? "" });
-  const workingDates = projectId ? sprints.find((sprint) => sprint.id === range.sprintId)?.workingDates ?? [] : parentDates;
+  const [range, setRange] = useState(() => projectId ? initialSchedule(sprints, { sprintId: initialSprintId }) : initialSchedule([{ id: "", projectId: "", name: "", startDate: parentDates[0] ?? "", workingDates: parentDates, ...parentAllocation }]));
+  const selectedSprint = projectId ? sprints.find((sprint) => sprint.id === range.sprintId) : undefined;
+  const workingDates = projectId ? selectedSprint?.workingDates ?? [] : parentDates;
+  const allocation = projectId ? selectedSprint : parentAllocation;
   const [pending, start] = useTransition();
   const validHours = Number(hours) > 0 && Number(hours) <= 500 && Number.isInteger(Number(hours) * 4);
-  const disabled = !title.trim() || !reason.trim() || !validHours || !!developmentDatesError(workingDates, range);
+  const disabled = !title.trim() || !reason.trim() || !validHours || !!developmentDatesError(workingDates, range, allocation);
   return <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); if (disabled || pending) return; start(async () => {
     const input = { title, description, estimateHours: Number(hours), reason, plannedStartDate: range.plannedStartDate, plannedFinishDate: range.plannedFinishDate };
     const result = projectId ? await proposeTaskAction(projectId, { ...input, sprintId: range.sprintId }) : await proposeSubtaskAction(parentId!, input);
@@ -32,7 +34,7 @@ export function ProposalForm({ parentId, projectId, workingDates: parentDates = 
     <Label>{projectId ? "Task title" : "Subtask title"}<Input aria-label={projectId ? "Task title" : "Subtask title"} required maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} /></Label>
     <Label>Description<Textarea aria-label={projectId ? "Task description" : "Subtask description"} value={description} onChange={(event) => setDescription(event.target.value)} /></Label>
     <Label>Estimated hours<Input aria-label="Estimated hours" type="number" min={0.25} max={500} step={0.25} value={hours} onChange={(event) => setHours(event.target.value)} /></Label>
-    {projectId ? <SprintFields sprints={sprints} value={range} onChange={setRange} /> : <DevelopmentDateFields workingDates={workingDates} value={range} onChange={(dates) => setRange((current) => ({ ...current, ...dates }))} />}
+    {projectId ? <SprintFields sprints={sprints} value={range} onChange={setRange} /> : <DevelopmentDateFields workingDates={workingDates} allocation={allocation} value={range} onChange={(dates) => setRange((current) => ({ ...current, ...dates }))} />}
     <Label>Reason for proposal<Textarea aria-label="Reason for proposal" required maxLength={2000} value={reason} onChange={(event) => setReason(event.target.value)} /></Label>
     <p className="text-xs text-muted-foreground">Your estimate and dates are requests. The admin can edit them before approval. Pending work does not change the plan.</p>
     <Button className="w-full" disabled={disabled} loading={pending}>{projectId ? "Send for approval" : "Send proposal"}</Button>
@@ -43,14 +45,17 @@ export function ProposalReview({ proposal: p, onDone }: { proposal: ProposalRevi
   const [title, setTitle] = useState(p.title);
   const [description, setDescription] = useState(p.description);
   const [hours, setHours] = useState(p.estimateHours ? String(p.estimateHours) : "");
-  const [range, setRange] = useState({ plannedStartDate: p.plannedStartDate ?? p.workingDates?.[0] ?? "", plannedFinishDate: p.plannedFinishDate ?? p.workingDates?.[5] ?? "" });
+  const [range, setRange] = useState(() => {
+    const initial = initialSchedule([{ id: "", projectId: "", name: "", startDate: p.workingDates?.[0] ?? "", workingDates: p.workingDates ?? [], ...p.allocation }], p);
+    return { plannedStartDate: initial.plannedStartDate, plannedFinishDate: initial.plannedFinishDate };
+  });
   const [confirmed, setConfirmed] = useState(false);
   const [reason, setReason] = useState("");
   const [pending, start] = useTransition();
   const impact = p.parentPlan ? proposalImpact(p.parentPlan, p.approvedChildren ?? [], { estimateHours: Number(hours), ...range }) : null;
   const capacity = p.capacity && p.parentPlan && impact ? proposalCapacity(p.capacity, { estimateHours: Number(hours), ...range }, p.parentPlan, impact.remainderHours) : null;
   const validHours = Number(hours) > 0 && Number(hours) <= 500 && Number.isInteger(Number(hours) * 4);
-  const dateError = developmentDatesError(p.workingDates ?? [], range);
+  const dateError = developmentDatesError(p.workingDates ?? [], range, p.allocation);
   const scopeBlocked = !!impact?.requiresScopeApproval && (!confirmed || !reason.trim());
   const disabled = !title.trim() || !validHours || !!dateError || scopeBlocked || !!capacity?.individualExceeded;
   const changed = title !== p.title || description !== p.description || Number(hours) !== p.estimateHours || range.plannedStartDate !== p.plannedStartDate || range.plannedFinishDate !== p.plannedFinishDate;
@@ -66,7 +71,7 @@ export function ProposalReview({ proposal: p, onDone }: { proposal: ProposalRevi
       <Label>Estimate (h)<Input type="number" step={0.25} min={0.25} max={500} placeholder="hours" aria-label={`Estimate for ${p.title}`} value={hours} onChange={(event) => { setHours(event.target.value); setConfirmed(false); }} /></Label>
     </div>
     <Label>Description<Textarea aria-label={`Description for ${p.title}`} value={description} onChange={(event) => setDescription(event.target.value)} /></Label>
-    <DevelopmentDateFields workingDates={p.workingDates} value={range} labelSuffix={` for ${p.title}`} onChange={(value) => { setRange(value); setConfirmed(false); }} />
+    <DevelopmentDateFields workingDates={p.workingDates} allocation={p.allocation} value={range} labelSuffix={` for ${p.title}`} onChange={(value) => { setRange(value); setConfirmed(false); }} />
     {impact && validHours && <div className="space-y-1 rounded-md bg-muted/40 p-2" aria-label="Approval impact">
       <p>Current task: {impact.currentHours} h → {impact.resultingHours} h after approval ({impact.resultingHours - impact.currentHours >= 0 ? "+" : ""}{impact.resultingHours - impact.currentHours} h)</p>
       <p>Original task: {(p.originalPlan ?? p.parentPlan)?.estimateHours} h · {(p.originalPlan ?? p.parentPlan)?.plannedStartDate ?? "Unplanned"} to {(p.originalPlan ?? p.parentPlan)?.plannedFinishDate ?? "Unplanned"}</p>

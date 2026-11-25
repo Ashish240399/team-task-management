@@ -10,12 +10,13 @@ vi.mock("@/server/action", () => ({ run: async (fn: () => Promise<unknown>) => {
 vi.mock("@/server/audit", () => ({ audit: vi.fn() }));
 vi.mock("@/server/work", () => ({ getSettings: async () => ({ defaultWorkDays: [1, 2, 3, 4, 5] }) }));
 vi.mock("@/server/models", () => ({ Sprint: { findById: m.sprint, find: m.sprints, create: m.create }, Project: { findById: m.project }, User: { findById: m.user }, Leave: { find: m.leaves }, WorkItem: { find: m.items } }));
-import { validateItemSchedule, validateSprintDraft } from "./sprints";
+import { assertProjectSprintBounds, validateItemSchedule, validateSprintDraft } from "./sprints";
 
 const projectId = new Types.ObjectId().toString();
 const sprintId = new Types.ObjectId().toString();
 const assigneeId = new Types.ObjectId().toString();
 const dates = ["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11"];
+const custom = { durationDays: 5, developmentDays: 4, qaDays: 1, deploymentDays: 0 };
 const input = { sprintId, assigneeId, estimateHours: 8, plannedStartDate: "2026-11-30", plannedFinishDate: "2026-11-30" };
 const lean = <T,>(value: T) => ({ lean: async () => value });
 beforeEach(() => {
@@ -26,6 +27,48 @@ beforeEach(() => {
   m.leaves.mockReturnValue(lean([]));
   m.sprints.mockReturnValue(lean([]));
   m.items.mockReturnValue(lean([]));
+});
+it("builds and saves a five-day sprint within a short project", async () => {
+  m.project.mockReturnValue(lean({ startDate: new Date(dates[0]), deadline: new Date("2026-12-04") }));
+  expect(await validateSprintDraft(projectId, { name: "Short", startDate: dates[0], ...custom })).toMatchObject({ ...custom, workingDates: dates.slice(0, 5) });
+});
+it("uses custom development allocation for task dates and capacity", async () => {
+  m.sprint.mockReturnValue(lean({ _id: sprintId, projectId, startDate: dates[0], workingDates: dates.slice(0, 5), ...custom }));
+  await expect(validateItemSchedule(projectId, { ...input, plannedFinishDate: "2026-12-04" })).rejects.toThrow(/development/i);
+  await expect(validateItemSchedule(projectId, { ...input, plannedFinishDate: "2026-12-03", estimateHours: 32 })).resolves.toMatchObject({ plannedFinishDate: "2026-12-03" });
+  await expect(validateItemSchedule(projectId, { ...input, plannedFinishDate: "2026-12-03", estimateHours: 33 })).rejects.toThrow(/capacity/i);
+});
+it("detects overlap and project bounds using a short sprint's actual end", async () => {
+  m.sprints.mockReturnValue(lean([{ _id: "other", name: "Short", startDate: dates[0], workingDates: dates.slice(0, 5), ...custom }]));
+  await expect(validateSprintDraft(projectId, { name: "Another", startDate: "2026-12-03", ...custom })).rejects.toThrow(/overlap/i);
+  await expect(validateSprintDraft(projectId, { name: "Next", startDate: "2026-12-07", ...custom })).resolves.toMatchObject({ startDate: "2026-12-07" });
+  await expect(assertProjectSprintBounds(projectId, new Date(dates[0]), new Date("2026-12-03"))).rejects.toThrow(/sprint/i);
+});
+it("preserves custom allocation and working-date snapshots on a name-only edit", async () => {
+  m.sprint.mockReturnValue(lean({ _id: sprintId, projectId, name: "Short", startDate: dates[0], workingDates: dates.slice(0, 5), ...custom }));
+  m.leaves.mockReturnValue(lean([{ from: "2026-12-01", to: "2026-12-01" }]));
+  expect(await validateSprintDraft(projectId, { name: "Renamed", startDate: dates[0] }, sprintId)).toMatchObject({ ...custom, name: "Renamed", workingDates: dates.slice(0, 5) });
+});
+it("allows a name-only edit without revalidating historical assignee capacity", async () => {
+  m.items.mockReturnValue(lean([{ _id: "done", title: "Delivered", assigneeId, estimateHours: 8, isProposed: false, plannedStartDate: dates[0], plannedFinishDate: dates[1] }]));
+  m.user.mockReturnValue(lean({ isActive: false }));
+  await expect(validateSprintDraft(projectId, { name: "Renamed", startDate: dates[0] }, sprintId)).resolves.toMatchObject({ name: "Renamed", scheduleUpdates: [] });
+});
+it("honors explicit working-day-position shifting when duration changes with the same start", async () => {
+  m.sprint.mockReturnValue(lean({ _id: sprintId, projectId, name: "Short", startDate: dates[0], workingDates: dates.slice(0, 5), ...custom }));
+  m.leaves.mockReturnValue(lean([{ from: "2026-12-01", to: "2026-12-01" }]));
+  m.items.mockReturnValue(lean([{ _id: "child", title: "API", assigneeId, estimateHours: 8, isProposed: false, plannedStartDate: dates[0], plannedFinishDate: "2026-12-03" }]));
+  expect(await validateSprintDraft(projectId, { name: "Longer", startDate: dates[0], durationDays: 6, developmentDays: 4, qaDays: 1, deploymentDays: 1, rescheduleWork: true }, sprintId)).toMatchObject({ scheduleUpdates: [{ id: "child", plannedStartDate: dates[0], plannedFinishDate: "2026-12-04" }] });
+});
+it("rejects shrinking a committed development window even with explicit shifting", async () => {
+  m.items.mockReturnValue(lean([{ _id: "child", title: "API", assigneeId, estimateHours: 8, isProposed: false, plannedStartDate: dates[0], plannedFinishDate: dates[5] }]));
+  await expect(validateSprintDraft(projectId, { name: "Short", startDate: dates[0], ...custom }, sprintId)).rejects.toThrow(/schedule/i);
+  await expect(validateSprintDraft(projectId, { name: "Short", startDate: dates[0], ...custom, rescheduleWork: true }, sprintId)).rejects.toThrow(/development|Reschedule/i);
+});
+it("shifts custom schedules using the new allocation when the start changes", async () => {
+  m.sprint.mockReturnValue(lean({ _id: sprintId, projectId, name: "Short", startDate: dates[0], workingDates: dates.slice(0, 5), ...custom }));
+  m.items.mockReturnValue(lean([{ _id: "child", title: "API", assigneeId, estimateHours: 32, isProposed: false, plannedStartDate: dates[0], plannedFinishDate: "2026-12-03" }]));
+  expect(await validateSprintDraft(projectId, { name: "Short", startDate: "2026-12-07", ...custom, rescheduleWork: true }, sprintId)).toMatchObject({ scheduleUpdates: [{ id: "child", plannedStartDate: "2026-12-07", plannedFinishDate: "2026-12-10" }] });
 });
 it("requires sprint membership before creating a task", async () => {
   await expect(validateItemSchedule(projectId, { ...input, sprintId: undefined })).rejects.toThrow(/sprint/i);

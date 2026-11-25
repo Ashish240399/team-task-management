@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { StatusBadge } from "@/components/badges";
 import { useWork } from "@/components/work/work-provider";
-import { sprintPhases, sprintPhase, sprintSummary, SPRINT_PHASE_LABEL, type SprintRow } from "@/lib/domain/sprints";
+import { sprintPhases, sprintPhase, sprintSegments, sprintSummary, SPRINT_PHASE_LABEL, type SprintRow } from "@/lib/domain/sprints";
 import { formatDuration } from "@/lib/domain/time";
 import { fmtDate, hoursLabel, plural } from "@/lib/format";
 import { buildTree } from "./tree";
@@ -16,30 +16,29 @@ import type { ItemRow } from "@/server/queries";
 const shortDate = (date: string) => fmtDate(date, { day: "numeric", month: "short" });
 export function ProjectSprints({ sprints, items, today, memberName, onCreate, onEdit, onAddTask, renderDelete, taskActionLabel = "Add task", isDeveloper = false, plan = {} }: { sprints: SprintRow[]; items: ItemRow[]; today: string; memberName: (id: string | null) => string; onCreate?: () => void; onEdit?: (sprint: SprintRow) => void; onAddTask?: (sprintId: string) => void; taskActionLabel?: string; renderDelete?: (sprint: SprintRow) => React.ReactNode; isDeveloper?: boolean; plan?: Record<string, { finish: string | null }> }) {
   const w = useWork();
-  if (!sprints.length) return <Card className="items-center p-10 text-center"><CalendarDays className="size-9 text-muted-foreground" /><h2 className="font-semibold">{onCreate ? "No sprints yet" : "No sprints planned yet"}</h2><p className="max-w-md text-sm text-muted-foreground">{onCreate ? "Create a sprint before adding tasks. " : ""}Each sprint has 6 development days, 3 QA days with bug fixes, and 1 deployment day.</p>{onCreate && <Button onClick={onCreate}><Plus />Create sprint</Button>}</Card>;
+  if (!sprints.length) return <Card className="items-center p-10 text-center"><CalendarDays className="size-9 text-muted-foreground" /><h2 className="font-semibold">{onCreate ? "No sprints yet" : "No sprints planned yet"}</h2><p className="max-w-md text-sm text-muted-foreground">{onCreate ? "Create a sprint before adding tasks. " : ""}The default sprint has 10 working days (6 Development, 3 QA and 1 Deployment). Admins can also plan custom durations and team allocations.</p>{onCreate && <Button onClick={onCreate}><Plus />Create sprint</Button>}</Card>;
   return <div className="space-y-5">{sprints.map((s) => {
-    const phases = sprintPhases(s.workingDates);
-    const phase = sprintPhase(s.workingDates, today);
+    const phases = sprintPhases(s.workingDates, s);
+    const phase = sprintPhase(s.workingDates, today, s);
+    const segments = sprintSegments(s.workingDates, s);
     const mine = items.filter((i) => i.sprintId === s.id);
     const summary = sprintSummary(mine);
     const tree = buildTree(mine);
     const subtaskCount = tree.reduce((count, task) => count + task.children.length, 0);
     const rollupParents = new Set(tree.filter((task) => task.hasSubtasks || task.children.some((child) => !child.isProposed)).map((task) => task.id));
-    const misses = mine.filter((i) => !i.isContext && !rollupParents.has(i.id) && !i.isProposed && !isFinished(i.status) && plan[i.id] && (!plan[i.id].finish || plan[i.id].finish! > (i.plannedFinishDate ?? phases.devEnd)));
+    const misses = mine.filter((i) => !i.isContext && !rollupParents.has(i.id) && !i.isProposed && !isFinished(i.status) && plan[i.id] && (!plan[i.id].finish || plan[i.id].finish! > (i.plannedFinishDate ?? phases.devEnd ?? phases.endDate)));
     const missIds = new Set(misses.map((i) => i.id));
     return <section key={s.id} aria-label={s.name} className="overflow-hidden rounded-xl border bg-card shadow-xs">
       <div className="space-y-4 p-4 sm:p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-lg font-semibold">{s.name}</h2><p className="text-sm text-muted-foreground">{shortDate(s.startDate)} – {shortDate(phases.endDate)} · 10 working days</p></div><div className="flex flex-wrap items-center gap-2"><Badge variant={phase === "development" ? "default" : "secondary"}>{SPRINT_PHASE_LABEL[phase]}</Badge>{onEdit && <Button variant="ghost" size="sm" onClick={() => onEdit(s)} aria-label={`Edit ${s.name}`}><Pencil />Edit</Button>}{renderDelete?.(s)}{onAddTask && <Button variant="outline" size="sm" onClick={() => onAddTask(s.id)}><Plus />{taskActionLabel}</Button>}</div></div>
-        <div className="grid gap-2 sm:grid-cols-[6fr_3fr_2fr]">
-          <Phase label="Development · 6 days" from={phases.devStart} to={phases.devEnd} active={phase === "development"} />
-          <Phase label="QA + bug fixes · 3 days" from={phases.qaStart} to={phases.qaEnd} active={phase === "qa"} />
-          <Phase label="Deployment · 1 day" from={phases.deployDate} active={phase === "deployment"} />
+        <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-lg font-semibold">{s.name}</h2><p className="text-sm text-muted-foreground">{shortDate(s.startDate)} – {shortDate(phases.endDate)} · {s.workingDates.length} working {s.workingDates.length === 1 ? "day" : "days"}</p></div><div className="flex flex-wrap items-center gap-2"><Badge variant={phase === "development" ? "default" : "secondary"}>{SPRINT_PHASE_LABEL[phase]}</Badge>{onEdit && <Button variant="ghost" size="sm" onClick={() => onEdit(s)} aria-label={`Edit ${s.name}`}><Pencil />Edit</Button>}{renderDelete?.(s)}{onAddTask && <Button variant="outline" size="sm" onClick={() => onAddTask(s.id)}><Plus />{taskActionLabel}</Button>}</div></div>
+        <div className="grid gap-2 sm:grid-flow-col sm:auto-cols-fr">
+          {segments.map(segment => <Phase key={segment.phase} label={`${segment.label} · ${plural(segment.days, "day")}`} from={segment.from} to={segment.to ?? undefined} active={phase === segment.phase} />)}
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground"><span>{plural(tree.length, "task")} · {plural(subtaskCount, "subtask")}</span><span>{hoursLabel(summary.estimateHours)} planned · {formatDuration(summary.loggedMin)} logged</span><span className="ml-auto font-medium text-foreground">{summary.progress}% complete</span></div>
         <Progress value={summary.progress} className="h-1.5" />
         {misses.length > 0 && <div role="status" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
-          <p className="font-medium">Capacity warning: {misses.length} assignment{misses.length === 1 ? "" : "s"} at risk. Sprint development ends {shortDate(phases.devEnd)}.</p>
-          <ul className="mt-1 list-disc space-y-1 pl-5">{misses.map((item) => <li key={item.id} id={`sprint-risk-${s.id}-${item.id}`}>At risk: {item.title} · {memberName(item.assigneeId)} — {plan[item.id].finish ? `forecast ${shortDate(plan[item.id].finish!)}` : "no available capacity"}; planned finish {shortDate(item.plannedFinishDate ?? phases.devEnd)}.</li>)}</ul>
+          <p className="font-medium">Capacity warning: {misses.length} assignment{misses.length === 1 ? "" : "s"} at risk. Sprint development ends {phases.devEnd ? shortDate(phases.devEnd) : "not allocated"}.</p>
+          <ul className="mt-1 list-disc space-y-1 pl-5">{misses.map((item) => <li key={item.id} id={`sprint-risk-${s.id}-${item.id}`}>At risk: {item.title} · {memberName(item.assigneeId)} — {plan[item.id].finish ? `forecast ${shortDate(plan[item.id].finish!)}` : "no available capacity"}; planned finish {shortDate(item.plannedFinishDate ?? phases.devEnd ?? phases.endDate)}.</li>)}</ul>
         </div>}
       </div>
       <div className="divide-y border-t">{tree.length ? tree.map((task) => <div key={task.id}>

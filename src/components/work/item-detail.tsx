@@ -41,7 +41,7 @@ import { fmtDate, fmtDateTime, fmtTime, hoursLabel, timeAgo } from "@/lib/format
 import { cn } from "@/lib/utils";
 import { SprintBadge } from "@/components/sprint-badge";
 import { ProposalForm, ProposalReview } from "./proposal-forms";
-import { sprintPhases } from "@/lib/domain/sprints";
+import { sprintPhases, type SprintAllocation } from "@/lib/domain/sprints";
 import { DeleteControl } from "@/components/projects/delete-control";
 
 type Detail = Extract<Awaited<ReturnType<typeof getItemDetailAction>>, { ok: true }>["data"];
@@ -103,7 +103,7 @@ function ItemBody({ d, me, reload }: { d: Detail; me: string; reload: () => Prom
   const w = useWork();
   const { item } = d;
   const sprint = d.sprints.find((s) => s.id === item.sprintId);
-  const phases = sprint ? sprintPhases(sprint.workingDates) : null;
+  const phases = sprint ? sprintPhases(sprint.workingDates, sprint) : null;
   const [edit, setEdit] = useState(false);
   const [addSub, setAddSub] = useState(false);
   const name = (id: string | null) => d.users.find((u) => u.id === id)?.name ?? "—";
@@ -153,7 +153,7 @@ function ItemBody({ d, me, reload }: { d: Detail; me: string; reload: () => Prom
           {d.can.admin && <DeleteControl target={{ kind: item.type, id: item.id, name: item.title, projectId: item.projectId, parentId: item.parentId }} />}
         </div>
         <ItemActions item={item} can={d.can} size="lg" />
-        {item.isProposed && d.can.admin && <ProposalReview proposal={{ ...item, request: item.proposalRequest, ...d.proposalContext, workingDates: sprint?.workingDates }} onDone={reload} />}
+        {item.isProposed && d.can.admin && <ProposalReview proposal={{ ...item, request: item.proposalRequest, ...d.proposalContext, workingDates: sprint?.workingDates, allocation: sprint }} onDone={reload} />}
         {!item.isProposed && item.proposalRequest && <div className="rounded-md border p-3 text-sm"><p className="font-medium">Original developer proposal</p><p>{item.proposalRequest.title} · {item.proposalRequest.estimateHours} h · {item.proposalRequest.plannedStartDate} to {item.proposalRequest.plannedFinishDate}</p><p>{item.proposalRequest.reason}</p></div>}
       </header>
 
@@ -162,7 +162,7 @@ function ItemBody({ d, me, reload }: { d: Detail; me: string; reload: () => Prom
         <aside className="space-y-4 lg:col-start-2 lg:row-start-1">
           <Card className="gap-4 p-4">
             <h2 className="text-sm font-semibold">Details</h2>
-            {phases && <div className="space-y-1 rounded-md border bg-muted/30 p-3 text-xs"><p className="font-semibold">{sprint!.name}</p><p>Development: {item.plannedStartDate && item.plannedFinishDate ? `${fmtDate(item.plannedStartDate)} – ${fmtDate(item.plannedFinishDate)}` : "Unplanned"}</p><p>QA + fixes: {fmtDate(phases.qaStart)} – {fmtDate(phases.qaEnd)}</p><p>Deployment: {fmtDate(phases.deployDate)}</p></div>}
+            {phases && <div className="space-y-1 rounded-md border bg-muted/30 p-3 text-xs"><p className="font-semibold">{sprint!.name}</p><p>Development: {item.plannedStartDate && item.plannedFinishDate ? `${fmtDate(item.plannedStartDate)} – ${fmtDate(item.plannedFinishDate)}` : "Unplanned"}</p>{phases.qaStart && phases.qaEnd && <p>QA + fixes: {fmtDate(phases.qaStart)} – {fmtDate(phases.qaEnd)}</p>}{phases.deployDate && <p>Deployment: {fmtDate(phases.deployDate)}{phases.deployDate !== phases.endDate ? ` through ${fmtDate(phases.endDate)}` : ""}</p>}</div>}
             <dl className="grid grid-cols-2 gap-3 text-sm">
               <div><dt className="text-xs text-muted-foreground">Assignee</dt><dd className="truncate font-medium">{assignee}</dd></div>
               <div><dt className="text-xs text-muted-foreground">Estimate</dt><dd className="font-medium">{hoursLabel(estimateHours)}{item.hasSubtasks && <span className="text-xs font-normal text-muted-foreground"> (subtasks)</span>}</dd></div>
@@ -274,7 +274,7 @@ function ItemBody({ d, me, reload }: { d: Detail; me: string; reload: () => Prom
                 ))}
                 {!d.subtasks.length && <p className="py-4 text-center text-sm text-muted-foreground">No subtasks.</p>}
                 {d.can.admin && !item.isProposed && <Button variant="outline" className="w-full" onClick={() => setAddSub(true)}><Plus />Add subtask</Button>}
-                {d.can.propose && <ProposeSubtask parentId={item.id} workingDates={sprint?.workingDates ?? []} onDone={reload} />}
+                {d.can.propose && <ProposeSubtask parentId={item.id} workingDates={sprint?.workingDates ?? []} allocation={sprint} onDone={reload} />}
               </TabsContent>
             )}
 
@@ -574,12 +574,12 @@ function Comments({ d, name, me, onDone }: { d: Detail; name: (id: string | null
   );
 }
 
-function ProposeSubtask({ parentId, workingDates, onDone }: { parentId: string; workingDates: string[]; onDone: () => void }) {
+function ProposeSubtask({ parentId, workingDates, allocation, onDone }: { parentId: string; workingDates: string[]; allocation?: Partial<SprintAllocation>; onDone: () => void }) {
   const [open, setOpen] = useState(false);
   return <>
     <Button variant="outline" className="w-full" onClick={() => setOpen(true)}><Plus />Propose a subtask</Button>
     <ResponsiveDialog open={open} onOpenChange={setOpen} title="Propose a subtask" description="Suggest the effort and development dates. The admin can edit them before approving.">
-      {open && <ProposalForm parentId={parentId} workingDates={workingDates} onDone={() => { setOpen(false); onDone(); }} />}
+      {open && <ProposalForm parentId={parentId} workingDates={workingDates} allocation={allocation} onDone={() => { setOpen(false); onDone(); }} />}
     </ResponsiveDialog>
   </>;
 }

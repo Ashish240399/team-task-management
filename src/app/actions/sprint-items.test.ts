@@ -67,6 +67,15 @@ it("moves a task and child schedules together after an explicit reschedule choic
   expect(String(parent.sprintId)).toBe(String(second));
   expect(child).toMatchObject({ sprintId: String(second), plannedStartDate: "2026-12-14", plannedFinishDate: "2026-12-15" });
 });
+it("explains which child cannot fit in a shorter target Development window", async () => {
+  const parent = { ...input, _id: new Types.ObjectId(), id: "parent", projectId, sprintId: first, parentId: null, save: vi.fn(), createdAt: new Date() };
+  m.load.mockResolvedValue(parent);
+  m.docs = [{ _id: new Types.ObjectId(), title: "Login endpoint", parentId: parent._id, projectId, sprintId: first, assigneeId: dev, estimateHours: 8, isProposed: false, plannedStartDate: oldDates[0], plannedFinishDate: oldDates[5] }];
+  m.sprint.mockImplementation(id => ({ lean: async () => String(id) === String(first) ? { _id: id, projectId, workingDates: oldDates } : { _id: id, projectId, workingDates: nextDates.slice(0, 5), durationDays: 5, developmentDays: 4, qaDays: 1, deploymentDays: 0 } }));
+  expect(await updateItemAction(String(parent._id), { ...input, sprintId: String(second), rescheduleSubtasks: true })).toMatchObject({ ok: false, error: expect.stringMatching(/Login endpoint.*Alex Developer.*development/i) });
+  expect(parent.save).not.toHaveBeenCalled();
+  expect(m.bulk).not.toHaveBeenCalled();
+});
 it("edits split task metadata without revalidating approved child dates against new leave", async () => {
   const parent = { ...input, _id: new Types.ObjectId(), id: "parent", projectId, sprintId: first, parentId: null, save: vi.fn(), createdAt: new Date() };
   m.load.mockResolvedValue(parent);

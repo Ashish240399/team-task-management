@@ -9,6 +9,7 @@ import { audit } from "@/server/audit";
 import { Sprint, WorkItem } from "@/server/models";
 import { loadProjectSprint, projectSprints, validateSprintDraft } from "@/server/sprints";
 import { deleteWorkItems } from "@/server/deletion";
+import type { SprintInput } from "@/lib/domain/sprints";
 
 export async function sprintChoicesAction(projectId: string) {
   return run(async () => {
@@ -18,7 +19,7 @@ export async function sprintChoicesAction(projectId: string) {
   });
 }
 
-export async function saveSprintAction(projectId: string, input: { name: string; startDate: string; rescheduleWork?: boolean }, sprintId?: string) {
+export async function saveSprintAction(projectId: string, input: SprintInput, sprintId?: string) {
   return run(() => withProjectPlanning(projectId, async () => {
     await connectDb();
     const admin = await adminActor();

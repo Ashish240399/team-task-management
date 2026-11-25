@@ -6,6 +6,13 @@ import { ProjectSprints } from "./project-sprints";
 import type { ItemRow } from "@/server/queries";
 import type { SprintRow } from "@/lib/domain/sprints";
 const sprints: SprintRow[] = [{ id: "s1", projectId: "p", name: "Sprint 1 — Accounts", startDate: "2026-11-30", workingDates: ["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11"] }, { id: "s2", projectId: "p", name: "Sprint 2 — Payments", startDate: "2026-12-14", workingDates: ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18", "2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25"] }];
+it("displays the actual short duration and omits a zero-day deployment phase", () => {
+  render(<ProjectSprints sprints={[{ ...sprints[0], workingDates: sprints[0].workingDates.slice(0, 5), durationDays: 5, developmentDays: 4, qaDays: 1, deploymentDays: 0 }]} items={[]} today="2026-12-04" memberName={() => "Dev"} />);
+  expect(screen.getByText(/5 working days/)).toBeInTheDocument();
+  expect(screen.getByText("Development · 4 days")).toBeInTheDocument();
+  expect(screen.getByText("QA + bug fixes · 1 day")).toBeInTheDocument();
+  expect(screen.queryByText(/Deployment/)).not.toBeInTheDocument();
+});
 const items = [{ id: "t", parentId: null, title: "Account setup", sprintId: "s1", estimateHours: 8, loggedMin: 0, status: "todo", plannedStartDate: "2026-11-30", plannedFinishDate: "2026-12-01" }, { id: "sub", parentId: "t", title: "Login API", sprintId: "s1", estimateHours: 8, loggedMin: 60, status: "done", plannedStartDate: "2026-11-30", plannedFinishDate: "2026-12-01" }, { id: "pay", parentId: null, title: "Payment gateway", sprintId: "s2", estimateHours: 4, loggedMin: 0, status: "todo" }] as ItemRow[];
 it("shows each sprint with its own tasks, subtasks and fixed delivery phases", () => {
   render(<ProjectSprints sprints={sprints} items={items} today="2026-11-30" memberName={() => "Dev"} />);

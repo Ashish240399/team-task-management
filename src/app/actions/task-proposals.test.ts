@@ -100,7 +100,7 @@ it("only permits admins to approve", async () => {
 });
 it("does not allow pending tasks to create dependency work", async () => {
   const item = proposal();
-  await expect(raiseDependency(dev as never, item.id, { providerId: new Types.ObjectId().toString(), description: "Need an API" })).rejects.toThrow(/approval|approved/);
+  await expect(raiseDependency(dev as never, item.id, { providerId: new Types.ObjectId().toString(), description: "Need an API", keepWorking: false })).rejects.toThrow(/approval|approved/);
 });
 it("does not allow pending tasks to receive approved or proposed subtasks", async () => {
   const item = proposal();

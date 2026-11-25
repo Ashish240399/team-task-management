@@ -8,6 +8,7 @@ import { project, type PItem, type PPerson } from "@/lib/domain/projection";
 import { workDateOf } from "@/lib/domain/time";
 import type { DateRange } from "@/lib/domain/capacity";
 import { previewChanges, type Change } from "@/lib/domain/change-request";
+import { sprintPhases } from "@/lib/domain/sprints";
 
 const LIVE = ["planning", "active", "on_hold"];
 
@@ -45,7 +46,7 @@ export async function planningInput() {
   const cal = await calendars();
   const all = await WorkItem.find({ projectId: { $in: projects.map((p) => p._id) }, isProposed: false }).lean();
   const sprints = await Sprint.find({ projectId: { $in: projects.map((p) => p._id) } }).lean();
-  const devDeadlines = new Map(sprints.map((s) => [String(s._id), s.workingDates[5]]));
+  const devDeadlines = new Map(sprints.map((s) => [String(s._id), sprintPhases(s.workingDates, s).devEnd ?? undefined]));
   const parentIds = new Set(all.filter((i) => i.parentId).map((i) => i.parentId!.toString()));
   const childrenOf = (id: string) => all.filter((i) => i.parentId?.toString() === id).map((i) => i._id.toString());
   const leaves = all.filter((i) => !parentIds.has(i._id.toString()));

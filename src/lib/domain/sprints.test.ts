@@ -1,7 +1,50 @@
 import { describe, expect, it } from "vitest";
 import { buildSprintDates, sprintPhases, sprintPhase, developmentRangeError, rollupSchedule, sprintSummary, shiftDevelopmentRange } from "./sprints";
+import { sprintSchema } from "@/lib/validation";
 
 const dates = ["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11"];
+const custom = { developmentDays: 4, qaDays: 1, deploymentDays: 0 };
+describe("custom sprint calendar", () => {
+  it("builds five working days and omits deployment for a 4/1/0 allocation", () => {
+    expect(buildSprintDates(dates[0], [1, 2, 3, 4, 5], [], 5)).toEqual(dates.slice(0, 5));
+    expect(sprintPhases(dates.slice(0, 5), custom)).toEqual({ devStart: dates[0], devEnd: "2026-12-03", qaStart: "2026-12-04", qaEnd: "2026-12-04", deployDate: null, endDate: "2026-12-04" });
+    expect(sprintPhase(dates.slice(0, 5), "2026-12-04", custom)).toBe("qa");
+    expect(sprintPhase(dates.slice(0, 5), "2026-12-05", custom)).toBe("elapsed");
+  });
+  it("supports a six-day sprint with multiple deployment days and no QA", () => {
+    const allocation = { developmentDays: 4, qaDays: 0, deploymentDays: 2 };
+    expect(sprintPhases(dates.slice(0, 6), allocation)).toMatchObject({ qaStart: null, qaEnd: null, deployDate: "2026-12-04", endDate: "2026-12-07" });
+    expect(sprintPhase(dates.slice(0, 6), "2026-12-07", allocation)).toBe("deployment");
+  });
+  it("does not allow scheduling in QA or shifting beyond the target development window", () => {
+    expect(developmentRangeError(dates.slice(0, 5), { plannedStartDate: dates[0], plannedFinishDate: "2026-12-04" }, custom)).toMatch(/development/i);
+    expect(developmentRangeError(dates.slice(0, 5), { plannedStartDate: dates[0], plannedFinishDate: "2026-12-03" }, custom)).toBeNull();
+    expect(() => shiftDevelopmentRange(dates, dates.slice(0, 5), { plannedStartDate: dates[0], plannedFinishDate: dates[5] }, undefined, custom)).toThrow(/development/i);
+  });
+  it("allows a QA-only sprint but provides no Development window", () => {
+    const allocation = { developmentDays: 0, qaDays: 5, deploymentDays: 0 };
+    expect(sprintPhases(dates.slice(0, 5), allocation)).toMatchObject({ devStart: null, devEnd: null, qaStart: dates[0] });
+    expect(sprintPhase(dates.slice(0, 5), dates[0], allocation)).toBe("qa");
+    expect(developmentRangeError(dates.slice(0, 5), { plannedStartDate: dates[0], plannedFinishDate: dates[0] }, allocation)).toBeTruthy();
+  });
+  it("validates explicit custom allocations while keeping the ten-day default", () => {
+    const input = { name: "Short", startDate: dates[0], durationDays: 5, ...custom };
+    expect(sprintSchema.parse(input)).toMatchObject(input);
+    expect(sprintSchema.safeParse({ name: "Default", startDate: dates[0] }).success).toBe(true);
+  });
+  it.each([
+    { durationDays: 5 }, { durationDays: 5, developmentDays: 4, qaDays: 0, deploymentDays: 0 },
+    { durationDays: 5, developmentDays: -1, qaDays: 6, deploymentDays: 0 },
+    { durationDays: 5, developmentDays: 3.5, qaDays: 1.5, deploymentDays: 0 },
+    { durationDays: 0 }, { durationDays: 5.5 },
+    { durationDays: 10, developmentDays: 8, qaDays: 2, deploymentDays: 0 },
+  ])("rejects invalid or missing allocations: %j", (allocation) => {
+    expect(sprintSchema.safeParse({ name: "Invalid", startDate: dates[0], ...allocation }).success).toBe(false);
+  });
+  it.each([0, -1, 1.5, NaN, Infinity])("rejects invalid calendar duration %s", (duration) => {
+    expect(() => buildSprintDates(dates[0], [1, 2, 3, 4, 5], [], duration)).toThrow();
+  });
+});
 describe("sprint calendar", () => {
   it("counts ten working days with six dev, three QA and one deployment", () => {
     expect(buildSprintDates("2026-11-30", [1, 2, 3, 4, 5], [])).toEqual(dates);

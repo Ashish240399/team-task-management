@@ -284,10 +284,31 @@ describe("calendar-aware sprint previews", () => {
   beforeEach(() => {
     db.models.Project.rows = [project];
     db.validateSprintDraft.mockImplementation(async (_projectId, input) => ({
-      projectId, name: input.name, startDate: input.startDate,
-      workingDates: buildSprintDates(input.startDate, [1, 2, 3, 4, 5], db.models.Leave.rows.filter(row => row.userId === null).map(row => ({ from: String(row.from), to: String(row.to) }))),
+      projectId, ...input,
+      workingDates: buildSprintDates(input.startDate, [1, 2, 3, 4, 5], db.models.Leave.rows.filter(row => row.userId === null).map(row => ({ from: String(row.from), to: String(row.to) })), input.durationDays),
       scheduleUpdates: [],
     }));
+  });
+
+  it("hydrates an existing custom sprint without losing its team allocation", async () => {
+    const configuration = { durationDays: 5, developmentDays: 4, qaDays: 1, deploymentDays: 0 };
+    db.models.Sprint.rows = [{ _id: otherId, projectId, name: "Short", startDate: "2026-11-23", workingDates: ["2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27"], ...configuration }];
+    expect(await createOperationContext(admin).hydrate("saveSprintAction", { sprintId: otherId, name: "Renamed" })).toMatchObject({ sprintId: otherId, projectId, name: "Renamed", startDate: "2026-11-23", ...configuration });
+  });
+
+  it("previews custom phases and fingerprints changed allocations", async () => {
+    const context = createOperationContext(admin);
+    const configuration = { durationDays: 5, developmentDays: 4, qaDays: 1, deploymentDays: 0 };
+    const result = await context.inspect("saveSprintAction", { ...fields, ...configuration });
+    expect(result.details).toEqual(expect.arrayContaining([
+      { label: "Development", value: "2026-11-23 through 2026-11-26" },
+      { label: "QA", value: "2026-11-27 through 2026-11-27" },
+      { label: "Sprint end", value: "2026-11-27" },
+    ]));
+    expect(result.details?.some(detail => detail.label === "Deployment")).toBe(false);
+    expect(db.validateSprintDraft).toHaveBeenCalledWith(projectId, { ...configuration, name: fields.name, startDate: fields.startDate, rescheduleWork: false }, undefined);
+    const changed = await context.inspect("saveSprintAction", { ...fields, ...configuration, developmentDays: 3, qaDays: 2 });
+    expect(changed.fingerprint).not.toBe(result.fingerprint);
   });
 
   it("freezes company holiday additions and shows the actual development, QA, deployment and end dates", async () => {
@@ -526,6 +547,11 @@ describe("parent sprint move preview", () => {
     const fields = { ...movingParent(), rescheduleSubtasks: true };
     db.validateItemSchedule.mockRejectedValue(new UserError("The estimate exceeds the assignee's 0 h capacity in these development dates."));
     expect(await createOperationContext(admin).requirements("updateItemAction", fields)).toContainEqual({ field: "sprintId", message: expect.stringMatching(/Fix input.*0 h capacity/) });
+  });
+  it("asks for a compatible sprint when a child exceeds a shorter target Development window", async () => {
+    const fields = { ...movingParent(), rescheduleSubtasks: true };
+    db.models.Sprint.rows[1] = { _id: nextSprint, projectId, name: "Short", workingDates: ["2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-14"], durationDays: 5, developmentDays: 1, qaDays: 4, deploymentDays: 0 };
+    await expect(createOperationContext(admin).requirements("updateItemAction", fields)).resolves.toContainEqual({ field: "sprintId", message: expect.stringMatching(/Fix input.*Development/i) });
   });
   it("leaves unchanged parent metadata editable when child capacity has changed", async () => {
     const fields = { ...movingParent(), sprintId: otherId };

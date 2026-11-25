@@ -1,5 +1,5 @@
 import { remainderAfterFirstSubtask } from "./subtasks";
-import { isCalendarDate, rollupSchedule, type DevelopmentRange } from "./sprints";
+import { isCalendarDate, rollupSchedule, type DevelopmentRange, type SprintAllocation } from "./sprints";
 import { capacityBetween, type WorkCalendar } from "./capacity";
 
 export type ProposalPlan = DevelopmentRange & { estimateHours: number; isProposed?: boolean; title?: string; assigneeName?: string };
@@ -7,7 +7,7 @@ export type ProposalCapacityContext = WorkCalendar & { assigneeName: string; inc
 export type ProposalRequest = ProposalPlan & { title: string; description: string; reason: string };
 export type ProposalDecision = { title?: string; description?: string; scopeConfirmed?: boolean; scopeReason?: string; impactKey?: string };
 export type ProposalReviewData = Partial<ProposalRequest> & {
-  id: string; title: string; description: string; workingDates?: string[];
+  id: string; title: string; description: string; workingDates?: string[]; allocation?: Partial<SprintAllocation>;
   request?: ProposalRequest | null; originalPlan?: ProposalPlan | null;
   parentPlan?: ProposalPlan; approvedChildren?: ProposalPlan[];
   capacity?: ProposalCapacityContext;

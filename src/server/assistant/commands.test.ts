@@ -37,6 +37,21 @@ beforeEach(() => {
 const complete = { name: "Demo Assistant test", code: "DEMO", startDate: "2026-11-25", deadline: "2026-12-10", priority: "medium" };
 
 describe("conversational Admin commands", () => {
+  it("collects missing custom sprint allocations and confirms the completed shared input", async () => {
+    let saved: Record<string, unknown> | undefined;
+    const commands = createCommandService({ identity, authorize, repository: repo,
+      context: { hydrate: async (_op, fields) => fields, inspect: async () => ({ fingerprint, labels: {} }) },
+      operations: [defineOperation({ id: "saveSprintAction", title: "Save sprint", schema: sprintSchema.strict(), execute: async input => { saved = input; return { ok: true, data: { id: conversationId } }; } })],
+    });
+    const draft = await commands.prepare(conversationId, "saveSprintAction", { name: "Short", startDate: "2026-11-30", durationDays: 5 });
+    expect(draft.status).toBe("needs_input");
+    expect(draft.missing).toEqual(expect.arrayContaining([expect.objectContaining({ field: "developmentDays" })]));
+    expect(saved).toBeUndefined();
+    const complete = await commands.prepare(conversationId, "saveSprintAction", { developmentDays: 4, qaDays: 1, deploymentDays: 0 });
+    expect(complete.status).toBe("ready");
+    await commands.confirm(conversationId, complete.id, complete.revision);
+    expect(saved).toMatchObject({ name: "Short", startDate: "2026-11-30", durationDays: 5, developmentDays: 4, qaDays: 1, deploymentDays: 0 });
+  });
   it("reuses the proposed estimate when a rejection draft is changed to approval", async () => {
     const commands = createCommandService({ identity, authorize, repository: repo,
       context: { hydrate: async (_op, fields) => ({ estimateHours: 4, ...fields }), inspect: async () => ({ fingerprint, labels: {} }) },

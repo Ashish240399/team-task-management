@@ -8,6 +8,18 @@ import { ProposalReview, ProposalForm } from "./proposal-forms";
 const dates = ["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11"];
 const request = { title: "Validation", description: "Extra checks", estimateHours: 12, plannedStartDate: dates[0], plannedFinishDate: dates[5], reason: "New edge cases" };
 beforeEach(() => { vi.clearAllMocks(); m.approve.mockResolvedValue({ ok: true }); m.propose.mockResolvedValue({ ok: true }); });
+it("supports proposing and approving within a custom sprint's Development allocation", async () => {
+  const allocation = { developmentDays: 4, qaDays: 1, deploymentDays: 0 };
+  const view = render(<ProposalForm parentId="parent" workingDates={dates.slice(0, 5)} allocation={allocation} onDone={vi.fn()} />);
+  await userEvent.type(screen.getByLabelText("Subtask title"), "Short task");
+  await userEvent.type(screen.getByLabelText("Estimated hours"), "4");
+  await userEvent.type(screen.getByLabelText("Reason for proposal"), "Needed");
+  await userEvent.click(screen.getByRole("button", { name: "Send proposal" }));
+  await waitFor(() => expect(m.propose).toHaveBeenCalledWith("parent", expect.objectContaining({ plannedFinishDate: "2026-12-03" })));
+  view.unmount();
+  render(<ProposalReview proposal={{ id: "p", title: "Short task", description: "", estimateHours: 4, plannedStartDate: dates[0], plannedFinishDate: "2026-12-03", workingDates: dates.slice(0, 5), allocation }} onDone={vi.fn()} />);
+  expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
+});
 it("shows the developer request and requires an explicit scope decision before approval", async () => {
   render(<ProposalReview proposal={{ id: "p", ...request, request, workingDates: dates, parentPlan: { estimateHours: 8, plannedStartDate: dates[0], plannedFinishDate: dates[5] }, approvedChildren: [] }} onDone={vi.fn()} />);
   expect(screen.getByLabelText("Estimate for Validation")).toHaveValue(12);
