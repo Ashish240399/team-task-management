@@ -18,6 +18,7 @@ vi.mock("./project-report", () => ({ ProjectReport: () => null }));
 vi.mock("./project-issues", () => ({ ProjectIssues: () => null }));
 vi.mock("./project-changes", () => ({ ProjectChanges: () => null }));
 vi.mock("./delete-control", () => ({ DeleteControl: ({ target }: { target: { kind: string } }) => <button>Delete {target.kind}</button> }));
+vi.mock("./task-proposal-dialog", () => ({ TaskProposalDialog: () => <div role="dialog" aria-label="Create task for approval" /> }));
 import { ProjectView } from "./project-view";
 
 type Props = ComponentProps<typeof ProjectView>;
@@ -90,4 +91,15 @@ it("offers direct original-scope task entry on an active project", () => {
   const p = props(); p.me.isAdmin = true; p.d.project.status = "active";
   render(view(p));
   expect(screen.getAllByRole("button", { name: "Add task" }).length).toBeGreaterThan(0);
+});
+it("lets a developer create a task for approval in a project sprint", async () => {
+  render(view());
+  await userEvent.click(screen.getAllByRole("button", { name: "Create task" })[0]);
+  expect(screen.getByRole("dialog", { name: "Create task for approval" })).toBeInTheDocument();
+});
+it("does not offer task creation to a QA-only member", () => {
+  const p = props(); p.me.isQa = true; p.d.members[0].roles = ["qa"];
+  render(view(p));
+  expect(screen.queryByRole("button", { name: "Create task" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Add task" })).not.toBeInTheDocument();
 });

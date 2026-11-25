@@ -201,7 +201,7 @@ export async function startTimer(user: CurrentUser, itemId: string, confirmSwitc
   const item = await loadItem(itemId);
   await assertCanViewItem(user, item);
   await assertExecution(item);
-  if (item.isProposed) throw new UserError("This subtask is waiting for the admin's approval.");
+  if (item.isProposed) throw new UserError("This work is waiting for the admin's approval.");
   if (await hasSubtasks(item._id)) throw new UserError("Track time on the subtasks of this task.");
 
   if (item.status === "in_qa") {
@@ -417,6 +417,7 @@ export async function finishTesting(user: CurrentUser, itemId: string) {
 export async function raiseDependency(user: CurrentUser, itemId: string, input: { providerId: string; description: string; neededBy?: Date | null; keepWorking: boolean }) {
   const item = await loadItem(itemId);
   const project = await assertCanView(user, item.projectId);
+  if (item.isProposed) throw new UserError("Wait for admin approval before raising dependencies on this task.");
   if (!canWorkOnItem(user, { assigneeId: item.assigneeId?.toString() })) throw new UserError("You can only raise dependencies on your own items.");
   if (input.providerId === user.id) throw new UserError("Pick someone other than yourself.");
   if (!(project.memberIds ?? []).some((m: Types.ObjectId) => m.equals(input.providerId))) throw new UserError("That person isn't on this project.");

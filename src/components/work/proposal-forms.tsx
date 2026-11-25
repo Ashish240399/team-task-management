@@ -1,7 +1,7 @@
 "use client";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { approveProposalAction, proposeSubtaskAction } from "@/app/actions/items";
+import { approveProposalAction, proposeSubtaskAction, proposeTaskAction } from "@/app/actions/items";
 import { proposalCapacity, proposalImpact, type ProposalReviewData } from "@/lib/domain/proposals";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,28 +9,33 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DevelopmentDateFields, developmentDatesError } from "@/components/projects/sprint-fields";
+import { SprintFields, initialSchedule } from "@/components/projects/sprint-fields";
+import type { SprintRow } from "@/lib/domain/sprints";
 
-export function ProposalForm({ parentId, workingDates, onDone }: { parentId: string; workingDates: string[]; onDone: () => void }) {
+type ProposalTarget = { parentId: string; workingDates: string[]; projectId?: never; sprints?: never; initialSprintId?: never } | { projectId: string; sprints: SprintRow[]; initialSprintId?: string; parentId?: never; workingDates?: never };
+export function ProposalForm({ parentId, projectId, workingDates: parentDates = [], sprints = [], initialSprintId, onDone }: ProposalTarget & { onDone: () => void }) {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [hours, setHours] = useState("");
   const [reason, setReason] = useState("");
-  const [range, setRange] = useState({ plannedStartDate: workingDates[0] ?? "", plannedFinishDate: workingDates[5] ?? "" });
+  const [range, setRange] = useState(() => projectId ? initialSchedule(sprints, { sprintId: initialSprintId }) : { sprintId: "", plannedStartDate: parentDates[0] ?? "", plannedFinishDate: parentDates[5] ?? "" });
+  const workingDates = projectId ? sprints.find((sprint) => sprint.id === range.sprintId)?.workingDates ?? [] : parentDates;
   const [pending, start] = useTransition();
   const validHours = Number(hours) > 0 && Number(hours) <= 500 && Number.isInteger(Number(hours) * 4);
   const disabled = !title.trim() || !reason.trim() || !validHours || !!developmentDatesError(workingDates, range);
   return <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); if (disabled || pending) return; start(async () => {
-    const result = await proposeSubtaskAction(parentId, { title, description, estimateHours: Number(hours), reason, ...range });
+    const input = { title, description, estimateHours: Number(hours), reason, plannedStartDate: range.plannedStartDate, plannedFinishDate: range.plannedFinishDate };
+    const result = projectId ? await proposeTaskAction(projectId, { ...input, sprintId: range.sprintId }) : await proposeSubtaskAction(parentId!, input);
     if (!result.ok) return void toast.error(result.error);
     toast.success("Proposed — waiting for approval"); onDone();
   }); }}>
-    <Label>Subtask title<Input aria-label="Subtask title" required maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} /></Label>
-    <Label>Description<Textarea aria-label="Subtask description" value={description} onChange={(event) => setDescription(event.target.value)} /></Label>
+    <Label>{projectId ? "Task title" : "Subtask title"}<Input aria-label={projectId ? "Task title" : "Subtask title"} required maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} /></Label>
+    <Label>Description<Textarea aria-label={projectId ? "Task description" : "Subtask description"} value={description} onChange={(event) => setDescription(event.target.value)} /></Label>
     <Label>Estimated hours<Input aria-label="Estimated hours" type="number" min={0.25} max={500} step={0.25} value={hours} onChange={(event) => setHours(event.target.value)} /></Label>
-    <DevelopmentDateFields workingDates={workingDates} value={range} onChange={setRange} />
+    {projectId ? <SprintFields sprints={sprints} value={range} onChange={setRange} /> : <DevelopmentDateFields workingDates={workingDates} value={range} onChange={(dates) => setRange((current) => ({ ...current, ...dates }))} />}
     <Label>Reason for proposal<Textarea aria-label="Reason for proposal" required maxLength={2000} value={reason} onChange={(event) => setReason(event.target.value)} /></Label>
     <p className="text-xs text-muted-foreground">Your estimate and dates are requests. The admin can edit them before approval. Pending work does not change the plan.</p>
-    <Button className="w-full" disabled={disabled} loading={pending}>Send proposal</Button>
+    <Button className="w-full" disabled={disabled} loading={pending}>{projectId ? "Send for approval" : "Send proposal"}</Button>
   </form>;
 }
 

@@ -38,6 +38,7 @@ import type { SprintRow } from "@/lib/domain/sprints";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DeleteControl } from "./delete-control";
 import { canDevelop } from "@/lib/domain/permissions";
+import { TaskProposalDialog } from "./task-proposal-dialog";
 
 type D = Awaited<ReturnType<typeof projectDetail>>;
 type Plan = Awaited<ReturnType<typeof projectPlan>>;
@@ -66,6 +67,7 @@ export function ProjectView({ d, plan, report, users, me }: { d: D; plan: Plan; 
   const [sprintDialog, setSprintDialog] = useState<SprintRow | "new" | null>(null);
   const [taskSprint, setTaskSprint] = useState("");
   const [addTask, setAddTask] = useState(false);
+  const [proposeTask, setProposeTask] = useState(false);
   const [cr, setCr] = useState(false);
   const [edit, setEdit] = useState(false);
   const [dateField, setDateField] = useState<"startDate" | "deadline" | null>(null);
@@ -97,6 +99,7 @@ export function ProjectView({ d, plan, report, users, me }: { d: D; plan: Plan; 
             {me.isAdmin && live && <Button variant="outline" size="sm" onClick={() => setSprintDialog("new")}><Plus />Create sprint</Button>}
             {me.isAdmin && active && <Button size="sm" onClick={() => { setTaskSprint(sprintFilter === "all" ? d.sprints[0]?.id ?? "" : sprintFilter); setCr(true); }}><GitPullRequestArrow />Change request</Button>}
             {me.isAdmin && live && <Button size="sm" disabled={!d.sprints.length} title={!d.sprints.length ? "Create a sprint first" : undefined} onClick={() => { setTaskSprint(sprintFilter === "all" ? d.sprints[0]?.id ?? "" : sprintFilter); setAddTask(true); }}><Plus />Add task</Button>}
+            {!me.isAdmin && viewer.canDevelop && live && <Button size="sm" disabled={!d.sprints.length} title={!d.sprints.length ? "Ask the admin to create a sprint first" : "Requires admin approval"} onClick={() => { setTaskSprint(sprintFilter === "all" ? d.sprints[0]?.id ?? "" : sprintFilter); setProposeTask(true); }}><Plus />Create task</Button>}
           </div>
         </div>
         {/* BUG-40: work has started but the project is still Planning, so no baseline is saved. */}
@@ -144,7 +147,7 @@ export function ProjectView({ d, plan, report, users, me }: { d: D; plan: Plan; 
         </div>
       </div>
 
-      {!me.isAdmin && <p className="mb-3 text-xs text-muted-foreground">Task views and work totals show the assignments you can access.</p>}
+      {!me.isAdmin && <p className="mb-3 text-xs text-muted-foreground">Task views and work totals show the assignments you can access.{viewer.canDevelop && " Tasks you create require admin approval before work can begin."}</p>}
       <Tabs value={tab} onValueChange={setTab}>
         <div className="-mx-4 overflow-x-auto overflow-y-hidden px-4 md:mx-0 md:px-0">
           <TabsList>
@@ -160,7 +163,7 @@ export function ProjectView({ d, plan, report, users, me }: { d: D; plan: Plan; 
 
         {taskView && <div className="mt-4 flex flex-wrap items-center gap-3"><label htmlFor="project-sprint-filter" className="text-sm font-medium">Sprint</label><Select value={sprintFilter} onValueChange={setSprintFilter}><SelectTrigger id="project-sprint-filter" className="h-10 w-full sm:w-64"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All sprints</SelectItem>{d.sprints.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}</SelectContent></Select><span aria-label="Sprint task counts" className="text-xs text-muted-foreground">{plural(d.sprints.length, "sprint")} · {plural(tree.length, "task")} · {plural(tree.reduce((n, t) => n + t.children.length, 0), "subtask")}</span></div>}
 
-        <TabsContent value="sprints" className="pt-4"><ProjectSprints sprints={d.sprints.filter((s) => sprintFilter === "all" || s.id === sprintFilter)} items={filteredItems} today={plan.today} memberName={memberName} plan={plan.items} isDeveloper={isDeveloper} onCreate={me.isAdmin && live ? () => setSprintDialog("new") : undefined} onEdit={me.isAdmin ? (s) => setSprintDialog(s) : undefined} renderDelete={me.isAdmin ? (s) => <DeleteControl target={{ kind: "sprint", id: s.id, name: s.name, projectId: p.id }} /> : undefined} onAddTask={me.isAdmin && live ? (id) => { setTaskSprint(id); setAddTask(true); } : undefined} /></TabsContent>
+        <TabsContent value="sprints" className="pt-4"><ProjectSprints sprints={d.sprints.filter((s) => sprintFilter === "all" || s.id === sprintFilter)} items={filteredItems} today={plan.today} memberName={memberName} plan={plan.items} isDeveloper={isDeveloper} onCreate={me.isAdmin && live ? () => setSprintDialog("new") : undefined} onEdit={me.isAdmin ? (s) => setSprintDialog(s) : undefined} renderDelete={me.isAdmin ? (s) => <DeleteControl target={{ kind: "sprint", id: s.id, name: s.name, projectId: p.id }} /> : undefined} taskActionLabel={me.isAdmin ? "Add task" : "Create task"} onAddTask={viewer.canDevelop && live ? (id) => { setTaskSprint(id); if (me.isAdmin) setAddTask(true); else setProposeTask(true); } : undefined} /></TabsContent>
         <TabsContent value="list" className="pt-4">
           {tree.length ? (
             <Card className="gap-0 divide-y p-0">{tree.map((t) => <TaskRow key={t.id} t={t} me={viewer} memberName={memberName} plan={plan.items} />)}</Card>
@@ -183,6 +186,7 @@ export function ProjectView({ d, plan, report, users, me }: { d: D; plan: Plan; 
       </Tabs>
 
       {addTask && <ItemFormDialog open onOpenChange={setAddTask} projectId={p.id} members={d.members} requesters={d.requesters} adminName={d.adminName} projectStatus={p.status} sprints={d.sprints} initial={{ sprintId: taskSprint || undefined }} />}
+      {proposeTask && <TaskProposalDialog projectId={p.id} sprints={d.sprints} initialSprintId={taskSprint || undefined} onClose={() => setProposeTask(false)} />}
       {cr && <ChangeRequestDialog open onOpenChange={setCr} projectId={p.id} items={d.items} members={d.members} deadline={p.deadline} requesters={d.requesters} adminName={d.adminName} sprints={d.sprints} initialSprintId={taskSprint} />}
       {sprintDialog && <SprintFormDialog open onOpenChange={(o) => !o && setSprintDialog(null)} projectId={p.id} projectStart={p.startDate} deadline={p.deadline} calendar={d.calendar} existingSprints={d.sprints} initial={sprintDialog === "new" ? undefined : sprintDialog} />}
       {edit && <ProjectFormDialog open onOpenChange={setEdit} users={users} initial={{ id: p.id, name: p.name, description: p.description, priority: p.priority, status: p.status, memberIds: p.memberIds }} />}

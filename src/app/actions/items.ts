@@ -8,7 +8,7 @@ import { run } from "@/server/action";
 import { activity, audit, notify } from "@/server/audit";
 import { Comment, Project, Sprint, TimeLog, User, WorkItem } from "@/server/models";
 import { assertCanView, assertCanViewItem, loadItem, recomputeParent } from "@/server/work";
-import { commentSchema, itemSchema, proposeSchema } from "@/lib/validation";
+import { commentSchema, itemSchema, proposeSchema, taskProposalSchema } from "@/lib/validation";
 import { extractMentions } from "@/lib/domain/mentions";
 import { defaultOrigin, resolveOrigin } from "@/lib/domain/origin";
 import { remainderAfterFirstSubtask } from "@/lib/domain/subtasks";
@@ -58,6 +58,7 @@ export async function createItemAction(projectId: string, parentId: string | nul
       parent = await loadItem(parentId);
       if (String(parent.projectId) !== projectId) throw new UserError("The parent task belongs to a different project.");
       if (parent.parentId) throw new UserError("Subtasks can't have their own subtasks.");
+      if (parent.isProposed) throw new UserError("Approve the task before adding subtasks.");
     }
     const schedule = await validateItemSchedule(projectId, v, parent);
     const { remainderHours, remainder } = parent ? await prepareTaskSplit(parent, v.estimateHours, schedule) : { remainderHours: 0, remainder: null };
@@ -150,6 +151,26 @@ export async function updateItemAction(itemId: string, input: ItemInput) {
   }));
 }
 
+export async function proposeTaskAction(projectId: string, input: z.input<typeof taskProposalSchema>) {
+  return run(() => withProjectPlanning(projectId, async () => {
+    await connectDb();
+    const user = await actor();
+    if (!canDevelop(user)) throw new UserError("Only developers can propose tasks. QA testers test work after submission.");
+    const v = taskProposalSchema.parse(input);
+    const project = await assertCanView(user, projectId);
+    if (project.archived || !["planning", "active", "on_hold"].includes(project.status)) throw new UserError("Tasks can only be proposed in a live project.");
+    const schedule = await validateItemSchedule(projectId, { ...v, assigneeId: user.id });
+    const { reason, ...fields } = v;
+    const item = await WorkItem.create({ ...fields, ...schedule, projectId, parentId: null, type: "task", assigneeId: user.id, priority: "medium", qaRequired: true, status: "todo", isProposed: true, proposedBy: user.id, proposalRequest: { ...fields, reason }, origin: "original", requestedBy: user.name, requestedAt: new Date() });
+    await activity(item.id, user.id, `proposed this task (est ${v.estimateHours} h)`);
+    await audit(user.id, "workItem", item.id, "propose_task", null, v);
+    const admins = await User.find({ roles: "admin", isActive: true }, { _id: 1 }).lean();
+    await notify(admins.map((admin) => String(admin._id)), { type: "proposed_task", text: `${user.name} proposed a task: "${v.title}"`, href: href(projectId, item._id) });
+    refresh();
+    return { id: item.id as string };
+  }));
+}
+
 export async function proposeSubtaskAction(parentId: string, input: z.input<typeof proposeSchema>) {
   return run(() => withItemPlanning(parentId, async () => {
     await connectDb();
@@ -159,6 +180,7 @@ export async function proposeSubtaskAction(parentId: string, input: z.input<type
     await assertCanView(user, parent.projectId);
     if (!canWorkOnItem(user, { assigneeId: parent.assigneeId?.toString() })) throw new UserError("Only the task's developer can propose subtasks.");
     if (parent.parentId) throw new UserError("Subtasks can't have their own subtasks.");
+    if (parent.isProposed) throw new UserError("Wait for the task to be approved before proposing subtasks.");
     if (!parent.assigneeId?.equals(user.id)) throw new UserError("You can only propose subtasks under your own task.");
     if (!parent.sprintId) throw new UserError("Assign this task to a sprint before proposing subtasks.");
     const sprint = await loadProjectSprint(parent.projectId, String(parent.sprintId));
@@ -178,33 +200,38 @@ export async function approveProposalAction(itemId: string, estimateHours: numbe
     await connectDb();
     const admin = await adminActor();
     const item = await loadItem(itemId);
-    if (!item.isProposed) throw new UserError("This subtask was already handled.");
+    if (!item.isProposed) throw new UserError("This proposal was already handled.");
     const request = { title: item.proposalRequest?.title ?? item.title, description: item.proposalRequest?.description ?? item.description, estimateHours: item.proposalRequest?.estimateHours ?? item.estimateHours, plannedStartDate: item.proposalRequest?.plannedStartDate ?? item.plannedStartDate ?? null, plannedFinishDate: item.proposalRequest?.plannedFinishDate ?? item.plannedFinishDate ?? null, reason: item.proposalRequest?.reason ?? "" };
     const proposalSnapshot = { title: item.title, request, proposedBy: item.proposedBy, createdAt: item.createdAt, projectId: item.projectId, sprintId: item.sprintId, parentId: item.parentId };
     if (!approve) {
       // BUG-46: the person hears why.
       if (!note?.trim()) throw new UserError("Say why you're rejecting it — the person will see this.");
-      await WorkItem.deleteOne({ _id: item._id });
-      await notify([item.proposedBy?.toString()], { type: "proposal_rejected", text: `Your proposed subtask "${item.title}" was not approved: ${note.trim()}` });
+      if (item.parentId) await WorkItem.deleteOne({ _id: item._id });
+      else await deleteWorkItems(item.projectId, [item._id]);
+      await notify([item.proposedBy?.toString()], { type: "proposal_rejected", text: `Your proposed ${item.parentId ? "subtask" : "task"} "${item.title}" was not approved: ${note.trim()}` });
       await audit(admin.id, "workItem", item.id, "reject_proposal", proposalSnapshot, { reason: note.trim(), decidedAt: new Date() });
       refresh();
       return;
     }
     if (!(estimateHours > 0) || estimateHours > 500 || !Number.isInteger(estimateHours * 4)) throw new UserError("Set an estimate in 0.25 h steps, up to 500 h.");
     const parent = item.parentId ? await loadItem(String(item.parentId)) : null;
+    if (parent?.isProposed) throw new UserError("Approve the parent task before approving its subtasks.");
+    const project = await Project.findById(item.projectId).lean();
+    if (!parent && (!project || project.archived || !["planning", "active", "on_hold"].includes(project.status))) throw new UserError("Tasks can only be approved in a live project.");
     const schedule = await validateItemSchedule(item.projectId, { ...range, sprintId: String(item.sprintId ?? ""), assigneeId: String(item.assigneeId), estimateHours }, parent);
     const split = parent ? await prepareTaskSplit(parent, estimateHours, schedule) : null;
-    if (!parent) throw new UserError("The parent task no longer exists.");
-    const children = await WorkItem.find({ parentId: parent._id, isProposed: false }).lean();
-    const impact = proposalImpact(parent, children, { ...schedule, estimateHours });
-    if (impact.requiresScopeApproval && (!decision?.scopeConfirmed || !decision.scopeReason?.trim())) throw new UserError("Explicitly approve the scope increase and provide a reason.");
-    if (impact.requiresScopeApproval && decision?.impactKey !== impact.key) throw new UserError("The task plan changed. Refresh and review the scope increase again.");
+    const children = parent ? await WorkItem.find({ parentId: parent._id, isProposed: false }).lean() : [];
+    const impact = parent ? proposalImpact(parent, children, { ...schedule, estimateHours }) : null;
+    if (impact?.requiresScopeApproval && (!decision?.scopeConfirmed || !decision.scopeReason?.trim())) throw new UserError("Explicitly approve the scope increase and provide a reason.");
+    if (impact?.requiresScopeApproval && decision?.impactKey !== impact.key) throw new UserError("The task plan changed. Refresh and review the scope increase again.");
     const title = decision?.title === undefined ? item.title : z.string().trim().min(1).max(200).parse(decision.title);
     const description = decision?.description === undefined ? item.description : z.string().trim().parse(decision.description);
-    const before = { estimateHours: parent.estimateHours, plannedStartDate: parent.plannedStartDate, plannedFinishDate: parent.plannedFinishDate };
-    if (!parent.originalPlan) parent.originalPlan = before;
-    parent.estimateHours = impact.resultingHours;
-    await parent.save();
+    const before = parent ? { estimateHours: parent.estimateHours, plannedStartDate: parent.plannedStartDate, plannedFinishDate: parent.plannedFinishDate } : null;
+    if (parent && impact) {
+      if (!parent.originalPlan) parent.originalPlan = before;
+      parent.estimateHours = impact.resultingHours;
+      await parent.save();
+    }
     const decisionRecord = { by: new Types.ObjectId(admin.id), at: new Date(), scopeReason: decision?.scopeReason?.trim() ?? "", before, after: { title, description, estimateHours, ...schedule, impact } };
     if (!item.proposalRequest) item.proposalRequest = request;
     item.proposalDecision = decisionRecord;
@@ -219,11 +246,11 @@ export async function approveProposalAction(itemId: string, estimateHours: numbe
       await activity(rest.id, admin.id, `created to keep ${split.remainderHours} h of the task's estimate`);
       await audit(admin.id, "workItem", rest.id, "create", null, { remainderOf: parent!.id, estimateHours: split.remainderHours });
     }
-    await activity(item.id, admin.id, `approved this subtask (est ${estimateHours} h)`);
+    await activity(item.id, admin.id, `approved this ${item.parentId ? "subtask" : "task"} (est ${estimateHours} h)`);
     await audit(admin.id, "workItem", item.id, "approve_proposal", { ...proposalSnapshot, parent: before }, { ...decisionRecord, impact });
-    await notify([item.assigneeId?.toString()], { type: "proposal_approved", text: `Your subtask "${item.title}" was approved (${estimateHours} h, ${schedule.plannedStartDate} to ${schedule.plannedFinishDate}).${decision?.scopeReason?.trim() ? ` Reason: ${decision.scopeReason.trim()}` : ""}`, href: href(item.projectId, item._id) }, admin.id);
+    const recipients = [...new Set([item.proposedBy?.toString(), item.assigneeId?.toString()].filter((id): id is string => !!id))];
+    await notify(recipients, { type: "proposal_approved", text: `${item.parentId ? "Subtask" : "Task"} "${item.title}" was approved (${estimateHours} h, ${schedule.plannedStartDate} to ${schedule.plannedFinishDate}).${decision?.scopeReason?.trim() ? ` Reason: ${decision.scopeReason.trim()}` : ""}`, href: href(item.projectId, item._id) }, admin.id);
     await recomputeParent(item.parentId);
-    const project = await Project.findById(item.projectId).lean();
     if (project?.status === "active") await saveBaseline(item.projectId, null);
     refresh();
   }));

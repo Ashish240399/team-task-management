@@ -492,7 +492,7 @@ export async function itemDetail(user: CurrentUser, id: string) {
       qa: canQaItem(user, qaSubj) && ["ready_for_qa", "ready_for_prod", "done"].includes(item.status) && item.submissionCount > 0,
       recordQa: canQaItem(user, qaSubj) && item.status === "in_qa" && (user.isAdmin || item.qaUserId?.toString() === user.id),
       admin: user.isAdmin,
-      propose: !user.isAdmin && item.type === "task" && canWorkOnItem(user, { assigneeId }),
+      propose: !user.isAdmin && !item.isProposed && item.type === "task" && canWorkOnItem(user, { assigneeId }),
     },
   };
 }

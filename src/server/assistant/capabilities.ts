@@ -17,7 +17,7 @@ export const capabilities: readonly Capability[] = [
   ...group("Projects", "projects.ts", "none", "/projects?new=1", { createProjectAction: "Create a project" }),
   ...group("Projects", "projects.ts", "project", "/projects", { updateProjectAction: "Edit project details or membership", deleteProjectAction: "Delete a project and all its work", changeProjectDateAction: "Change a project date with a reason" }),
   ...group("Sprints", "sprints.ts", "project", "/projects", { saveSprintAction: "Create or edit a sprint", deleteSprintAction: "Delete a sprint and its work" }),
-  ...group("Tasks and comments", "items.ts", "project", "/projects", { createItemAction: "Create a task or subtask" }),
+  ...group("Tasks and comments", "items.ts", "project", "/projects", { createItemAction: "Create a task or subtask", proposeTaskAction: "Propose a task for approval" }),
   ...group("Tasks and comments", "items.ts", "item", "/items", {
     updateItemAction: "Edit a task", proposeSubtaskAction: "Propose a subtask", approveProposalAction: "Review a task proposal",
     addCommentAction: "Add a task comment", editCommentAction: "Edit a task comment", deleteCommentAction: "Delete a task comment", deleteItemAction: "Delete a task",

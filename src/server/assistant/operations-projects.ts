@@ -2,9 +2,9 @@ import "server-only";
 import { z } from "zod";
 import { createProjectAction, updateProjectAction, changeProjectDateAction, deleteProjectAction } from "@/app/actions/projects";
 import { sprintChoicesAction, saveSprintAction, deleteSprintAction } from "@/app/actions/sprints";
-import { createItemAction, updateItemAction, proposeSubtaskAction, approveProposalAction, addCommentAction, editCommentAction, deleteCommentAction, deleteItemAction } from "@/app/actions/items";
+import { createItemAction, updateItemAction, proposeTaskAction, proposeSubtaskAction, approveProposalAction, addCommentAction, editCommentAction, deleteCommentAction, deleteItemAction } from "@/app/actions/items";
 import { previewChangeRequestAction, applyChangeRequestAction, reorderQueueAction, setBlockedByAction } from "@/app/actions/planning";
-import { projectSchema, projectEditSchema, dateChangeSchema, sprintSchema, itemSchema, proposeSchema, commentSchema, scheduleFields, changeRequestSchema } from "@/lib/validation";
+import { projectSchema, projectEditSchema, dateChangeSchema, sprintSchema, itemSchema, proposeSchema, taskProposalSchema, commentSchema, scheduleFields, changeRequestSchema } from "@/lib/validation";
 import type { DevelopmentRange } from "@/lib/domain/sprints";
 import { defineOperation, type OperationDefinition } from "./operation-definition";
 
@@ -92,7 +92,8 @@ export const projectOperations: OperationDefinition[] = [
   defineOperation({ id: "createItemAction", title: "Create task or subtask", schema: createItemSchema, execute: ({ projectId, parentId, ...input }) => createItemAction(projectId, parentId ?? null, input) }),
   defineOperation({ id: "updateItemAction", title: "Update task or subtask", schema: updateItemSchema, execute: ({ itemId, ...input }) => updateItemAction(itemId, input) }),
   defineOperation({ id: "proposeSubtaskAction", title: "Propose subtask", schema: proposeSchema.safeExtend({ parentId: recordId }).strict(), execute: ({ parentId, ...input }) => proposeSubtaskAction(parentId, input) }),
-  defineOperation({ id: "approveProposalAction", title: "Review proposed subtask", schema: approveProposalSchema, execute: ({ itemId, estimateHours, approve, note, range, decision }) => approveProposalAction(itemId, estimateHours, approve, note, range, decision) }),
+  defineOperation({ id: "proposeTaskAction", title: "Propose task", schema: taskProposalSchema.safeExtend({ projectId: recordId }).strict(), execute: ({ projectId, ...input }) => proposeTaskAction(projectId, input) }),
+  defineOperation({ id: "approveProposalAction", title: "Review proposed task or subtask", schema: approveProposalSchema, execute: ({ itemId, estimateHours, approve, note, range, decision }) => approveProposalAction(itemId, estimateHours, approve, note, range, decision) }),
   defineOperation({ id: "addCommentAction", title: "Add item comment", schema: commentSchema.safeExtend({ itemId: recordId }).strict(), execute: ({ itemId, body }) => addCommentAction(itemId, body) }),
   defineOperation({ id: "editCommentAction", title: "Edit item comment", schema: commentSchema.safeExtend({ commentId: recordId }).strict(), execute: ({ commentId, body }) => editCommentAction(commentId, body) }),
   defineOperation({ id: "deleteCommentAction", title: "Delete item comment", schema: z.object({ commentId: recordId }).strict(), execute: ({ commentId }) => deleteCommentAction(commentId) }),

@@ -16,6 +16,12 @@ Extend the existing Next.js actions, shared permission helpers and MongoDB plann
 
 No dependency or database schema changes are required. Work happens only in TASK-028's worktree, and the resulting PR targets `dev`.
 
+## Developer task creation follow-up
+
+Developers can propose tasks in their own live projects through the project header or a sprint. Proposals use the selected sprint and requested development dates, are assigned to the proposer on the server, and require QA. QA-only members cannot create development work. Admin direct creation remains available.
+
+Pending tasks remain visible with their proposal state and appear in the admin's Approvals queue. They cannot start execution, raise dependencies, receive subtasks or contribute to committed capacity, progress, baselines or timeline bars. An admin can edit the title, description, estimate and dates before approval, or reject with a reason. Approval revalidates current project membership, developer eligibility, sprint dates and capacity; the developer is notified of the decision. Existing subtask impact and remainder approval rules remain intact.
+
 ## Decisions and validation
 
 Deleting a populated sprint removes its work; it does not leave unscheduled tasks behind. Logged time is deleted only as part of the explicit destructive confirmation. Deletion audit snapshots retain the removed project/task records while previous baselines and change requests remain historical records when only work is deleted.

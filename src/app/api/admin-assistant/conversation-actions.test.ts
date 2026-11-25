@@ -16,7 +16,7 @@ vi.mock("@/server/queries", () => ({ projectCards: vi.fn(), usersAdmin: vi.fn(),
 vi.mock("@/server/work", () => ({ getSettings: async () => ({ timezone: "Asia/Kolkata" }) }));
 vi.mock("@/app/actions/projects", () => ({ createProjectAction: h.createProject, updateProjectAction: vi.fn(), changeProjectDateAction: vi.fn(), deleteProjectAction: vi.fn() }));
 vi.mock("@/app/actions/sprints", () => ({ sprintChoicesAction: vi.fn(), saveSprintAction: h.saveSprint, deleteSprintAction: vi.fn() }));
-vi.mock("@/app/actions/items", () => ({ createItemAction: vi.fn(), updateItemAction: vi.fn(), proposeSubtaskAction: vi.fn(), approveProposalAction: vi.fn(), addCommentAction: vi.fn(), editCommentAction: vi.fn(), deleteCommentAction: vi.fn(), deleteItemAction: vi.fn() }));
+vi.mock("@/app/actions/items", () => ({ createItemAction: vi.fn(), updateItemAction: vi.fn(), proposeTaskAction: vi.fn(), proposeSubtaskAction: vi.fn(), approveProposalAction: vi.fn(), addCommentAction: vi.fn(), editCommentAction: vi.fn(), deleteCommentAction: vi.fn(), deleteItemAction: vi.fn() }));
 vi.mock("@/app/actions/planning", () => ({ previewChangeRequestAction: vi.fn(), applyChangeRequestAction: vi.fn(), reorderQueueAction: vi.fn(), setBlockedByAction: vi.fn() }));
 
 import { GET, PATCH, POST } from "./route";

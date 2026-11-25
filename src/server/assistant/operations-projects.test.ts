@@ -4,13 +4,13 @@ vi.mock("server-only", () => ({}));
 const actions = vi.hoisted(() => Object.fromEntries([
   "createProjectAction", "updateProjectAction", "changeProjectDateAction", "deleteProjectAction",
   "sprintChoicesAction", "saveSprintAction", "deleteSprintAction",
-  "createItemAction", "updateItemAction", "proposeSubtaskAction", "approveProposalAction",
+  "createItemAction", "updateItemAction", "proposeTaskAction", "proposeSubtaskAction", "approveProposalAction",
   "addCommentAction", "editCommentAction", "deleteCommentAction", "deleteItemAction",
   "previewChangeRequestAction", "applyChangeRequestAction", "reorderQueueAction", "setBlockedByAction",
 ].map(id => [id, vi.fn()])));
 vi.mock("@/app/actions/projects", () => ({ createProjectAction: actions.createProjectAction, updateProjectAction: actions.updateProjectAction, changeProjectDateAction: actions.changeProjectDateAction, deleteProjectAction: actions.deleteProjectAction }));
 vi.mock("@/app/actions/sprints", () => ({ sprintChoicesAction: actions.sprintChoicesAction, saveSprintAction: actions.saveSprintAction, deleteSprintAction: actions.deleteSprintAction }));
-vi.mock("@/app/actions/items", () => ({ createItemAction: actions.createItemAction, updateItemAction: actions.updateItemAction, proposeSubtaskAction: actions.proposeSubtaskAction, approveProposalAction: actions.approveProposalAction, addCommentAction: actions.addCommentAction, editCommentAction: actions.editCommentAction, deleteCommentAction: actions.deleteCommentAction, deleteItemAction: actions.deleteItemAction }));
+vi.mock("@/app/actions/items", () => ({ createItemAction: actions.createItemAction, updateItemAction: actions.updateItemAction, proposeTaskAction: actions.proposeTaskAction, proposeSubtaskAction: actions.proposeSubtaskAction, approveProposalAction: actions.approveProposalAction, addCommentAction: actions.addCommentAction, editCommentAction: actions.editCommentAction, deleteCommentAction: actions.deleteCommentAction, deleteItemAction: actions.deleteItemAction }));
 vi.mock("@/app/actions/planning", () => ({ previewChangeRequestAction: actions.previewChangeRequestAction, applyChangeRequestAction: actions.applyChangeRequestAction, reorderQueueAction: actions.reorderQueueAction, setBlockedByAction: actions.setBlockedByAction }));
 
 import { projectOperations } from "./operations-projects";

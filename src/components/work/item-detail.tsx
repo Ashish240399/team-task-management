@@ -273,7 +273,7 @@ function ItemBody({ d, me, reload }: { d: Detail; me: string; reload: () => Prom
                   </button>
                 ))}
                 {!d.subtasks.length && <p className="py-4 text-center text-sm text-muted-foreground">No subtasks.</p>}
-                {d.can.admin && <Button variant="outline" className="w-full" onClick={() => setAddSub(true)}><Plus />Add subtask</Button>}
+                {d.can.admin && !item.isProposed && <Button variant="outline" className="w-full" onClick={() => setAddSub(true)}><Plus />Add subtask</Button>}
                 {d.can.propose && <ProposeSubtask parentId={item.id} workingDates={sprint?.workingDates ?? []} onDone={reload} />}
               </TabsContent>
             )}
