@@ -46,4 +46,4 @@
 
 - [x] Run full tests, typecheck and production build with lint; resolve regressions. Final verification: 132 files / 1,382 tests passed; production build passed lint and type validation and generated all routes. Standalone typecheck passed during implementation. No deployed browser or live database test was run.
 - [x] Obtain independent review and fix material findings with tests. Review found that proposed root tasks leaked into committed timeline bars/ranges. A failing regression reproduced it; proposed roots are now excluded. An additional failing regression verified that a direct proposal request could disable QA; the strict contract now rejects that field and the server always requires QA. Both pass after the fixes (17 focused tests).
-- [ ] Commit, push, update PR #3 description and task registry, and report results.
+- [x] Commit and push the implementation (`eb4598c`), update [PR #3](https://github.com/Ashish240399/team-task-management/pull/3) against `dev`, and record verification in TASK-028's registry. Worktree remains available for review; PR is not merged.
