@@ -12,7 +12,7 @@ import type { Status } from "@/lib/domain/workflow";
 import { cn } from "@/lib/utils";
 
 type Props = {
-  item: { id: string; title: string; status: Status; hasSubtasks?: boolean; isProposed?: boolean; executionBlockedReason?: string | null };
+  item: { id: string; title: string; status: Status; assigneeId?: string | null; hasSubtasks?: boolean; isProposed?: boolean; executionBlockedReason?: string | null };
   can: { work: boolean; qa: boolean; recordQa: boolean; raise?: boolean };
   size?: "sm" | "lg";
   className?: string;
@@ -34,7 +34,7 @@ export function ItemActions({ item, can, size = "sm", className }: Props) {
     const common = { disabled: (w.pending && !loading) || blocked, loading, title: blocked ? item.executionBlockedReason! : undefined, className: cn(h, big && "flex-1 sm:flex-none") };
     switch (a) {
       case "start":
-        return <Button key={a} variant={variant} {...common} onClick={() => w.start(item.id)}><Play />Start</Button>;
+        return <Button key={a} variant={variant} {...common} onClick={() => w.start(item.id)}><Play />{item.assigneeId === null ? "Take & start" : "Start"}</Button>;
       case "resume":
         return <Button key={a} variant={variant} {...common} onClick={() => w.start(item.id)}><Play />Resume</Button>;
       case "resumeQa":

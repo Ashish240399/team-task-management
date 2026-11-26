@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { isAdmin, isQa, canViewProject, canViewItem, canWorkOnItem, canQaItem } from "./permissions";
+import { isAdmin, isQa, canViewProject, canViewItem, canWorkOnItem, canQaItem, canTakeItem } from "./permissions";
 
 const admin = { id: "a", roles: ["admin"] };
 const dev = { id: "d", roles: ["member"] };
@@ -7,12 +7,19 @@ const qa = { id: "q", roles: ["member", "qa"] };
 const project = { memberIds: ["d", "q"] };
 
 describe("permissions", () => {
-  it("developers can read only their assignments while admin and QA retain visibility", () => {
+  it("developers can read their assignments and unassigned work while admin and QA retain visibility", () => {
     expect(canViewItem(dev, { assigneeId: "other" })).toBe(false);
-    expect(canViewItem(dev, { assigneeId: null })).toBe(false);
+    expect(canViewItem(dev, { assigneeId: null })).toBe(true);
     expect(canViewItem(dev, { assigneeId: "d" })).toBe(true);
     expect(canViewItem(admin, { assigneeId: "other" })).toBe(true);
     expect(canViewItem(qa, { assigneeId: "other" })).toBe(true);
+  });
+  it("allows developers to take approved unassigned todo work", () => {
+    expect(canTakeItem(dev, { assigneeId: null, status: "todo" })).toBe(true);
+    expect(canTakeItem(dev, { assigneeId: "other", status: "todo" })).toBe(false);
+    expect(canTakeItem(dev, { assigneeId: null, status: "paused" })).toBe(false);
+    expect(canTakeItem(dev, { assigneeId: null, status: "todo", isProposed: true })).toBe(false);
+    expect(canTakeItem({ id: "q", roles: ["qa"] }, { status: "todo" })).toBe(false);
   });
   it("knows roles", () => {
     expect(isAdmin(admin)).toBe(true);

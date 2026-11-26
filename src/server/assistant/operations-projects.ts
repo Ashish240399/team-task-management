@@ -2,9 +2,10 @@ import "server-only";
 import { z } from "zod";
 import { createProjectAction, updateProjectAction, changeProjectDateAction, deleteProjectAction } from "@/app/actions/projects";
 import { sprintChoicesAction, saveSprintAction, deleteSprintAction } from "@/app/actions/sprints";
-import { createItemAction, updateItemAction, proposeTaskAction, proposeSubtaskAction, approveProposalAction, addCommentAction, editCommentAction, deleteCommentAction, deleteItemAction } from "@/app/actions/items";
+import { createItemAction, updateItemAction, updateItemDatesAction, decideItemDatesAction, proposeTaskAction, proposeSubtaskAction, approveProposalAction, addCommentAction, editCommentAction, deleteCommentAction, deleteItemAction } from "@/app/actions/items";
 import { previewChangeRequestAction, applyChangeRequestAction, reorderQueueAction, setBlockedByAction } from "@/app/actions/planning";
-import { projectSchema, projectEditSchema, dateChangeSchema, sprintSchema, itemSchema, proposeSchema, taskProposalSchema, commentSchema, scheduleFields, changeRequestSchema } from "@/lib/validation";
+import { projectSchema, projectEditSchema, dateChangeSchema, sprintSchema, itemSchema, itemDatesSchema, proposeSchema, taskProposalSchema, commentSchema, scheduleFields, changeRequestSchema } from "@/lib/validation";
+import { WorkItem } from "@/server/models";
 import type { DevelopmentRange } from "@/lib/domain/sprints";
 import { defineOperation, type OperationDefinition } from "./operation-definition";
 
@@ -73,6 +74,7 @@ const changes = z.array(z.discriminatedUnion("kind", [
 ])).min(1, "Add at least one change");
 
 export const projectOperations: OperationDefinition[] = [
+  defineOperation({ id: "importTasksFromXlsx", title: "Import tasks from XLSX", schema: z.object({ projectId: recordId }).strict(), mode: "browser", browser: "xlsx" }),
   defineOperation({
     id: "createProjectAction", title: "Create project", schema: projectSchema.strict(), execute: input => createProjectAction(input),
     resultHref: (_input, data) => {
@@ -91,6 +93,11 @@ export const projectOperations: OperationDefinition[] = [
   defineOperation({ id: "deleteSprintAction", title: "Delete sprint", schema: z.object({ projectId: recordId, sprintId: recordId }).strict(), execute: ({ projectId, sprintId }) => deleteSprintAction(projectId, sprintId) }),
   defineOperation({ id: "createItemAction", title: "Create task or subtask", schema: createItemSchema, execute: ({ projectId, parentId, ...input }) => createItemAction(projectId, parentId ?? null, input) }),
   defineOperation({ id: "updateItemAction", title: "Update task or subtask", schema: updateItemSchema, execute: ({ itemId, ...input }) => updateItemAction(itemId, input) }),
+  defineOperation({ id: "updateItemDatesAction", title: "Change development dates", schema: itemDatesSchema.safeExtend({ itemId: recordId }), execute: ({ itemId, ...dates }) => updateItemDatesAction(itemId, dates) }),
+  defineOperation({ id: "decideItemDatesAction", title: "Review development date change", schema: z.object({ itemId: recordId, approve: z.boolean(), note: z.string().trim().max(2000).default("") }).strict(), execute: async ({ itemId, approve, note }) => {
+    const item = await WorkItem.findById(itemId, { dateChangeRequest: 1 }).lean();
+    return decideItemDatesAction(itemId, item?.dateChangeRequest?.id ?? "", approve, note);
+  } }),
   defineOperation({ id: "proposeSubtaskAction", title: "Propose subtask", schema: proposeSchema.safeExtend({ parentId: recordId }).strict(), execute: ({ parentId, ...input }) => proposeSubtaskAction(parentId, input) }),
   defineOperation({ id: "proposeTaskAction", title: "Propose task", schema: taskProposalSchema.safeExtend({ projectId: recordId }).strict(), execute: ({ projectId, ...input }) => proposeTaskAction(projectId, input) }),
   defineOperation({ id: "approveProposalAction", title: "Review proposed task or subtask", schema: approveProposalSchema, execute: ({ itemId, estimateHours, approve, note, range, decision }) => approveProposalAction(itemId, estimateHours, approve, note, range, decision) }),

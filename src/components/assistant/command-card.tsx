@@ -1,4 +1,5 @@
 "use client";
+import { TaskImportPanel } from "@/components/projects/task-import";
 import { authenticatedFetch } from "@/lib/api-client";
 
 import { useEffect, useRef, useState } from "react";
@@ -12,6 +13,7 @@ type CommandCardProps = {
   command: CommandPreview;
   busy?: boolean;
   conversationId?: string;
+  onBrowserComplete?: () => void | Promise<void>;
   onDecision: (decision: "confirm" | "cancel", secretValues?: Record<string, string>) => Promise<void> | void;
 };
 
@@ -27,7 +29,7 @@ export function CommandCard(props: CommandCardProps) {
   return <CommandCardBody key={`${props.command.id}:${props.command.revision}:${props.command.status}`} {...props} />;
 }
 
-function CommandCardBody({ command, busy = false, conversationId, onDecision }: CommandCardProps) {
+function CommandCardBody({ command, busy = false, conversationId, onDecision, onBrowserComplete }: CommandCardProps) {
   const [secrets, setSecrets] = useState<Record<string, string>>({});
   const [pending, setPending] = useState(false);
   const [generating, setGenerating] = useState<string | null>(null);
@@ -80,7 +82,7 @@ function CommandCardBody({ command, busy = false, conversationId, onDecision }: 
       {command.missing.length > 0 && <div className="space-y-2 text-sm"><p>Reply in chat with the missing information:</p><ul className="list-inside list-disc space-y-1">{command.missing.map((field, index) => <li key={`${field.field}:${index}`}>{field.message}</li>)}</ul></div>}
       {command.result && !browserReady && <p className="text-sm leading-relaxed">{command.result.text}</p>}
       {safeResult.success && safeResult.data?.href && !browserReady && <a href={safeResult.data.href} className="inline-block text-sm font-medium text-primary hover:underline">Open result</a>}
-      {browserReady && <div className="space-y-3"><p className="text-sm text-muted-foreground">Complete this action using the control below.</p>{command.browser === "push" ? <><PushToggle desiredState={command.operation === "savePushSubscriptionAction"} /><p className="text-xs text-muted-foreground">The switch shows this device&apos;s subscription. If the control is unavailable, check browser notification support and configuration.</p></> : <BrowserDownload csv={command.browser === "csv"} conversationId={conversationId} commandId={command.id} />}</div>}
+      {browserReady && <div className="space-y-3"><p className="text-sm text-muted-foreground">Complete this action using the control below.</p>{command.browser === "push" ? <><PushToggle desiredState={command.operation === "savePushSubscriptionAction"} /><p className="text-xs text-muted-foreground">The switch shows this device&apos;s subscription. If the control is unavailable, check browser notification support and configuration.</p></> : command.browser === "xlsx" ? typeof command.fields.projectId === "string" && conversationId ? <TaskImportPanel projectId={command.fields.projectId} assistant={{ conversationId, commandId: command.id }} disabled={disabled} onComplete={onBrowserComplete} onCancel={() => onDecision("cancel")} /> : <p>Open this import from its conversation.</p> : <BrowserDownload csv={command.browser === "csv"} conversationId={conversationId} commandId={command.id} />}</div>}
       {(ready || cancellable) && <form className="space-y-3" onSubmit={event => { event.preventDefault(); void decide("confirm"); }}>
         {ready && command.secureInputs.length > 0 && <fieldset disabled={disabled} className="space-y-3"><legend className="mb-2 text-xs text-muted-foreground">Enter the password in this card (or Generate one), then choose Confirm action. Passwords are used only for this confirmation.</legend>{command.secureInputs.map(field => <div key={field.name} className="space-y-2"><label className="block space-y-1 text-sm"><span>{field.label}</span><Input type="password" name={field.name} value={secrets[field.name] ?? ""} required={field.required} maxLength={1000} autoComplete={field.name === "currentPassword" ? "current-password" : "new-password"} onChange={event => setSecrets(previous => ({ ...previous, [field.name]: event.target.value }))} /></label>{["password", "newPassword"].includes(field.name) && <Button type="button" variant="outline" disabled={disabled} loading={generating === field.name} aria-label={field.name === "newPassword" ? "Generate new password" : "Generate password"} onClick={() => void generate(field.name)}>Generate</Button>}</div>)}</fieldset>}
         <div className="flex flex-wrap gap-2">{ready && <Button type="submit" disabled={disabled || missingSecret} loading={pending}>Confirm action</Button>}{cancellable && <Button type="button" variant="outline" disabled={disabled} onClick={() => void decide("cancel")}>Cancel</Button>}</div>

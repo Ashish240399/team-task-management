@@ -7,7 +7,7 @@ export const commandPreviewSchema = z.object({
   missing: z.array(z.object({ field: z.string(), message: z.string() })),
   display: z.array(z.object({ label: z.string(), value: z.string() })),
   secretFields: z.array(z.string()), secureInputs: z.array(z.object({ name: z.string(), label: z.string(), required: z.boolean() })).default([]),
-  browser: z.enum(["push", "export", "csv"]).optional(), expiresAt: z.string(),
+  browser: z.enum(["push", "export", "csv", "xlsx"]).optional(), expiresAt: z.string(),
   result: z.object({ text: z.string(), href: z.string().regex(/^\/(?!\/)[a-zA-Z0-9/?=&_-]*$/).optional() }).optional(),
 }).strict();
 export const commandDecisionSchema = z.object({

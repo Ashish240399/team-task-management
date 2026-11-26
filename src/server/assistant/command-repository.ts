@@ -1,4 +1,5 @@
 import "server-only";
+import { discardAssistantImports } from "@/server/task-import/discard";
 import { connectDb } from "@/server/db";
 import { AssistantCommand } from "./models";
 import { AssistantError } from "./policy";
@@ -24,7 +25,7 @@ export const commandRepository: CommandRepository = {
       await AssistantCommand.create({ _id: command.id, ownerId: identity.userId, sessionHash: identity.sessionHash, conversationId: command.conversationId, command, retainedUntil: new Date(command.retainedUntil), createdAt: new Date(command.createdAt) });
       return;
     }
-    const result = await AssistantCommand.updateOne({ _id: command.id, ...owner(identity, command.conversationId), "command.revision": previousRevision, "command.status": { $in: ["needs_input", "ready", "stale"] } }, { $set: { command } });
+    const result = await AssistantCommand.updateOne({ _id: command.id, ...owner(identity, command.conversationId), "command.revision": previousRevision, "command.status": { $in: ["needs_input", "ready", "stale", "awaiting_browser"] } }, { $set: { command } });
     if (!result.modifiedCount) throw new AssistantError("This command changed. Refresh the conversation and review its current preview.", 409);
   },
   async claim(identity, conversationId, id, revision) {
@@ -40,5 +41,6 @@ export const commandRepository: CommandRepository = {
 
 export async function deleteConversationCommands(identity: AssistantIdentity, conversationId: string) {
   await connectDb();
+  await discardAssistantImports(identity, conversationId);
   await AssistantCommand.deleteMany({ ownerId: identity.userId, sessionHash: identity.sessionHash, conversationId });
 }

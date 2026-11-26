@@ -46,8 +46,9 @@ describe("itemSchema (TSK-1)", () => {
     expect(itemSchema.safeParse({ ...base, title: "x".repeat(200) }).success).toBe(true);
     expect(itemSchema.safeParse({ ...base, title: "x".repeat(201) }).success).toBe(false);
   });
-  it("requires an assignee and a positive estimate", () => {
-    expect(itemSchema.safeParse({ ...base, assigneeId: "" }).success).toBe(false);
+  it("allows unassigned work and requires a positive estimate", () => {
+    for (const assigneeId of ["", null, undefined]) expect(itemSchema.parse({ ...base, assigneeId }).assigneeId).toBeNull();
+    expect(itemSchema.safeParse({ ...base, assigneeId: "bad-id" }).success).toBe(false);
     expect(itemSchema.safeParse({ ...base, estimateHours: 0 }).success).toBe(false);
   });
 });

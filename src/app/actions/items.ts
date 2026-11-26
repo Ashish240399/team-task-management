@@ -1,4 +1,5 @@
 "use server";
+import { randomUUID } from "node:crypto";
 import { withItemPlanning, withProjectPlanning } from "@/server/planning-transaction";
 import { revalidatePath } from "next/cache";
 import { Types } from "mongoose";
@@ -8,7 +9,8 @@ import { run } from "@/server/action";
 import { activity, audit, notify } from "@/server/audit";
 import { Comment, Project, Sprint, TimeLog, User, WorkItem } from "@/server/models";
 import { assertCanView, assertCanViewItem, loadItem, recomputeParent } from "@/server/work";
-import { commentSchema, itemSchema, proposeSchema, taskProposalSchema } from "@/lib/validation";
+import { commentSchema, itemSchema, itemDatesSchema, proposeSchema, taskProposalSchema } from "@/lib/validation";
+import { isFinished } from "@/lib/domain/workflow";
 import { extractMentions } from "@/lib/domain/mentions";
 import { defaultOrigin, resolveOrigin } from "@/lib/domain/origin";
 import { remainderAfterFirstSubtask } from "@/lib/domain/subtasks";
@@ -24,9 +26,10 @@ type ItemInput = z.input<typeof itemSchema>;
 const refresh = () => revalidatePath("/", "layout");
 const href = (projectId: unknown, id: unknown) => `/items/${id}`;
 
-async function assertMember(projectId: string | Types.ObjectId, userId: string) {
+async function assertMember(projectId: string | Types.ObjectId, userId: string | null) {
   const p = await Project.findById(projectId, { memberIds: 1 }).lean();
   if (!p) throw new UserError("Project not found.");
+  if (!userId) return p;
   if (!(p.memberIds ?? []).some((m: Types.ObjectId) => m.equals(userId))) throw new UserError("Add this person to the project first.");
   const person = await User.findById(userId, { roles: 1, isActive: 1 }).lean();
   if (!person?.isActive || !canDevelop({ roles: person.roles ?? [] })) throw new UserError("Choose an active developer from this project. QA testers are added to the project.");
@@ -41,7 +44,7 @@ async function prepareTaskSplit(parent: Awaited<ReturnType<typeof loadItem>>, ho
   const remainderHours = remainderAfterFirstSubtask(parent.estimateHours ?? 0, hours);
   if (!remainderHours) return { remainderHours: 0, remainder: null };
   const schedule = await validateItemSchedule(parent.projectId, {
-    sprintId: String(parent.sprintId), assigneeId: String(parent.assigneeId), estimateHours: remainderHours,
+    sprintId: String(parent.sprintId), assigneeId: parent.assigneeId?.toString(), estimateHours: remainderHours,
     plannedStartDate: parent.plannedStartDate ?? range.plannedStartDate, plannedFinishDate: parent.plannedFinishDate ?? range.plannedFinishDate,
   }, parent);
   return { remainderHours, remainder: { ...schedule, title: `Remaining work — ${parent.title}`.slice(0, 200), description: `Unallocated part of the task's ${parent.estimateHours} h estimate. Split it further or adjust it.`, priority: parent.priority, assigneeId: parent.assigneeId, estimateHours: remainderHours, qaRequired: parent.qaRequired, projectId: parent.projectId, parentId: parent._id, type: "subtask" } };
@@ -90,6 +93,7 @@ export async function updateItemAction(itemId: string, input: ItemInput) {
     const admin = await adminActor();
     const v = itemSchema.parse(input);
     const item = await loadItem(itemId);
+    if (item.assigneeId && !v.assigneeId && (item.status !== "todo" || await TimeLog.exists({ workItemId: item._id }))) throw new UserError("Only unstarted work with no logged time can be made unassigned.");
     await assertMember(item.projectId, v.assigneeId);
     const children = item.parentId ? [] : await WorkItem.find({ parentId: item._id }).lean();
     const approved = children.filter((c) => !c.isProposed);
@@ -110,7 +114,7 @@ export async function updateItemAction(itemId: string, input: ItemInput) {
           let range: ReturnType<typeof shiftDevelopmentRange>;
           try { range = shiftDevelopmentRange(from!.workingDates, to!.workingDates, child, from!, to!); }
           catch (error) { throw new UserError((error as Error).message); }
-          const validated = await validateItemSchedule(item.projectId, { ...range, sprintId: requestedSprintId, estimateHours: child.estimateHours, assigneeId: String(child.assigneeId) });
+          const validated = await validateItemSchedule(item.projectId, { ...range, sprintId: requestedSprintId, estimateHours: child.estimateHours, assigneeId: child.assigneeId?.toString() });
           childUpdates.push({ id: String(child._id), ...validated });
         } catch (error) {
           if (!(error instanceof UserError)) throw error;
@@ -130,7 +134,7 @@ export async function updateItemAction(itemId: string, input: ItemInput) {
     if (project?.status === "active" && before.estimateHours !== v.estimateHours && !item.isProposed && !item.parentId && !approved.length && !emptyPlan) {
       throw new UserError("This project is Active — change a task's estimate through a Change Request (subtasks can be edited directly).");
     }
-    const reassigned = before.assigneeId !== v.assigneeId;
+    const reassigned = (before.assigneeId ?? null) !== v.assigneeId;
     const prevReq = resolveOrigin(item, admin.name);
     const { origin, requestedBy, requestedAt, ...fields } = v;
     Object.assign(item, fields, schedule);
@@ -143,12 +147,81 @@ export async function updateItemAction(itemId: string, input: ItemInput) {
     if (moving && childUpdates.length) await WorkItem.bulkWrite(childUpdates.map(({ id, ...values }) => ({ updateOne: { filter: { _id: id, parentId: item._id }, update: { $set: values } } })));
     await recomputeParent(item.parentId);
     if (reassigned) {
-      const u = await User.findById(v.assigneeId, { name: 1 }).lean();
-      await activity(item.id, admin.id, `reassigned to ${u?.name}`);
+      const u = v.assigneeId ? await User.findById(v.assigneeId, { name: 1 }).lean() : null;
+      await activity(item.id, admin.id, u ? `reassigned to ${u.name}` : "made available for project developers to take");
       await notify([v.assigneeId], { type: "assigned", text: `You were assigned "${item.title}"`, href: href(item.projectId, item._id) }, admin.id);
     }
     if (before.estimateHours !== v.estimateHours) await activity(item.id, admin.id, `changed estimate ${before.estimateHours} h → ${v.estimateHours} h`);
     await audit(admin.id, "workItem", item.id, "update", before, { ...v, ...schedule, childUpdates });
+    refresh();
+  }));
+}
+
+export async function updateItemDatesAction(itemId: string, input: z.input<typeof itemDatesSchema>) {
+  return run(() => withItemPlanning(itemId, async () => {
+    await connectDb();
+    const user = await actor();
+    const dates = itemDatesSchema.parse(input);
+    const item = await loadItem(itemId);
+    await assertCanViewItem(user, item);
+    if (!canDevelop(user) || (!user.isAdmin && item.assigneeId && !item.assigneeId.equals(user.id))) throw new UserError("Request date changes on your own or unassigned project work.");
+    if (item.isProposed || isFinished(item.status)) throw new UserError("Change dates on approved, unfinished work.");
+    if (await WorkItem.exists({ parentId: item._id, isProposed: false })) throw new UserError("Change the subtask dates. The parent task dates follow its subtasks.");
+    const parent = item.parentId ? await loadItem(String(item.parentId)) : null;
+    const schedule = await validateItemSchedule(item.projectId, { ...dates, sprintId: item.sprintId?.toString(), assigneeId: item.assigneeId?.toString(), estimateHours: item.estimateHours }, parent);
+    const before = { plannedStartDate: item.plannedStartDate, plannedFinishDate: item.plannedFinishDate };
+    if (!user.isAdmin) {
+      if (item.dateChangeRequest) throw new UserError("A date change is already waiting for admin approval.");
+      item.dateChangeRequest = { id: randomUUID(), requestedBy: new Types.ObjectId(user.id), requestedAt: new Date(), sprintId: item.sprintId!, assigneeId: item.assigneeId ?? null, previousStartDate: item.plannedStartDate ?? null, previousFinishDate: item.plannedFinishDate ?? null, plannedStartDate: schedule.plannedStartDate, plannedFinishDate: schedule.plannedFinishDate };
+      await item.save();
+      await activity(item.id, user.id, `requested development dates ${schedule.plannedStartDate} – ${schedule.plannedFinishDate}`);
+      await audit(user.id, "workItem", item.id, "request_dates", before, item.dateChangeRequest);
+      const admins = await User.find({ roles: "admin", isActive: true }, { _id: 1 }).lean();
+      await notify(admins.map(admin => String(admin._id)), { type: "date_change_requested", text: `${user.name} requested new development dates for “${item.title}”.`, href: "/approvals" }, user.id);
+      refresh();
+      return { pendingApproval: true };
+    }
+    Object.assign(item, schedule);
+    await item.save();
+    await recomputeParent(item.parentId);
+    await activity(item.id, user.id, `changed development dates from ${before.plannedStartDate ?? "unplanned"} – ${before.plannedFinishDate ?? "unplanned"} to ${schedule.plannedStartDate} – ${schedule.plannedFinishDate}`);
+    await audit(user.id, "workItem", item.id, "reschedule", before, dates);
+    refresh();
+    return { pendingApproval: false };
+  }));
+}
+
+export async function decideItemDatesAction(itemId: string, requestId: string, approve: boolean, note = "") {
+  return run(() => withItemPlanning(itemId, async () => {
+    await connectDb();
+    const admin = await adminActor();
+    z.string().uuid().parse(requestId);
+    z.boolean().parse(approve);
+    const reason = z.string().trim().max(2000).parse(note);
+    const item = await loadItem(itemId);
+    const request = item.dateChangeRequest;
+    if (!request || request.id !== requestId) throw new UserError("This date-change request has already been reviewed or replaced. Refresh the page.");
+    if (approve) {
+      if (String(request.sprintId) !== String(item.sprintId) || String(request.assigneeId ?? "") !== String(item.assigneeId ?? "") || request.previousStartDate !== (item.plannedStartDate ?? null) || request.previousFinishDate !== (item.plannedFinishDate ?? null)) throw new UserError("The sprint, assignee or dates changed after this request. Reject it and ask for a fresh request.");
+      if (item.isProposed || isFinished(item.status) || await WorkItem.exists({ parentId: item._id, isProposed: false })) throw new UserError("This item can no longer be rescheduled. Reject the request and review its current work.");
+      await assertMember(item.projectId, String(request.requestedBy));
+      const dates = itemDatesSchema.parse({ plannedStartDate: request.plannedStartDate, plannedFinishDate: request.plannedFinishDate });
+      const parent = item.parentId ? await loadItem(String(item.parentId)) : null;
+      const schedule = await validateItemSchedule(item.projectId, { ...dates, sprintId: item.sprintId?.toString(), assigneeId: item.assigneeId?.toString(), estimateHours: item.estimateHours }, parent);
+      Object.assign(item, schedule);
+    }
+    const snapshot = {
+      id: request.id, requestedBy: String(request.requestedBy), requestedAt: request.requestedAt,
+      sprintId: String(request.sprintId), assigneeId: request.assigneeId?.toString() ?? null,
+      previousStartDate: request.previousStartDate, previousFinishDate: request.previousFinishDate,
+      plannedStartDate: request.plannedStartDate, plannedFinishDate: request.plannedFinishDate,
+    };
+    item.dateChangeRequest = null;
+    await item.save();
+    if (approve) await recomputeParent(item.parentId);
+    await activity(item.id, admin.id, `${approve ? "approved" : "rejected"} the development date change${reason ? ` — ${reason}` : ""}`);
+    await audit(admin.id, "workItem", item.id, approve ? "approve_dates" : "reject_dates", snapshot, { plannedStartDate: item.plannedStartDate, plannedFinishDate: item.plannedFinishDate, reason });
+    await notify([String(request.requestedBy)], { type: "date_change_decided", text: `Your date change for “${item.title}” was ${approve ? "approved" : "rejected"}${reason ? ` — ${reason}` : "."}`, href: href(item.projectId, item._id) }, admin.id);
     refresh();
   }));
 }

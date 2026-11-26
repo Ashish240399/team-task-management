@@ -2,13 +2,13 @@ import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-const a = vi.hoisted(() => ({ manual: vi.fn(), correction: vi.fn(), proposal: vi.fn() }));
+const a = vi.hoisted(() => ({ manual: vi.fn(), correction: vi.fn(), proposal: vi.fn(), dates: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/components/work/work-provider", () => ({ useWork: () => ({ openItem: vi.fn() }) }));
 vi.mock("@/components/work/time-entry-dialog", () => ({ TimeEntryDialog: () => null }));
 vi.mock("@/app/actions/time", () => ({ decideManualEntryAction: a.manual, decideCorrectionAction: a.correction, markReviewedAction: vi.fn() }));
-vi.mock("@/app/actions/items", () => ({ approveProposalAction: a.proposal }));
+vi.mock("@/app/actions/items", () => ({ approveProposalAction: a.proposal, decideItemDatesAction: a.dates }));
 
 import { ApprovalsView, correctionDelta } from "./approvals-view";
 
@@ -20,6 +20,13 @@ const d = {
 };
 
 describe("Approvals", () => {
+  it("shows current and proposed dates and approves the exact request", async () => {
+    a.dates.mockResolvedValue({ ok: true });
+    render(<ApprovalsView d={{ ...d, manual: [], proposed: [], dateChanges: [{ itemId: "i", requestId: "request", title: "Login", user: "Developer", projectName: "Project", sprintName: "Sprint 1", currentStart: "2026-11-30", currentFinish: "2026-12-01", requestedStart: "2026-12-01", requestedFinish: "2026-12-02", requestedAt: "2026-11-26T10:00:00Z" }] } as never} />);
+    expect(screen.getByText(/Current 2026-11-30/)).toHaveTextContent(/Requested 2026-12-01 – 2026-12-02/);
+    await userEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect(a.dates).toHaveBeenCalledWith("i", "request", true);
+  });
   it("BUG-46 rejecting asks for a reason and sends it", async () => {
     a.manual.mockResolvedValue({ ok: true });
     render(<ApprovalsView d={d as never} />);

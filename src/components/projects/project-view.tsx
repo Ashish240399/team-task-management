@@ -38,6 +38,7 @@ import type { SprintRow } from "@/lib/domain/sprints";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DeleteControl } from "./delete-control";
 import { canDevelop } from "@/lib/domain/permissions";
+import { TaskImportButton } from "./task-import";
 import { TaskProposalDialog } from "./task-proposal-dialog";
 
 type D = Awaited<ReturnType<typeof projectDetail>>;
@@ -98,6 +99,7 @@ export function ProjectView({ d, plan, report, users, me }: { d: D; plan: Plan; 
             {me.isAdmin && <DeleteControl target={{ kind: "project", id: p.id, name: p.name, projectId: p.id }} />}
             {me.isAdmin && live && <Button variant="outline" size="sm" onClick={() => setSprintDialog("new")}><Plus />Create sprint</Button>}
             {me.isAdmin && active && <Button size="sm" onClick={() => { setTaskSprint(sprintFilter === "all" ? d.sprints[0]?.id ?? "" : sprintFilter); setCr(true); }}><GitPullRequestArrow />Change request</Button>}
+            {me.isAdmin && live && <TaskImportButton projectId={p.id} disabled={!d.sprints.length} />}
             {me.isAdmin && live && <Button size="sm" disabled={!d.sprints.length} title={!d.sprints.length ? "Create a sprint first" : undefined} onClick={() => { setTaskSprint(sprintFilter === "all" ? d.sprints[0]?.id ?? "" : sprintFilter); setAddTask(true); }}><Plus />Add task</Button>}
             {!me.isAdmin && viewer.canDevelop && live && <Button size="sm" disabled={!d.sprints.length} title={!d.sprints.length ? "Ask the admin to create a sprint first" : "Requires admin approval"} onClick={() => { setTaskSprint(sprintFilter === "all" ? d.sprints[0]?.id ?? "" : sprintFilter); setProposeTask(true); }}><Plus />Create task</Button>}
           </div>
@@ -168,7 +170,7 @@ export function ProjectView({ d, plan, report, users, me }: { d: D; plan: Plan; 
           {tree.length ? (
             <Card className="gap-0 divide-y p-0">{tree.map((t) => <TaskRow key={t.id} t={t} me={viewer} memberName={memberName} plan={plan.items} />)}</Card>
           ) : (
-            <Empty title={sprintFilter !== "all" ? "No tasks in this sprint" : "No tasks yet"} hint={sprintFilter !== "all" ? (isDeveloper ? "No assignments for you in the selected sprint." : "Choose another sprint or All sprints to see more tasks.") : me.isAdmin ? "Add tasks with an assignee and an hour estimate. Break bigger ones into subtasks." : "The admin hasn’t added tasks for you yet."} />
+            <Empty title={sprintFilter !== "all" ? "No tasks in this sprint" : "No tasks yet"} hint={sprintFilter !== "all" ? (isDeveloper ? "No assigned or available tasks in the selected sprint." : "Choose another sprint or All sprints to see more tasks.") : me.isAdmin ? "Add tasks with an hour estimate and an optional assignee. Break bigger ones into subtasks." : "No assigned or available tasks yet."} />
           )}
         </TabsContent>
 
@@ -251,7 +253,7 @@ function ItemLine({ i, me, memberName, est, logged, finish, over: overFlag, inde
       {!indent && !i.isContext && <OriginTag origin={i.origin} requestedBy={i.requestedBy} />}
       <SprintBadge name={i.sprintName} />
       {!i.isContext && <><IssueBadge issues={i.issues} /><StatusBadge status={i.status} /></>}
-      {!i.isContext && <ItemActions item={i} can={{ work: me.canDevelop !== false && i.assigneeId === me.id, qa: false, recordQa: false }} className="w-full justify-end sm:w-auto" />}
+      {!i.isContext && <ItemActions item={i} can={{ work: me.canDevelop !== false && (i.assigneeId === me.id || (!i.assigneeId && i.status === "todo")), qa: false, recordQa: false }} className="w-full justify-end sm:w-auto" />}
     </div>
   );
 }

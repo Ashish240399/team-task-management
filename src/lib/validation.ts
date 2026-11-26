@@ -19,6 +19,12 @@ export const scheduleFields = z.object({
   plannedStartDate: calendarDate.nullable().optional(),
   plannedFinishDate: calendarDate.nullable().optional(),
 });
+export const itemDatesSchema = z.object({
+  plannedStartDate: calendarDate,
+  plannedFinishDate: calendarDate,
+}).strict().refine(value => value.plannedFinishDate >= value.plannedStartDate, {
+  message: "Development finish must be on or after its start", path: ["plannedFinishDate"],
+});
 export const PRIORITIES = ["low", "medium", "high", "critical"] as const;
 export const PROJECT_STATUSES = ["planning", "active", "on_hold", "completed", "cancelled"] as const;
 
@@ -84,7 +90,7 @@ export const itemSchema = z.object({
   title: z.string().trim().min(1, "Enter a title").max(200, "Keep the title under 200 characters"),
   description: z.string().trim().default(""),
   priority: z.enum(PRIORITIES),
-  assigneeId: objectId("Pick who will do this"),
+  assigneeId: z.preprocess((value: string | null | undefined) => value === "" ? null : value, objectId("Pick a valid developer").nullable().default(null)),
   estimateHours: z.coerce
     .number()
     .positive("Estimate must be more than 0 hours")
@@ -162,7 +168,7 @@ const change = z.discriminatedUnion("kind", [
     tempId: z.string().min(1),
     title: z.string().trim().min(1, "Every new item needs a title").max(200, "Keep titles under 200 characters"),
     description: z.string().trim().optional(),
-    assigneeId: objectId("Pick who will do each new item"),
+    assigneeId: itemSchema.shape.assigneeId,
     estimateHours: hours(),
     priority: z.enum(PRIORITIES),
     sprintId: scheduleFields.shape.sprintId,

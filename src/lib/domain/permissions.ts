@@ -15,7 +15,12 @@ export function canWorkOnItem(u: Actor, item: { assigneeId?: string | null }) {
 
 /** Project membership is checked separately at the server boundary. */
 export function canViewItem(u: Actor, item: { assigneeId?: string | null }) {
-  return isAdmin(u) || isQa(u) || canWorkOnItem(u, item);
+  return isAdmin(u) || isQa(u) || canWorkOnItem(u, item) || (canDevelop(u) && !item.assigneeId);
+}
+
+/** Callers must also verify project membership and executable leaf scope. */
+export function canTakeItem(u: Actor, item: { assigneeId?: string | null; status: string; isProposed?: boolean }) {
+  return canDevelop(u) && !item.assigneeId && item.status === "todo" && !item.isProposed;
 }
 
 /** WF-3 / D5: nobody — admin included — may QA work they submitted. */

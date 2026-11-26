@@ -143,6 +143,12 @@ export function AssistantView({ availability, adminName }: { availability: Assis
     }
   }
 
+  async function refreshBrowserResult() {
+    const body = await readResponse(await authenticatedFetch("/api/admin-assistant", { cache: "no-store" }));
+    if (body.conversation) setConversation(conversationSchema.parse(body.conversation));
+    router.refresh();
+  }
+
   async function clear() {
     if (!conversation || inFlight.current) return;
     inFlight.current = true; setClearing(true); setError("");
@@ -184,7 +190,7 @@ export function AssistantView({ availability, adminName }: { availability: Assis
             <div ref={end} />
           </div>
 
-          {showCommand && conversation && <div className="border-t p-4 sm:px-6"><CommandCard command={command} conversationId={conversation.id} busy={busy || loading || clearing} onDecision={decide} /></div>}
+          {showCommand && conversation && <div className="border-t p-4 sm:px-6"><CommandCard command={command} conversationId={conversation.id} busy={busy || loading || clearing} onDecision={decide} onBrowserComplete={refreshBrowserResult} /></div>}
           {sensitiveResult && <div className="border-t p-4 sm:px-6"><SensitiveResult value={sensitiveResult} onClose={() => setSensitiveResult(null)} /></div>}
 
           <form className="space-y-2 border-t p-4 sm:px-6" onSubmit={event => { event.preventDefault(); void send(); }}>
