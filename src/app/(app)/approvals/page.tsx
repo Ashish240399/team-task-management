@@ -10,7 +10,7 @@ export default async function ApprovalsPage() {
   const d = await approvals();
   return (
     <>
-      <PageHeader title="Approvals" subtitle="Manual time, corrections, proposed subtasks and timers that need a look. Nothing here counts until you approve it." />
+      <PageHeader title="Approvals" subtitle="Review date changes, manual time, corrections, task proposals and flagged timers." />
       <ApprovalsView d={d} />
     </>
   );

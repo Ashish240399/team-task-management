@@ -53,7 +53,7 @@ export function ChangeRequestDialog({ open, onOpenChange, projectId, items, memb
       const orig = items.find((i) => i.id === id);
       if (!removed.has(id) && h !== "" && Number(h) !== orig?.estimateHours) out.push({ kind: "reestimate", itemId: id, estimateHours: Number(h) });
     }
-    for (const a of adds) out.push({ kind: "add", tempId: a.tempId, title: a.title, assigneeId: a.assigneeId, estimateHours: Number(a.estimateHours), priority: a.priority, sprintId: a.sprintId, plannedStartDate: a.plannedStartDate, plannedFinishDate: a.plannedFinishDate });
+    for (const a of adds) out.push({ kind: "add", tempId: a.tempId, title: a.title, assigneeId: a.assigneeId || null, estimateHours: Number(a.estimateHours), priority: a.priority, sprintId: a.sprintId, plannedStartDate: a.plannedStartDate, plannedFinishDate: a.plannedFinishDate });
     return out;
   }, [re, removed, adds, items]);
 
@@ -123,9 +123,10 @@ export function ChangeRequestDialog({ open, onOpenChange, projectId, items, memb
             return (
               <div key={a.tempId} className="grid grid-cols-2 gap-2 rounded-lg border p-2 sm:grid-cols-[1fr_140px_80px_110px_36px]">
                 <Input className="col-span-2 h-9 sm:col-span-1" placeholder="Title" aria-label="New item title" value={a.title} onChange={(e) => set({ title: e.target.value })} />
-                <Select value={a.assigneeId} onValueChange={(v) => set({ assigneeId: v })}>
+                <Select value={a.assigneeId || "unassigned"} onValueChange={(v) => set({ assigneeId: v === "unassigned" ? "" : v })}>
                   <SelectTrigger className="h-9 w-full" aria-label="Assignee"><SelectValue placeholder={members.length ? "Assignee" : "No team members"} /></SelectTrigger>
                   <SelectContent>
+                    <SelectItem value="unassigned">Unassigned</SelectItem>
                     {members.filter(canDevelop).map((m) => <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>)}
                     {/* BUG-06: explain an empty picker */}
                     {!members.length && <p className="p-2 text-xs text-muted-foreground">This project has no members. Add people with Edit project first.</p>}

@@ -6,6 +6,10 @@ import type { ImportRow } from "@/lib/task-import";
 const projectId = "aaaaaaaaaaaaaaaaaaaaaaaa", sprintId = "bbbbbbbbbbbbbbbbbbbbbbbb", userId = "cccccccccccccccccccccccc";
 const row: ImportRow = { row: 2, title: "Login", sprint: "Sprint 1", assigneeUsername: "dev", estimateHours: 2, plannedStartDate: "2026-11-30", plannedFinishDate: "2026-11-30", description: "", priority: "medium", qaRequired: true, origin: "original" };
 const snapshot = (): ImportSnapshot => ({ project: { id: projectId, name: "Demo", status: "planning", archived: false, memberIds: [userId] }, sprints: [{ id: sprintId, name: "Sprint 1" }], users: [{ id: userId, username: "dev", name: "Dev", roles: ["member"], isActive: true }], existing: [] });
+it("imports unassigned tasks even when the project has no developers yet", () => {
+  const s = snapshot(); s.users = []; s.project.memberIds = [];
+  expect(resolveImportRows([{ ...row, assigneeUsername: "" }], s)[0]).toMatchObject({ assigneeUsername: "", input: { assigneeId: null } });
+});
 it("resolves project-local sprint names and developer usernames to IDs", () => {
   expect(resolveImportRows([row], snapshot())).toEqual([{ row: 2, sprint: "Sprint 1", assigneeUsername: "dev", input: { title: "Login", description: "", priority: "medium", qaRequired: true, origin: "original", assigneeId: userId, sprintId, estimateHours: 2, plannedStartDate: "2026-11-30", plannedFinishDate: "2026-11-30", rescheduleSubtasks: false } }]);
 });

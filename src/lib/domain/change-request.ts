@@ -3,7 +3,7 @@ import { isFinished } from "./workflow";
 import type { DateRange } from "./capacity";
 
 export type Change =
-  | { kind: "add"; tempId: string; title: string; assigneeId: string; estimateHours: number; priority: PItem["priority"]; description?: string; sprintId?: string; plannedStartDate?: string | null; plannedFinishDate?: string | null }
+  | { kind: "add"; tempId: string; title: string; assigneeId: string | null; estimateHours: number; priority: PItem["priority"]; description?: string; sprintId?: string; plannedStartDate?: string | null; plannedFinishDate?: string | null }
   | { kind: "remove"; itemId: string }
   | { kind: "reestimate"; itemId: string; estimateHours: number };
 

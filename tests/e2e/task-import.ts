@@ -68,8 +68,8 @@ try {
   const tasks = await WorkItem.find({ projectId: project._id }).lean(); assert.equal(tasks.length, 2); assert.equal(tasks.find(t => t.title === "Browser Login")!.qaRequired, false); assert.equal(await Activity.countDocuments({ workItemId: { $in: tasks.map(t => t._id) } }), 2); assert.equal(await AuditLog.countDocuments({ entity: "workItem", action: "create" }), 2); assert.equal(await Notification.countDocuments({ userId: developer._id, type: "assigned" }), 2);
   const drafts = mongoose.connection.db!.collection("taskimportdrafts"); const receipt = await drafts.findOne({ status: "succeeded" }); assert(receipt); assert.equal(receipt.rows, undefined); assert(!JSON.stringify(receipt).includes("base64"));
   await dialog.getByRole("link", { name: "View imported tasks" }).click(); await expect(page.getByText("Browser Login", { exact: true })).toBeVisible(); console.log("PASS real import: tasks visible, normalized data, QA field, audit, activity and assignments");
-  async function uploadApi(titles: string[], assistant?: { conversationId: string; commandId: string }) {
-    const response = await context.request.post(`${base}/api/task-import`, { headers: { origin: base }, multipart: { projectId: project.id, ...(assistant ?? {}), file: { name: "batch.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: await workbook(titles) } } }); const body = await response.json(); assert.equal(response.status(), 200, JSON.stringify(body)); return body.preview.id as string;
+  async function uploadApi(titles: string[], assistant?: { conversationId: string; commandId: string }, username = "import.dev") {
+    const response = await context.request.post(`${base}/api/task-import`, { headers: { origin: base }, multipart: { projectId: project.id, ...(assistant ?? {}), file: { name: "batch.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: await workbook(titles, username) } } }); const body = await response.json(); assert.equal(response.status(), 200, JSON.stringify(body)); return body.preview.id as string;
   }
   const confirmApi = (draftId: string) => context.request.patch(`${base}/api/task-import`, { headers: { origin: base }, data: { draftId, decision: "confirm" } });
   const raceId = await uploadApi(["Concurrent task"]); const raced = await Promise.all([confirmApi(raceId), confirmApi(raceId)]); const raceBodies = await Promise.all(raced.map(r => r.json())); assert.deepEqual(raceBodies[0], raceBodies[1]); assert.equal(raced[0].status(), 200, JSON.stringify(raceBodies)); assert.equal(raced[1].status(), 200, JSON.stringify(raceBodies)); assert.equal(await WorkItem.countDocuments({ title: "Concurrent task" }), 1); console.log("PASS concurrent confirmation: one task and identical receipts");
@@ -105,6 +105,53 @@ try {
   console.log("PASS chat cancellation: all linked draft rows removed immediately and confirmation rejected");
   assert.equal(await WorkItem.countDocuments({ assigneeId: outsider._id }), 0); assert.deepEqual(errors, []); await page.screenshot({ path: "/private/tmp/teamtrack-task-import-assistant.png", fullPage: true });
   console.log("PASS browser runtime: no uncaught page errors");
+  const unassignedDraft = await uploadApi(["Available for pickup"], undefined, "");
+  assert.equal((await confirmApi(unassignedDraft)).status(), 200);
+  const available = await WorkItem.findOne({ title: "Available for pickup" });
+  assert(available); assert.equal(available.assigneeId, null);
+  await Project.updateOne({ _id: project._id }, { $set: { status: "active", startDate: new Date("2026-01-01") } });
+  await Sprint.updateOne({ projectId: project._id }, { $set: { startDate: "2026-01-01" } });
+  const developerContext = await browser.newContext();
+  const developerPage = await developerContext.newPage();
+  await login(developerPage, base, developer.username);
+  await developerPage.goto(`${base}/projects/${project.id}`);
+  await expect(developerPage.getByText("Available for pickup", { exact: true })).toBeVisible();
+  await developerPage.getByText("Available for pickup", { exact: true }).click();
+  await developerPage.getByRole("button", { name: "Request date change", exact: true }).click();
+  await developerPage.getByRole("combobox", { name: "Development finish", exact: true }).click();
+  await developerPage.getByRole("option", { name: "1 Dec 2026", exact: true }).click();
+  await developerPage.getByRole("button", { name: "Submit request", exact: true }).click();
+  await expect.poll(async () => Boolean((await WorkItem.findById(available._id))?.dateChangeRequest)).toBe(true);
+  assert.equal((await WorkItem.findById(available._id))!.plannedFinishDate, dates[0]);
+  await page.goto(`${base}/approvals`);
+  await expect(page.getByText("Development date changes", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect.poll(async () => (await WorkItem.findById(available._id))?.plannedFinishDate).toBe(dates[1]);
+  assert.equal((await WorkItem.findById(available._id))!.dateChangeRequest, null);
+  await developerPage.goto(`${base}/items/${available.id}`);
+  await developerPage.getByRole("button", { name: "Take & start", exact: true }).click();
+  await developerPage.getByLabel("Branch name", { exact: true }).fill("feature/available-task");
+  await developerPage.getByRole("button", { name: "Start work", exact: true }).click();
+  await expect.poll(async () => (await WorkItem.findById(available._id))?.status).toBe("in_progress");
+  const claimed = await WorkItem.findById(available._id);
+  assert.equal(String(claimed!.assigneeId), developer.id);
+  assert.equal(claimed!.branch, "feature/available-task");
+  await developerPage.goto(`${base}/items/${available.id}`);
+  await developerPage.getByRole("button", { name: "Request date change", exact: true }).click();
+  await developerPage.getByRole("combobox", { name: "Development finish", exact: true }).click();
+  await developerPage.getByRole("option", { name: "2 Dec 2026", exact: true }).click();
+  await developerPage.getByRole("button", { name: "Submit request", exact: true }).click();
+  await expect.poll(async () => Boolean((await WorkItem.findById(available._id))?.dateChangeRequest)).toBe(true);
+  assert.equal((await WorkItem.findById(available._id))!.plannedFinishDate, dates[1]);
+  await page.reload();
+  await page.getByRole("button", { name: "Reject", exact: true }).click();
+  await page.getByLabel(/Reason/).fill("Keep the approved Development dates");
+  await page.getByRole("button", { name: "Reject", exact: true }).click();
+  await expect.poll(async () => (await WorkItem.findById(available._id))?.dateChangeRequest).toBeNull();
+  assert.equal((await WorkItem.findById(available._id))!.plannedFinishDate, dates[1]);
+  await developerContext.close();
+  console.log("PASS unassigned import and developer pickup: visible project task, branch prompt, assignment and running work");
+  console.log("PASS developer date changes: unassigned request approved by admin, assigned request rejected, effective dates retained until approval");
 } finally {
   await browser?.close();
   if (app && app.exitCode === null) { const stopped = once(app, "exit"); app.kill("SIGTERM"); await stopped; }

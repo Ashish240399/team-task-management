@@ -73,6 +73,11 @@ it("shifts custom schedules using the new allocation when the start changes", as
 it("requires sprint membership before creating a task", async () => {
   await expect(validateItemSchedule(projectId, { ...input, sprintId: undefined })).rejects.toThrow(/sprint/i);
 });
+it("validates dates for unassigned work without querying personal capacity", async () => {
+  await expect(validateItemSchedule(projectId, { ...input, assigneeId: null })).resolves.toMatchObject({ sprintId });
+  expect(m.user).not.toHaveBeenCalled();
+  await expect(validateItemSchedule(projectId, { ...input, assigneeId: null, plannedFinishDate: dates[8] })).rejects.toThrow(/development|six/i);
+});
 it("rejects QA-only assignees at the shared schedule boundary", async () => {
   m.user.mockReturnValue(lean({ isActive: true, roles: ["qa"], capacityHoursPerDay: 8, workDays: [1, 2, 3, 4, 5] }));
   await expect(validateItemSchedule(projectId, input)).rejects.toThrow(/developer/i);

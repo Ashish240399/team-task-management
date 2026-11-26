@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import type { SprintRow } from "@/lib/domain/sprints";
 vi.mock("@/components/work/work-provider", () => ({ ResponsiveDialog: ({ children, title }: { children: React.ReactNode; title: string }) => <div role="dialog" aria-label={title}>{children}</div> }));
 vi.mock("@/app/actions/items", () => ({ createItemAction: vi.fn(), updateItemAction: vi.fn() }));
-import { updateItemAction } from "@/app/actions/items";
+import { createItemAction, updateItemAction } from "@/app/actions/items";
 import { ItemFormDialog } from "./item-form";
 beforeAll(() => {
   HTMLElement.prototype.scrollIntoView = vi.fn();
@@ -17,6 +17,12 @@ const sprints: SprintRow[] = [
 ];
 const initial = { id: "i", title: "Task", assigneeId: "u", estimateHours: 2, sprintId: "s1", plannedStartDate: "2026-12-01", plannedFinishDate: "2026-12-03" };
 const props = { open: true, onOpenChange: vi.fn(), projectId: "p", members: [{ id: "u", name: "Dev", roles: ["member"] }] as never };
+it("creates work without selecting a developer", async () => {
+  vi.mocked(createItemAction).mockResolvedValue({ ok: true, data: { id: "new", remainderHours: 0 } });
+  render(<ItemFormDialog {...props} members={[]} initial={{ title: "Available task", estimateHours: 2, sprintId: "s1", plannedStartDate: "2026-11-30", plannedFinishDate: "2026-11-30" }} sprints={sprints} />);
+  await userEvent.click(screen.getByRole("button", { name: "Add task" }));
+  expect(createItemAction).toHaveBeenCalledWith("p", null, expect.objectContaining({ assigneeId: "", title: "Available task" }));
+});
 it("offers developers but excludes QA-only members from task assignments", async () => {
   render(<ItemFormDialog {...props} members={[{ id: "dev", name: "Developer", roles: ["member"] }, { id: "qa", name: "Tester", roles: ["qa"] }] as never} sprints={sprints} />);
   await userEvent.click(screen.getByRole("combobox", { name: "Assignee" }));

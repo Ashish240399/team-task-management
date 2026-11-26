@@ -26,14 +26,14 @@ export function resolveImportRows(rows: ImportRow[], snapshot: ImportSnapshot): 
     const sprint = sprints.filter(s => s.name === row.sprint);
     const assignee = users.filter(u => u.username.toLowerCase() === row.assigneeUsername.toLowerCase());
     if (sprint.length !== 1) issues.push({ row: row.row, field: "Sprint", message: "Choose one exact sprint name from this project's References sheet." });
-    if (assignee.length !== 1 || !assignee[0].isActive || !canDevelop(assignee[0]) || !project.memberIds.includes(assignee[0].id)) issues.push({ row: row.row, field: "Assignee Username", message: "Choose an active developer username from this project's References sheet." });
-    if (sprint.length !== 1 || assignee.length !== 1) continue;
+    if (row.assigneeUsername && (assignee.length !== 1 || !assignee[0].isActive || !canDevelop(assignee[0]) || !project.memberIds.includes(assignee[0].id))) issues.push({ row: row.row, field: "Assignee Username", message: "Leave blank or choose an active developer username from this project's References sheet." });
+    if (sprint.length !== 1 || (row.assigneeUsername && assignee.length !== 1)) continue;
     const rowKey = key(sprint[0].id, row.title);
     if (duplicates.has(rowKey)) issues.push({ row: row.row, field: "Title", message: "A task with this title already exists in this sprint. Rename it or remove this row." });
     if (seen.has(rowKey)) issues.push({ row: row.row, field: "Title", message: "Duplicate task title in this sprint." });
     seen.add(rowKey);
     const { row: rowNumber, sprint: sprintName, assigneeUsername, ...fields } = row;
-    const parsed = itemSchema.safeParse({ ...fields, assigneeId: assignee[0].id, sprintId: sprint[0].id });
+    const parsed = itemSchema.safeParse({ ...fields, assigneeId: row.assigneeUsername ? assignee[0].id : null, sprintId: sprint[0].id });
     if (!parsed.success) issues.push(...parsed.error.issues.map(issue => ({ row: rowNumber, field: String(issue.path[0]), message: issue.message })));
     else result.push({ row: rowNumber, sprint: sprintName, assigneeUsername, input: parsed.data });
   }

@@ -16,6 +16,7 @@ import { useRouter } from "next/navigation";
 import { formatDuration } from "@/lib/domain/time";
 import { fmtDateTime, fmtTime } from "@/lib/format";
 import { ProposalReview } from "@/components/work/proposal-forms";
+import { decideItemDatesAction } from "@/app/actions/items";
 import type { approvals } from "@/server/insights";
 
 type D = Awaited<ReturnType<typeof approvals>>;
@@ -29,7 +30,8 @@ export function ApprovalsView({ d }: { d: D }) {
   const [rejecting, setRejecting] = useState<{ key: string; what: string; go: (reason: string) => Promise<{ ok: boolean; error?: string }> } | null>(null);
   const [reason, setReason] = useState("");
   const askReject = (key: string, what: string, go: (reason: string) => Promise<{ ok: boolean; error?: string }>) => { setReason(""); setRejecting({ key, what, go }); };
-  const total = d.manual.length + d.corrections.length + d.proposed.length + d.review.length;
+  const dateChanges = d.dateChanges ?? [];
+  const total = d.manual.length + d.corrections.length + d.proposed.length + d.review.length + dateChanges.length;
 
   const act = (key: string, fn: () => Promise<{ ok: boolean; error?: string }>, msg: string) =>
     run(key, async () => {
@@ -43,6 +45,16 @@ export function ApprovalsView({ d }: { d: D }) {
 
   return (
     <div className="space-y-8">
+      {dateChanges.length > 0 && <Section title="Development date changes" count={dateChanges.length}>
+        <Card className="gap-0 divide-y p-0">
+          {dateChanges.map(request => <Row key={request.requestId} icon={<Clock className="text-primary" />}
+            title={<><b>{request.user}</b> · <button className="hover:underline" onClick={() => w.openItem(request.itemId)}>{request.title}</button></>}
+            meta={<span>{request.projectName} · {request.sprintName} · Current {request.currentStart ?? "unplanned"} – {request.currentFinish ?? "unplanned"}<br />Requested {request.requestedStart} – {request.requestedFinish} · {fmtDateTime(request.requestedAt)}</span>}>
+            <Button size="sm" {...b(`dates-ok:${request.requestId}`)} onClick={() => act(`dates-ok:${request.requestId}`, () => decideItemDatesAction(request.itemId, request.requestId, true), "Date change approved")}><Check />Approve</Button>
+            <Button size="sm" variant="ghost" {...b(`dates-no:${request.requestId}`)} onClick={() => askReject(`dates-no:${request.requestId}`, `${request.user}'s date change`, reason => decideItemDatesAction(request.itemId, request.requestId, false, reason))}><X />Reject</Button>
+          </Row>)}
+        </Card>
+      </Section>}
       {d.manual.length > 0 && (
         <Section title="Manual time entries" count={d.manual.length}>
           <Card className="gap-0 divide-y p-0">

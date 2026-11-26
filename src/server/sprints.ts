@@ -9,7 +9,7 @@ import { addDays, capacityOn } from "@/lib/domain/capacity";
 import { sprintSchema } from "@/lib/validation";
 import { canDevelop } from "@/lib/domain/permissions";
 
-type ScheduleInput = DevelopmentRange & { sprintId?: string | null; assigneeId: string; estimateHours: number };
+type ScheduleInput = DevelopmentRange & { sprintId?: string | null; assigneeId?: string | null; estimateHours: number };
 type Parent = { projectId: unknown; sprintId?: unknown };
 const dateOf = (value: Date | string) => new Date(value).toISOString().slice(0, 10);
 
@@ -35,6 +35,7 @@ export async function validateItemSchedule(projectId: string | Types.ObjectId, i
   const allocation = draftAllocation ?? sprint;
   const rangeError = developmentRangeError(workingDates, input, allocation);
   if (rangeError) throw new UserError(rangeError);
+  if (!input.assigneeId) return { sprintId, plannedStartDate: input.plannedStartDate!, plannedFinishDate: input.plannedFinishDate! };
   const person = await User.findById(input.assigneeId, { isActive: 1, roles: 1, workDays: 1, capacityHoursPerDay: 1 }).lean();
   const project = await Project.findById(projectId, { memberIds: 1 }).lean();
   const leave = await Leave.find({ $or: [{ userId: input.assigneeId }, { userId: null }] }).lean();
@@ -101,7 +102,7 @@ export async function validateSprintDraft(projectId: string, input: SprintInput,
         catch (error) { throw new UserError(`Reschedule “${item.title ?? "existing work"}”: ${(error as Error).message}`); }
       }
       if (developmentRangeError(workingDates, shifted, allocation)) throw new UserError(`Reschedule “${item.title ?? "existing work"}” before changing these sprint development dates.`);
-      if (developmentChanged && !parents.has(String(item._id))) await validateItemSchedule(projectId, { ...shifted, sprintId, assigneeId: String(item.assigneeId), estimateHours: item.estimateHours }, null, workingDates, allocation);
+      if (developmentChanged && !parents.has(String(item._id))) await validateItemSchedule(projectId, { ...shifted, sprintId, assigneeId: item.assigneeId?.toString(), estimateHours: item.estimateHours }, null, workingDates, allocation);
       if (value.rescheduleWork && datesChanged) {
         scheduleUpdates.push({ id: String(item._id), ...shifted });
       }

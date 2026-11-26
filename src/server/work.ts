@@ -5,7 +5,8 @@ import { Dependency, Issue, Project, Settings, Submission, TimeLog, User, WorkIt
 import { UserError, type CurrentUser } from "./auth";
 import { activity, audit, notify } from "./audit";
 import { transition, deriveParentStatus, isFinished, STATUS_LABEL, type Action, type Status } from "@/lib/domain/workflow";
-import { canQaItem, canViewProject, canViewItem, canWorkOnItem } from "@/lib/domain/permissions";
+import { canQaItem, canViewProject, canViewItem, canWorkOnItem, canTakeItem } from "@/lib/domain/permissions";
+import { validateItemSchedule } from "./sprints";
 import { rollupSchedule } from "@/lib/domain/sprints";
 import { closeSegment } from "@/lib/domain/timer";
 import { workDateOf } from "@/lib/domain/time";
@@ -209,7 +210,8 @@ export async function startTimer(user: CurrentUser, itemId: string, confirmSwitc
     if (!item.qaUserId?.equals(user.id) && !user.isAdmin) throw new UserError("Someone else is testing this item.");
     return (await beginLog(user, item, "qa", confirmSwitch)) ?? { needsConfirm: false as const };
   }
-  if (!canWorkOnItem(user, { assigneeId: item.assigneeId?.toString() })) throw new UserError("Only the assignee can work on this item.");
+  const taking = canTakeItem(user, { status: item.status, isProposed: item.isProposed, assigneeId: item.assigneeId?.toString() });
+  if (!taking && !canWorkOnItem(user, { assigneeId: item.assigneeId?.toString() })) throw new UserError("Only the assignee can work on this item.");
 
   const branchBefore = item.branch ?? null;
   if (branch !== undefined) {
@@ -218,12 +220,18 @@ export async function startTimer(user: CurrentUser, itemId: string, confirmSwitc
     item.branch = b.value;
   }
   if (!item.branch) return { needsConfirm: false as const, needsBranch: true as const };
+  if (taking) await validateItemSchedule(item.projectId, { sprintId: item.sprintId?.toString(), plannedStartDate: item.plannedStartDate, plannedFinishDate: item.plannedFinishDate, assigneeId: user.id, estimateHours: item.estimateHours });
 
   const rework = item.status === "qa_failed";
   const next = item.status === "in_progress" ? "in_progress" : apply(item, { type: rework ? "startRework" : "start" });
   const kind = rework || item.qaCycles > 0 ? "rework" : "dev";
   const pending = await beginLog(user, item, kind, confirmSwitch);
   if (pending) return pending;
+  if (taking) {
+    item.assigneeId = new Types.ObjectId(user.id);
+    await activity(item.id, user.id, "took this unassigned item");
+    await audit(user.id, "workItem", item.id, "assign", { assigneeId: null }, { assigneeId: user.id });
+  }
   if (rework) item.qaCycles += 1;
   const was = item.status;
   await setStatus(item, next);

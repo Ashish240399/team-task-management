@@ -9,9 +9,17 @@ const preview = { id: "11111111-1111-4111-8111-111111111111", projectId, project
 const response = (body: unknown, status = 200) => ({ ok: status < 400, status, json: async () => body });
 async function upload() { await userEvent.upload(screen.getByLabelText("Task workbook (.xlsx)"), new File(["xlsx"], "tasks.xlsx", { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })); await userEvent.click(screen.getByRole("button", { name: "Review workbook" })); }
 beforeEach(() => { vi.resetAllMocks(); });
+it("shows all workbook headers before upload and labels unassigned preview rows", async () => {
+  render(<TaskImportPanel projectId={projectId} />);
+  expect(screen.getAllByRole("columnheader")).toHaveLength(12);
+  expect(screen.getByText(/Assignee Username is optional/)).toBeInTheDocument();
+  m.fetch.mockResolvedValueOnce(response({ preview: { ...preview, rows: [{ ...preview.rows[0], assigneeUsername: "" }] } }));
+  await upload();
+  expect(await screen.findByText(/Row 2 · Sprint 1 · Unassigned/)).toBeInTheDocument();
+});
 it("shows task review and waits for explicit confirmation before importing", async () => {
   m.fetch.mockResolvedValueOnce(response({ preview })); const done = vi.fn(); render(<TaskImportPanel projectId={projectId} onComplete={done} />);
-  await upload(); expect(await screen.findByText("Build login")).toBeInTheDocument(); expect(screen.getByText("Accept valid logins")).toBeInTheDocument(); expect(m.fetch).toHaveBeenCalledTimes(1);
+  await upload(); expect(await screen.findByText("Build login")).toBeInTheDocument(); expect(screen.getByText("Accept valid logins", { selector: "p" })).toBeInTheDocument(); expect(m.fetch).toHaveBeenCalledTimes(1);
   const [url, request] = m.fetch.mock.calls[0]; expect(url).toBe("/api/task-import"); expect(request.body).toBeInstanceOf(FormData); expect(request.body.get("projectId")).toBe(projectId);
   m.fetch.mockResolvedValueOnce(response({ receipt: { id: preview.id, projectId, count: 1, itemIds: ["task1"], href: `/projects/${projectId}` } })); await userEvent.click(screen.getByRole("button", { name: /Confirm import/ }));
   expect(await screen.findByRole("status")).toHaveTextContent("1 task imported"); expect(done).toHaveBeenCalledOnce();

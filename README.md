@@ -61,7 +61,9 @@ Each sprint snapshots **10 working days** from Settings → default working week
 
 Create a sprint before adding tasks. Subtasks inherit their task's sprint; approved subtasks roll their dates up to the task. The server rejects development dates outside the six development days and estimates above the assignee's available capacity, including personal leave. The timeline distinguishes planned development from the forecast; sprint cards warn when forecast work extends past its assigned date range or has no capacity. A task with subtasks can move to another sprint after explicitly confirming the date shift; changing a sprint's dates offers the same option and rechecks capacity. MongoDB Atlas transactions serialize changes to a project's plan and keep related updates together.
 
-Developers see their assignments within their projects. Administrators see and manage all work; QA members retain testing access within their assigned projects. Shared sprint phase dates remain visible to project members.
+Developers see their assignments and unassigned work within their projects. Assignment is optional when creating tasks and subtasks, including through change requests and XLSX imports. A developer can choose **Take & start** on an unassigned To Do item, supply a branch, and become its assignee when the timer starts. The server validates their project membership and capacity and serializes pickup with other planning changes. Administrators see and manage all work; QA members retain testing access within their assigned projects. Shared sprint phase dates remain visible to project members.
+
+Developers can request new development dates for their own or unassigned tasks and subtasks from the item details. Dates must be working days within the existing sprint's Development phase. Every developer date change requires an administrator to approve it on the Approvals page. The current dates stay in effect while a request is pending. Approval rechecks access, capacity and the current schedule, and both requests and decisions are audited. Parent task dates follow approved subtask schedules.
 
 Developers can propose a subtask with estimated hours, development dates, and a reason. The admin can edit the proposal before approval, review approved siblings and capacity warnings, and explicitly accept any increase in task hours or extension of dates. The original request and task plan remain available for comparison; approved changes on Active projects create a new baseline. Pending proposals do not affect committed work.
 
@@ -85,7 +87,7 @@ This clears projects, sprints, tasks, time logs, submissions, issues, dependenci
 
 ## Import tasks from Excel
 
-Administrators can open a live project and choose **Import XLSX** beside **Add task**. Create a sprint and add active developers to the project first. Download the project-specific template, enter tasks in its empty **Tasks** sheet, upload it, review the normalized tasks, and select **Confirm import**. Instructions, Examples and References are separate sheets and are never imported.
+Administrators can open a live project and choose **Import XLSX** beside **Add task**. Create a sprint first. The upload panel shows the exact column order, an example row and field guidance. Download the project-specific template, enter tasks in its empty **Tasks** sheet, upload it, review the normalized tasks, and select **Confirm import**. Instructions, Examples and References are separate sheets and are never imported.
 
 Keep these exact column headers in this order:
 
@@ -93,7 +95,7 @@ Keep these exact column headers in this order:
 |---|---|---|
 | Title | Yes | Up to 200 characters; unique within the sprint |
 | Sprint | Yes | Exact sprint name from References |
-| Assignee Username | Yes | Active project developer's username from References |
+| Assignee Username | No | Leave blank for a project developer to take, or use an active project developer's username from References |
 | Estimate Hours | Yes | Positive number in 0.25-hour steps, up to 500 and within development-date capacity |
 | Development Start | Yes | `YYYY-MM-DD` or an Excel date cell |
 | Development Finish | Yes | `YYYY-MM-DD` or an Excel date cell; on/after start, within sprint Development working days |

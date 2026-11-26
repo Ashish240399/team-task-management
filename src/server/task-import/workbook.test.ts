@@ -14,6 +14,10 @@ async function file(rows: unknown[][] = [row], columns = headers) {
 it("reads the standard workbook into normalized task fields with physical Excel row numbers", async () => {
   expect(await parseTaskWorkbook(await file())).toEqual([{ row: 2, title: "Build login", sprint: "Sprint 1", assigneeUsername: "dev.one", estimateHours: 2.25, plannedStartDate: "2026-11-30", plannedFinishDate: "2026-12-01", description: "Acceptance criteria", priority: "high", qaRequired: true, origin: "original", requestedBy: "Admin", requestedAt: "2026-11-20T00:00:00.000Z" }]);
 });
+it("accepts blank assignee cells", async () => {
+  const cells = [...row]; cells[2] = "";
+  expect(await parseTaskWorkbook(await file([cells]))).toEqual([expect.objectContaining({ assigneeUsername: "" })]);
+});
 it("downloads an empty input template with instructions, separate examples and project references", async () => {
   const book = new ExcelJS.Workbook();
   await book.xlsx.load((await buildTaskTemplate({ projectName: "Demo", sprints: [{ name: "Sprint 1", developmentDates: ["2026-11-30", "2026-12-01"] }], developers: [{ name: "Developer", username: "dev.one" }] })) as unknown as ExcelJS.Buffer);
