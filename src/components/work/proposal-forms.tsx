@@ -24,7 +24,7 @@ export function ProposalForm({ parentId, projectId, workingDates: parentDates = 
   const allocation = projectId ? selectedSprint : parentAllocation;
   const [pending, start] = useTransition();
   const validHours = Number(hours) > 0 && Number(hours) <= 500 && Number.isInteger(Number(hours) * 4);
-  const disabled = !title.trim() || !reason.trim() || !validHours || !!developmentDatesError(workingDates, range, allocation);
+  const disabled = !title.trim() || !validHours || !!developmentDatesError(workingDates, range, allocation);
   return <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); if (disabled || pending) return; start(async () => {
     const input = { title, description, estimateHours: Number(hours), reason, plannedStartDate: range.plannedStartDate, plannedFinishDate: range.plannedFinishDate };
     const result = projectId ? await proposeTaskAction(projectId, { ...input, sprintId: range.sprintId }) : await proposeSubtaskAction(parentId!, input);
@@ -35,7 +35,7 @@ export function ProposalForm({ parentId, projectId, workingDates: parentDates = 
     <Label>Description<Textarea aria-label={projectId ? "Task description" : "Subtask description"} value={description} onChange={(event) => setDescription(event.target.value)} /></Label>
     <Label>Estimated hours<Input aria-label="Estimated hours" type="number" min={0.25} max={500} step={0.25} value={hours} onChange={(event) => setHours(event.target.value)} /></Label>
     {projectId ? <SprintFields sprints={sprints} value={range} onChange={setRange} /> : <DevelopmentDateFields workingDates={workingDates} allocation={allocation} value={range} onChange={(dates) => setRange((current) => ({ ...current, ...dates }))} />}
-    <Label>Reason for proposal<Textarea aria-label="Reason for proposal" required maxLength={2000} value={reason} onChange={(event) => setReason(event.target.value)} /></Label>
+    <Label>Reason for proposal (optional)<Textarea aria-label="Reason for proposal" maxLength={2000} value={reason} onChange={(event) => setReason(event.target.value)} /></Label>
     <p className="text-xs text-muted-foreground">Your estimate and dates are requests. The admin can edit them before approval. Pending work does not change the plan.</p>
     <Button className="w-full" disabled={disabled} loading={pending}>{projectId ? "Send for approval" : "Send proposal"}</Button>
   </form>;

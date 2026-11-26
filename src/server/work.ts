@@ -323,7 +323,7 @@ export async function completeWork(
     await activity(item.id, user.id, `set the branch to ${item.branch}`);
     await audit(user.id, "workItem", item.id, "set_branch", { branch: branchBefore }, { branch: item.branch });
   }
-  await activity(item.id, user.id, `submitted #${number} (${v.commits.map((c) => shortSha(c.commitId)).join(", ")})${input.qaReady ? " — ready for QA" : " — no QA needed"}`);
+  await activity(item.id, user.id, `submitted #${number}${v.commits.length ? ` (${v.commits.map((c) => shortSha(c.commitId)).join(", ")})` : ""}${input.qaReady ? " — ready for QA" : " — no QA needed"}`);
 
   if (input.qaReady) {
     const project = await Project.findById(item.projectId, { memberIds: 1, name: 1 }).lean();

@@ -35,7 +35,7 @@ describe("SubmitForm (screen 8)", () => {
 
   it("BUG-14 says which required fields are still missing", async () => {
     render(<SubmitForm submissionNumber={1} qaRequiredDefault onSubmit={vi.fn()} />);
-    expect(screen.getByText("Still needed: commit link · what the commit does")).toBeInTheDocument();
+    expect(screen.queryByText(/Still needed/)).toBeNull();
     await userEvent.type(screen.getByLabelText("Commit link 1"), GH);
     expect(screen.getByText("Still needed: what the commit does")).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("What does commit 1 do?"), "Signup");
@@ -61,11 +61,11 @@ describe("SubmitForm (screen 8)", () => {
     expect(screen.getByLabelText("Commit link 2")).toBeInTheDocument();
   });
 
-  it("keeps submit disabled until every row is valid, then sends the payload", async () => {
+  it("requires each filled commit row to be valid, then sends the payload", async () => {
     const onSubmit = vi.fn();
     render(<SubmitForm submissionNumber={1} qaRequiredDefault onSubmit={onSubmit} />);
     const submit = screen.getByRole("button", { name: /submit/i });
-    expect(submit).toBeDisabled();
+    expect(submit).toBeEnabled();
     await userEvent.type(screen.getByLabelText("Commit link 1"), GH);
     expect(submit).toBeDisabled();
     await userEvent.type(screen.getByLabelText("What does commit 1 do?"), "Login API integration");
@@ -78,6 +78,30 @@ describe("SubmitForm (screen 8)", () => {
       note: undefined,
       qaReady: false,
     });
+  });
+
+  it("submits without commits when the optional row is blank", async () => {
+    const onSubmit = vi.fn();
+    render(<SubmitForm submissionNumber={1} qaRequiredDefault={false} onSubmit={onSubmit} />);
+    await userEvent.click(screen.getByRole("button", { name: "Submit #1" }));
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ commits: [], qaReady: false }));
+  });
+
+  it("requires a link for a commit row containing only a description", async () => {
+    render(<SubmitForm submissionNumber={1} qaRequiredDefault onSubmit={vi.fn()} />);
+    await userEvent.type(screen.getByLabelText("What does commit 1 do?"), "Updated docs");
+    expect(screen.getByRole("button", { name: "Submit #1" })).toBeDisabled();
+    expect(screen.getByText("Still needed: commit link")).toBeInTheDocument();
+  });
+
+  it("ignores blank optional rows alongside a valid commit", async () => {
+    const onSubmit = vi.fn();
+    render(<SubmitForm submissionNumber={1} qaRequiredDefault onSubmit={onSubmit} />);
+    await userEvent.type(screen.getByLabelText("Commit link 1"), GH);
+    await userEvent.type(screen.getByLabelText("What does commit 1 do?"), "Signup");
+    await userEvent.click(screen.getByRole("button", { name: /add another commit/i }));
+    await userEvent.click(screen.getByRole("button", { name: "Submit #1" }));
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ commits: [{ url: GH, description: "Signup" }] }));
   });
 
   it("asks for the branch when the task has none, and sends it", async () => {

@@ -10,11 +10,15 @@ describe("validateSubmission", () => {
     expect(r.ok).toBe(true);
     if (r.ok) expect(r.commits[0]).toMatchObject({ provider: "github", repo: "acme/web", commitId: "a1b2c3d4", description: "Login API" });
   });
-  it("SUB-1 requires at least one commit", () => {
+  it("accepts completion without commits", () => {
     expect(validateSubmission({ number: 1, commits: [], usedCommitIds: [] })).toEqual({
-      ok: false,
-      errors: ["Add at least one commit link"],
+      ok: true,
+      commits: [],
     });
+  });
+  it("accepts a resubmission without commits while still requiring a fix description", () => {
+    expect(validateSubmission({ number: 2, commits: [], usedCommitIds: [], fixDescription: "Updated the documentation" })).toEqual({ ok: true, commits: [] });
+    expect(validateSubmission({ number: 2, commits: [], usedCommitIds: [] })).toEqual({ ok: false, errors: ["Describe what was failing and how you fixed it"] });
   });
   it("requires a description on every commit", () => {
     const r = validateSubmission({ number: 1, commits: [{ ...c1, description: "  " }], usedCommitIds: [] });

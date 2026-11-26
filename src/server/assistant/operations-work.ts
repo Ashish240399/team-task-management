@@ -70,7 +70,7 @@ export const workOperations: OperationDefinition[] = [
   defineOperation({
     id: "completeAction", title: "Submit completed work",
     schema: itemTarget.extend({
-      commits: z.array(z.object({ url: commitUrl, description: requiredNote }).strict()).min(1, "Add at least one commit link"),
+      commits: z.array(z.object({ url: commitUrl, description: requiredNote }).strict()).default([]).describe("Optional commit links. Leave empty when the completed work has no commits."),
       fixDescription: note.optional(), note: note.optional(), qaReady: z.boolean(), branch: branch.optional(),
     }),
     execute: ({ itemId, ...input }) => work.completeAction(itemId, input),
