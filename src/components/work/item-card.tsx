@@ -19,7 +19,7 @@ export function ItemCard({ item, can, extra, summary }: { item: ItemRow; can: { 
   const w = useWork();
   const pct = item.estimateHours ? Math.min(100, Math.round((item.loggedMin / (item.estimateHours * 60)) * 100)) : 0;
   const over = item.estimateHours > 0 && item.loggedMin > item.estimateHours * 60;
-  const runningHere = w.running?.itemId === item.id;
+  const runningHere = w.running.some((timer) => timer.itemId === item.id);
   return (
     <Card className={cn("gap-3 p-4 transition-shadow hover:shadow-md", runningHere && "ring-2 ring-primary")}>
       <button className="space-y-1.5 text-left" onClick={() => w.openItem(item.id)}>

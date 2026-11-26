@@ -124,7 +124,7 @@ const definitions = [
     }),
   }),
   defineOperation({ id: "getItemDetailAction", title: "Read item details", schema: z.object({ itemId: recordId }).strict(), readOnly: true, execute: ({ itemId }) => getItemDetailAction(itemId) }),
-  defineOperation({ id: "getRunningTimerAction", title: "Check and refresh my running timer", schema: z.object({}).strict(), readOnly: false, execute: () => getRunningTimerAction() }),
+  defineOperation({ id: "getRunningTimerAction", title: "Check and refresh my running timers", schema: z.object({}).strict(), readOnly: false, execute: () => getRunningTimerAction() }),
 ];
 const byId = new Map<string, OperationDefinition>();
 for (const definition of definitions) {

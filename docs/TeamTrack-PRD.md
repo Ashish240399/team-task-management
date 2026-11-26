@@ -246,11 +246,11 @@ The developer **controls the timer manually** (start, pause, resume, stop) so br
 |---|---|
 | TMR-1 | **Start / Pause / Resume / Stop** are manual and can be used any number of times. Each run is a **time segment**. Actual time = sum of segments. |
 | TMR-2 | **Pause reason** (optional, one tap): *Lunch*, *Tea / Short break*, *Meeting*, *Switching task*, *End of day*, *Other*. |
-| TMR-3 | **One running timer per user.** Starting another item pauses the current one, after a confirm prompt. |
+| TMR-3 | **Independent concurrent timers.** A user can run timers on multiple tasks at once. Starting another item leaves existing timers running. Each user/item pair has at most one active timer. Pausing or completing one item affects only its timer. Each timer records its full elapsed time, including overlaps with other tasks. |
 | TMR-4 | **Server clock only.** Start and stop times come from the server, so changing the phone or PC clock has no effect. |
 | TMR-5 | **Auto-pause safety:** a timer running longer than the cutoff (default **10 h**, Admin-configurable) auto-pauses at the cutoff and is flagged **Needs review**. |
 | TMR-6 | **Midnight split:** a segment that crosses midnight (IST) is split, so each day's total is correct. |
-| TMR-7 | A persistent **running-timer bar** is shown on every screen (sticky at the bottom on mobile) with Pause / Complete buttons. |
+| TMR-7 | A persistent **running-timer list** is shown on every screen (sticky at the bottom on mobile), with separate elapsed time and Pause / Complete buttons for each active task. |
 | TMR-8 | **No editing of time by members.** They can send a **time correction request** (with a reason) on an existing entry, and the Admin approves or rejects it. Both the original and corrected values are kept. |
 | TMR-9 | **Manual time entry:** for a forgotten timer, a member can add an entry (item, start, end, reason) on their own items. It is **Pending** and **does not count** until the Admin approves it. Approved manual entries are marked "manual" in reports. |
 | TMR-10 | Time types: **dev**, **rework** (after a QA fail), **QA**. They are reported separately. |
@@ -486,7 +486,7 @@ The first Admin account is created by a one-time **seed script**, using credenti
 - Login, Admin user management, credentials page (reveal/copy/reset/deactivate/force logout)
 - Projects with start date and deadline (Admin-only edit + date history), members
 - Tasks and subtasks with assignee and hour estimates
-- Status workflow, manual timer (start/pause/resume/stop, pause reasons, one timer, server time, auto-pause, midnight split)
+- Status workflow, concurrent task timers (start/pause/resume/stop, pause reasons, one active timer per user/item, server time, auto-pause, midnight split)
 - Submissions with pasted GitHub/GitLab commit links, descriptions, fix descriptions
 - QA queue, Pass/Fail, auto-return to the developer, full QA loop history
 - Dependencies (raise → acknowledge → deliver → resolve, auto-block)

@@ -29,6 +29,7 @@ function navFor(me: Me, approvals: number): { tabs: NavItem[]; groups: { title?:
       { href: "/projects", label: "Projects", short: "Projects", icon: FolderKanban },
       { href: "/qa", label: "QA queue", short: "QA", icon: TestTube2 },
       { href: "/approvals", label: "Approvals", short: "Approvals", icon: Inbox, badge: approvals },
+      { href: "/my-work", label: "My work", short: "My work", icon: ListTodo },
       { href: "/workload", label: "Workload & queues", short: "Workload", icon: GanttChart },
     ];
     const reports: NavItem[] = [
@@ -172,7 +173,7 @@ export function AppShell({ me, unread, approvals = 0, children }: { me: Me; unre
 
       <TimerBar />
 
-      <main id="main" tabIndex={-1} className="mx-auto max-w-6xl px-4 pb-40 pt-4 outline-none md:px-6 md:pb-12 md:pt-6">{children}</main>
+      <main id="main" tabIndex={-1} className="mx-auto max-w-6xl px-4 pb-[calc(12rem+env(safe-area-inset-bottom))] pt-4 outline-none md:px-6 md:pb-12 md:pt-6">{children}</main>
 
       {/* Mobile bottom tabs */}
       <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t bg-background pb-[env(safe-area-inset-bottom)] md:hidden">

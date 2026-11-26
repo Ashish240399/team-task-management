@@ -181,6 +181,7 @@ const timeLogSchema = new Schema(
 );
 timeLogSchema.index({ userId: 1, workDate: 1 });
 timeLogSchema.index({ userId: 1, endedAt: 1 });
+timeLogSchema.index({ userId: 1, workItemId: 1 }, { unique: true, partialFilterExpression: { endedAt: null, source: "timer" } });
 export const TimeLog = model("TimeLog", timeLogSchema);
 export type TimeLogDoc = InferSchemaType<typeof timeLogSchema> & { _id: mongoose.Types.ObjectId };
 

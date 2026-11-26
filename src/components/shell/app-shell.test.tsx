@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 const m = vi.hoisted(() => ({ unread: vi.fn() }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/notifications" }));
@@ -10,6 +10,18 @@ vi.mock("./account-dialog", () => ({ AccountDialog: () => null }));
 vi.mock("@/components/work/timer-bar", () => ({ TimerBar: () => null }));
 vi.mock("./link-pending", () => ({ LinkIcon: () => null }));
 import { AppShell } from "./app-shell";
+
+it("includes My work in the admin sidebar and mobile More menu", async () => {
+  render(<AppShell me={{ name: "Admin", username: "admin", roles: ["admin"], isAdmin: true, isQa: false }} unread={0}>Admin</AppShell>);
+  const sidebar = within(screen.getByRole("complementary"));
+  const more = screen.getByRole("button", { name: "More" });
+  const tabs = within(more.closest("nav")!);
+  expect(sidebar.getByRole("link", { name: "My work" })).toHaveAttribute("href", "/my-work");
+  expect(tabs.getAllByRole("link").map(link => link.getAttribute("href"))).toEqual(["/dashboard", "/projects", "/qa", "/approvals"]);
+  await userEvent.click(more);
+  expect(within(screen.getByRole("dialog", { name: "Menu" })).getByRole("link", { name: "My work" })).toHaveAttribute("href", "/my-work");
+});
+
 it("offers an explicit admin Change password action in the account menu", async () => {
   render(<AppShell me={{ name: "Admin", username: "admin", roles: ["admin"], isAdmin: true, isQa: false }} unread={0}>Admin</AppShell>);
   await userEvent.click(screen.getByRole("button", { name: "Account menu" }));

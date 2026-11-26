@@ -25,7 +25,7 @@ import {
 import type { ActionResult } from "@/server/action";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { guardDiscard } from "@/lib/discard";
-import type { RunningTimer } from "@/server/queries";
+import type { RunningTimers } from "@/server/queries";
 import { parseBranch } from "@/lib/domain/branch";
 
 type Detail = Extract<Awaited<ReturnType<typeof getItemDetailAction>>, { ok: true }>["data"];
@@ -33,7 +33,6 @@ type Dlg =
   | null
   | { type: "complete"; detail: Detail }
   | { type: "dep"; detail: Detail; me: string }
-  | { type: "switch"; currentTitle: string; retry: () => void }
   | { type: "branch"; itemId: string }
   | { type: "finish"; itemId: string; title: string; submission: number; open: number };
 
@@ -44,13 +43,13 @@ type Ctx = {
   isBusy: (key: string) => boolean;
   start: (itemId: string) => void;
   startQa: (itemId: string) => void;
-  pause: (reason?: string) => void;
+  pause: (reason?: string, itemId?: string) => void;
   complete: (itemId: string) => void;
   finishTesting: (itemId: string) => void;
   logIssue: (itemId: string) => void;
   raiseDependency: (itemId: string) => void;
   openItem: (itemId: string) => void;
-  running: RunningTimer;
+  running: RunningTimers;
   /** Bumps whenever a work action succeeds, so open views can reload. */
   version: number;
 };
@@ -62,7 +61,7 @@ export const useWork = () => {
   return c;
 };
 
-export function WorkProvider({ children, userId, running: serverRunning }: { children: ReactNode; userId: string; running: RunningTimer }) {
+export function WorkProvider({ children, userId, running: serverRunning }: { children: ReactNode; userId: string; running: RunningTimers }) {
   // BUG-55 / BUG-07: the timer bar stops as soon as Pause succeeds, without waiting for the page refresh.
   const [running, setRunning] = useState(serverRunning);
   useEffect(() => setRunning(serverRunning), [serverRunning]);
@@ -89,29 +88,17 @@ export function WorkProvider({ children, userId, running: serverRunning }: { chi
     [busy],
   );
 
-  const withSwitch = useCallback(
-    (
-      key: string,
-      action: (confirm: boolean) => Promise<ActionResult<{ needsConfirm: boolean; currentTitle?: string; needsBranch?: boolean } | undefined>>,
-      msg: string,
-      onNeedsBranch?: () => void,
-    ) => {
-      const go = (confirm: boolean) =>
-        call(key, () => action(confirm), (d) => {
-          if (d?.needsBranch && onNeedsBranch) onNeedsBranch();
-          else if (d?.needsConfirm) setDlg({ type: "switch", currentTitle: d.currentTitle ?? "another item", retry: () => go(true) });
-          else after(key, msg);
-        });
-      go(false);
-    },
-    [call, after],
-  );
-
   // The developer must name their branch before dev work starts; the server asks for it (needsBranch).
-  const startWith = (id: string, branch?: string) =>
-    withSwitch(`start:${id}`, (c) => startTimerAction(id, c, branch), "Timer started", () => setDlg({ type: "branch", itemId: id }));
+  const startWith = (id: string, branch?: string) => {
+    const key = `start:${id}`;
+    call(key, () => startTimerAction(id, false, branch), (result) => {
+      if (result?.needsBranch) setDlg({ type: "branch", itemId: id });
+      else after(key, "Timer started");
+    });
+  };
 
   const loadDetail = (key: string, itemId: string, then: (d: Detail) => void) => call(key, () => getItemDetailAction(itemId), then);
+  const removeRunning = (itemId: string | undefined) => setRunning((current) => current.filter((timer) => timer.itemId !== itemId));
   const pending = busy.busy;
   const isBusy = (key: string) => busy.isBusy(key);
 
@@ -121,8 +108,14 @@ export function WorkProvider({ children, userId, running: serverRunning }: { chi
     version,
     running,
     start: (id) => startWith(id),
-    startQa: (id) => withSwitch(`qa:${id}`, (c) => startQaAction(id, c), "QA started — timer running"),
-    pause: (reason) => call("pause", () => pauseTimerAction(reason), () => { setRunning(null); after("pause", reason ? `Paused · ${reason}` : "Paused"); }),
+    startQa: (id) => call(`qa:${id}`, () => startQaAction(id), () => after(`qa:${id}`, "QA started — timer running")),
+    pause: (reason, itemId = running.length === 1 ? running[0].itemId : undefined) => {
+      const key = `pause:${itemId}`;
+      call(key, () => pauseTimerAction(reason, itemId), () => {
+        removeRunning(itemId);
+        after(key, reason ? `Paused · ${reason}` : "Paused");
+      });
+    },
     // BUG-13: say up front when open issues block a resubmission, before the form is filled in.
     complete: (id) =>
       loadDetail(`complete:${id}`, id, (detail) => {
@@ -169,6 +162,7 @@ export function WorkProvider({ children, userId, running: serverRunning }: { chi
             usedCommitIds={dlg.detail.submissions.flatMap((s) => s.commits.map((c) => c.commitId))}
             onSubmit={(p: SubmitPayload) =>
               call("submit", () => completeAction(dlg.detail.item.id, p), (r) => {
+                removeRunning(dlg.detail.item.id);
                 close();
                 if (r?.noQaTester) toast.warning("No QA tester is on this project yet — the admin has been told.");
                 after("submit", p.qaReady ? "Submitted — sent to QA" : "Submitted — marked Done");
@@ -214,20 +208,6 @@ export function WorkProvider({ children, userId, running: serverRunning }: { chi
         />
       )}
 
-      {dlg?.type === "switch" && (
-        <Dialog open onOpenChange={close}>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Switch your timer?</DialogTitle>
-              <DialogDescription>Your timer is running on “{dlg.currentTitle}”. Only one timer can run at a time — it will be paused (Switching task).</DialogDescription>
-            </DialogHeader>
-            <DialogFooter>
-              <Button variant="outline" onClick={close}>Keep current</Button>
-              <Button onClick={() => { close(); dlg.retry(); }}>Pause it & switch</Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-      )}
     </WorkCtx.Provider>
   );
 }

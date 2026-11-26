@@ -14,7 +14,14 @@ vi.mock("./models", () => ({
   Submission: { find: m.subs, create: m.subCreate, updateOne: m.subUpdate },
   Project: { findById: (...args: unknown[]) => { const q = m.project(...args); return { lean: async () => ({ status: "active", startDate: new Date("2026-01-01"), ...await q.lean() }) }; } },
   Sprint: { findById: () => lean({ projectId: "64b000000000000000000002", startDate: "2026-01-01" }) },
-  TimeLog: { find: () => lean([]), findOne: m.running, create: m.logCreate },
+  TimeLog: {
+    find: (filter: { endedAt?: null }) => {
+      if (filter.endedAt !== null) return lean([]);
+      const logs = m.running().then((log: unknown) => log ? [log] : []);
+      return Object.assign(logs, { sort: () => logs });
+    },
+    findOne: m.running, create: m.logCreate,
+  },
   Settings: { findOne: () => lean(null) },
   Dependency: {},
 }));
