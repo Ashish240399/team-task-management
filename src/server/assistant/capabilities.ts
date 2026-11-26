@@ -20,6 +20,7 @@ export const capabilities: readonly Capability[] = [
   ...group("Tasks and comments", "items.ts", "project", "/projects", { createItemAction: "Create a task or subtask", proposeTaskAction: "Propose a task for approval" }),
   ...group("Tasks and comments", "items.ts", "item", "/items", {
     updateItemAction: "Edit a task", proposeSubtaskAction: "Propose a subtask", approveProposalAction: "Review a task proposal",
+    updateItemDatesAction: "Change development dates", decideItemDatesAction: "Review a development date change",
     addCommentAction: "Add a task comment", editCommentAction: "Edit a task comment", deleteCommentAction: "Delete a task comment", deleteItemAction: "Delete a task",
   }),
   ...group("Planning", "planning.ts", "project", "/projects", { previewChangeRequestAction: "Preview a Change Request", applyChangeRequestAction: "Apply a Change Request" }),

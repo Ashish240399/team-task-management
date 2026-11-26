@@ -21,7 +21,7 @@ beforeEach(() => {
   m.parents.mockResolvedValue([]);
   m.projection.mockResolvedValue({ projects: { [String(projectId)]: { finish: "2026-12-15", health: "will_miss" } }, items: { [String(own._id)]: { start: "2026-11-30", finish: "2026-12-01", remainingHours: 4, overEstimate: false }, [String(other._id)]: { finish: "2026-12-15" } }, input: { today: "2026-11-30", settings: { deadlineBufferDays: 1 }, items: [{ id: String(own._id), projectId: String(projectId), assigneeId: dev.id }, { id: String(other._id), projectId: String(projectId), assigneeId: String(other.assigneeId) }] } });
   m.item.mockReturnValue(query(other));
-  m.items.mockImplementation((filter: { assigneeId?: string }) => query(filter.assigneeId ? [own] : [own, other]));
+  m.items.mockImplementation((filter: { $or?: { assigneeId: string | null }[] }) => query(filter.$or ? [own, other].filter(item => filter.$or!.some(clause => String(item.assigneeId) === clause.assigneeId)) : [own, other]));
   m.submissions.mockReturnValue(query([]));
   m.issues.mockReturnValue(query([]));
 });

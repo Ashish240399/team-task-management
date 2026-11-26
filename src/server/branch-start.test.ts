@@ -4,7 +4,8 @@ import { Types } from "mongoose";
 
 const lean = <T,>(v: T) => ({ lean: async () => v, sort: () => ({ lean: async () => v }) });
 const ids = vi.hoisted(() => ({ dev: "64b000000000000000000001", other: "64b000000000000000000002" }));
-const m = vi.hoisted(() => ({ item: vi.fn(), logCreate: vi.fn(), activity: vi.fn(), audit: vi.fn() }));
+const m = vi.hoisted(() => ({ item: vi.fn(), logCreate: vi.fn(), activity: vi.fn(), audit: vi.fn(), schedule: vi.fn() }));
+vi.mock("./sprints", () => ({ validateItemSchedule: m.schedule }));
 vi.mock("server-only", () => ({}));
 vi.mock("./auth", () => ({ UserError: class extends Error {} }));
 vi.mock("./audit", () => ({ activity: m.activity, audit: m.audit, notify: vi.fn() }));
@@ -30,7 +31,40 @@ function item(extra: Record<string, unknown> = {}) {
 }
 const id = () => new Types.ObjectId().toString();
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => { vi.clearAllMocks(); m.schedule.mockResolvedValue({}); });
+
+describe("taking unassigned work", () => {
+  it("assigns the task to the developer who starts it", async () => {
+    const task = item({ assigneeId: null }); m.item.mockResolvedValue(task);
+    await expect(startTimer(other as never, id(), false, "feature/claim")).resolves.toEqual({ needsConfirm: false });
+    expect(String(task.assigneeId)).toBe(other.id);
+    expect(task.status).toBe("in_progress");
+    expect(m.schedule).toHaveBeenCalledWith(task.projectId, expect.objectContaining({ assigneeId: other.id }));
+    expect(m.audit).toHaveBeenCalledWith(other.id, "workItem", task.id, "assign", { assigneeId: null }, { assigneeId: other.id });
+    await expect(startTimer(dev as never, id(), false, "feature/claim")).rejects.toThrow(/access/i);
+  });
+  it("keeps work unassigned while a branch is requested", async () => {
+    const task = item({ assigneeId: null }); m.item.mockResolvedValue(task);
+    expect(await startTimer(dev as never, id())).toMatchObject({ needsBranch: true });
+    expect(task.assigneeId).toBeNull(); expect(m.logCreate).not.toHaveBeenCalled();
+  });
+  it("rejects pickup by someone outside the project", async () => {
+    m.item.mockResolvedValue(item({ assigneeId: null }));
+    await expect(startTimer({ ...dev, id: id() } as never, id(), false, "feature/claim")).rejects.toThrow(/access/i);
+    expect(m.logCreate).not.toHaveBeenCalled();
+  });
+  it("keeps work unassigned when capacity validation fails", async () => {
+    const task = item({ assigneeId: null }); m.item.mockResolvedValue(task);
+    m.schedule.mockRejectedValueOnce(new Error("Insufficient capacity"));
+    await expect(startTimer(dev as never, id(), false, "feature/claim")).rejects.toThrow(/capacity/i);
+    expect(task.assigneeId).toBeNull(); expect(m.logCreate).not.toHaveBeenCalled();
+  });
+  it("rejects development pickup by QA-only members", async () => {
+    m.item.mockResolvedValue(item({ assigneeId: null }));
+    await expect(startTimer({ ...dev, roles: ["qa"], isQa: true } as never, id(), false, "feature/claim")).rejects.toThrow(/assignee/i);
+    expect(m.logCreate).not.toHaveBeenCalled();
+  });
+});
 
 describe("branch is required to start work", () => {
   it("asks for a branch and starts nothing when the item has none", async () => {

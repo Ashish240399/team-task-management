@@ -33,6 +33,7 @@ import { useWork, ResponsiveDialog, BranchDialog } from "./work-provider";
 import { ItemFormDialog } from "@/components/projects/item-form";
 import { getItemDetailAction, overrideStatusAction, setBranchAction } from "@/app/actions/work";
 import { addCommentAction, deleteCommentAction, editCommentAction } from "@/app/actions/items";
+import { ItemDatesButton } from "@/components/projects/item-dates";
 import { commentTokens } from "@/lib/domain/comment-text";
 import { formatDuration, formatSpan } from "@/lib/domain/time";
 import { shortSha } from "@/lib/domain/commits";
@@ -150,10 +151,12 @@ function ItemBody({ d, me, reload }: { d: Detail; me: string; reload: () => Prom
             </p>}
           </div>
           {d.can.admin && <Button variant="outline" size="sm" onClick={() => setEdit(true)}><Pencil />Edit</Button>}
+          {d.can.reschedule && sprint && <ItemDatesButton item={item} sprint={sprint} onDone={reload} requiresApproval={!d.can.admin} />}
           {d.can.admin && <DeleteControl target={{ kind: item.type, id: item.id, name: item.title, projectId: item.projectId, parentId: item.parentId }} />}
         </div>
         <ItemActions item={item} can={d.can} size="lg" />
         {item.isProposed && d.can.admin && <ProposalReview proposal={{ ...item, request: item.proposalRequest, ...d.proposalContext, workingDates: sprint?.workingDates, allocation: sprint }} onDone={reload} />}
+        {item.dateChangeRequest && <p role="status" className="rounded-md border p-3 text-sm">Date change awaiting admin approval · {fmtDate(item.dateChangeRequest.plannedStartDate)} – {fmtDate(item.dateChangeRequest.plannedFinishDate)}</p>}
         {!item.isProposed && item.proposalRequest && <div className="rounded-md border p-3 text-sm"><p className="font-medium">Original developer proposal</p><p>{item.proposalRequest.title} · {item.proposalRequest.estimateHours} h · {item.proposalRequest.plannedStartDate} to {item.proposalRequest.plannedFinishDate}</p><p>{item.proposalRequest.reason}</p></div>}
       </header>
 

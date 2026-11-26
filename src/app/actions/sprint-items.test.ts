@@ -37,6 +37,16 @@ beforeEach(() => {
   m.bulk.mockImplementation(async (operations) => { for (const op of operations) { const child = m.docs.find((d) => String(d._id) === String(op.updateOne.filter._id)); if (child) Object.assign(child, op.updateOne.update.$set); } });
 });
 const input = { title: "Account setup", description: "", priority: "medium" as const, assigneeId: String(dev), estimateHours: 8, qaRequired: true };
+it("creates an unassigned task and preserves unassigned scope when splitting it", async () => {
+  const schedule = { sprintId: String(first), plannedStartDate: oldDates[0], plannedFinishDate: oldDates[1] };
+  expect(await createItemAction(String(projectId), null, { ...input, ...schedule, assigneeId: "" })).toMatchObject({ ok: true });
+  expect(m.docs[0].assigneeId).toBeNull();
+  const parent = { ...m.docs[0], _id: new Types.ObjectId(), projectId, sprintId: first, parentId: null, title: input.title, estimateHours: 8, assigneeId: null };
+  m.docs = []; m.load.mockResolvedValue(parent);
+  expect(await createItemAction(String(projectId), String(parent._id), { ...input, ...schedule, assigneeId: null, estimateHours: 3 })).toMatchObject({ ok: true, data: { remainderHours: 5 } });
+  expect(m.docs).toHaveLength(2);
+  expect(m.docs.every(doc => doc.assigneeId === null)).toBe(true);
+});
 it("adds original PRD work directly to an active project's sprint", async () => {
   m.status = "active";
   expect(await createItemAction(String(projectId), null, { ...input, sprintId: String(first), plannedStartDate: oldDates[0], plannedFinishDate: oldDates[1] })).toMatchObject({ ok: true });

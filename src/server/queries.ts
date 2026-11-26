@@ -19,13 +19,14 @@ import { originFor, type Origin } from "@/lib/domain/origin";
 import { cache } from "react";
 import { workDateOf, startOfWorkDate } from "@/lib/domain/time";
 import { dailyReport, taskTimeReport } from "@/lib/domain/reports";
-import { canQaItem, canWorkOnItem } from "@/lib/domain/permissions";
+import { canQaItem, canWorkOnItem, canViewItem, canTakeItem, canDevelop } from "@/lib/domain/permissions";
 import type { Status } from "@/lib/domain/workflow";
 import { healthFor } from "@/lib/domain/projection";
 
 // ── shared plain types for the UI ──────────────────────
 export type UserLite = { id: string; name: string; username: string; roles: string[] };
 export type ItemRow = {
+  dateChangeRequest?: { id: string; plannedStartDate: string; plannedFinishDate: string } | null;
   executionBlockedReason?: string | null;
   proposalRequest?: ProposalRequest | null;
   id: string;
@@ -159,9 +160,9 @@ async function toRows(items: Record<string, unknown>[], viewer?: CurrentUser): P
     if (viewer && !viewer.isAdmin && !viewer.isQa) { delete visibleItem.proposalDecision; delete visibleItem.originalPlan; }
     const m = mins.get(String(i._id));
     const parent = i.parentId ? parentOf.get(String(i.parentId)) : null;
-    const parentAccessible = !parent || !viewer || viewer.isAdmin || viewer.isQa || String(parent.assigneeId) === viewer.id;
+    const parentAccessible = !parent || !viewer || canViewItem(viewer, { assigneeId: parent.assigneeId?.toString() });
     const req = parentAccessible ? originFor(i as Parameters<typeof originFor>[0], parent as Parameters<typeof originFor>[1], admin) : { origin: "original" as const, requestedBy: "", requestedAt: new Date(i.createdAt as Date).toISOString() };
-    const children = parents.filter((p) => String(p.parentId) === String(i._id) && (!viewer || viewer.isAdmin || viewer.isQa || String(p.assigneeId) === viewer.id));
+    const children = parents.filter((p) => String(p.parentId) === String(i._id) && (!viewer || canViewItem(viewer, { assigneeId: p.assigneeId?.toString() })));
     const parentSchedule = parentSet.has(String(i._id)) ? rollupSchedule(children) : null;
     return { ...visibleItem, ...req, executionBlockedReason, parentTitle: parent?.title ?? null, parentAccessible, ...(parentSchedule ? { status: children.length ? deriveParentStatus(children.map((c) => c.status as Status)) : "todo" as Status, plannedStartDate: parentSchedule.plannedStartDate, plannedFinishDate: parentSchedule.plannedFinishDate, estimateHours: children.reduce((sum, c) => sum + (c.estimateHours ?? 0), 0) } : {}), blockedByItemIds: viewer && !viewer.isAdmin && !viewer.isQa ? [] : serialize<string[]>(i.blockedByItemIds ?? []), hasHiddenBlockers: !!(viewer && !viewer.isAdmin && !viewer.isQa && (i.blockedByItemIds as unknown[] | undefined)?.length), sprintName: sprints.find((s) => String(s._id) === String(i.sprintId))?.name ?? null, issues: issuesOf(String(i._id)), loggedMin: m ? m.dev + m.rework : 0, hasSubtasks: parentSet.has(String(i._id)) };
   });
@@ -484,10 +485,11 @@ export async function itemDetail(user: CurrentUser, id: string) {
     projectItems: siblings.filter((x) => !x.parentId?.equals(item._id) && !(item.parentId && x._id.equals(item.parentId))).map((x) => ({ id: x._id.toString(), title: x.title, isSubtask: !!x.parentId })),
     issues,
     can: {
+      reschedule: !item.dateChangeRequest && !item.isProposed && !row.hasSubtasks && !isFinished(item.status) && (canWorkOnItem(user, { assigneeId }) || (canDevelop(user) && !assigneeId)),
       fixIssues: !row.executionBlockedReason && canWorkOnItem(user, { assigneeId }) && ["qa_failed", "in_progress", "paused"].includes(item.status),
       qaIssues: !row.executionBlockedReason && qaTimerActive && canQaItem(user, qaSubj) && (user.isAdmin || item.qaUserId?.toString() === user.id),
       logIssue: !row.executionBlockedReason && qaTimerActive && canQaItem(user, qaSubj) && (user.isAdmin || item.qaUserId?.toString() === user.id),
-      work: canWorkOnItem(user, { assigneeId }),
+      work: canWorkOnItem(user, { assigneeId }) || canTakeItem(user, { assigneeId, status: item.status, isProposed: item.isProposed }),
       raise: canWorkOnItem(user, { assigneeId }) && assigneeId === user.id,
       qa: canQaItem(user, qaSubj) && ["ready_for_qa", "ready_for_prod", "done"].includes(item.status) && item.submissionCount > 0,
       recordQa: canQaItem(user, qaSubj) && item.status === "in_qa" && (user.isAdmin || item.qaUserId?.toString() === user.id),

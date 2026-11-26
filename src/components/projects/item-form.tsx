@@ -81,7 +81,7 @@ export function ItemFormDialog({
 
   const missingSprint = !sprints.some((sprint) => sprint.id === schedule.sprintId);
   const rangeError = !parentHasSubtasks ? scheduleRangeError(sprints, schedule) : null;
-  const missing = [!f.title.trim() && "title", !developers.some((developer) => developer.id === f.assigneeId) && "developer assignee", !f.estimateHours && "estimate", missingSprint && "sprint", !parentHasSubtasks && !schedule.plannedStartDate && "development start", !parentHasSubtasks && !schedule.plannedFinishDate && "development finish", !missingSprint && !!rangeError && "valid development dates", shiftingChildren && !rescheduleSubtasks && "confirm shifting subtasks", askRequest && !req.requestedBy.trim() && "requested by"].filter((value): value is string => !!value);
+  const missing = [!f.title.trim() && "title", !!f.assigneeId && !developers.some((developer) => developer.id === f.assigneeId) && "valid developer assignee", !f.estimateHours && "estimate", missingSprint && "sprint", !parentHasSubtasks && !schedule.plannedStartDate && "development start", !parentHasSubtasks && !schedule.plannedFinishDate && "development finish", !missingSprint && !!rangeError && "valid development dates", shiftingChildren && !rescheduleSubtasks && "confirm shifting subtasks", askRequest && !req.requestedBy.trim() && "requested by"].filter((value): value is string => !!value);
   const shiftedSchedule = editing && !parentHasSubtasks && schedule.sprintId !== initial?.sprintId;
   const scheduleDate = (date: string | null | undefined) => date ? fmtDate(date, { day: "numeric", month: "short", year: "numeric" }) : "not scheduled";
 
@@ -105,11 +105,12 @@ export function ItemFormDialog({
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div className="col-span-2 space-y-2 sm:col-span-1">
-            <Label>Assignee</Label>
-            <Select value={f.assigneeId} onValueChange={(v) => set({ assigneeId: v })}>
+            <Label>Assignee (optional)</Label>
+            <Select value={f.assigneeId || "unassigned"} onValueChange={(v) => set({ assigneeId: v === "unassigned" ? "" : v })}>
               <SelectTrigger aria-label="Assignee" className="h-10 w-full"><SelectValue placeholder={developers.length ? "Pick a developer" : "Add developers to the project first"} /></SelectTrigger>
-              <SelectContent>{developers.map((m) => <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>)}</SelectContent>
+              <SelectContent><SelectItem value="unassigned">Unassigned</SelectItem>{developers.map((m) => <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>)}</SelectContent>
             </Select>
+            <p className="text-xs text-muted-foreground">Leave unassigned so a project developer can take and start this work.</p>
           </div>
           <div className="space-y-2">
             <Label htmlFor="it-est">Estimate (hours)</Label>

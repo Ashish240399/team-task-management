@@ -13,7 +13,7 @@ const calendar = (value: unknown) => value instanceof Date && Number.isFinite(va
 const dateSchema = z.string().refine(isCalendarDate, "Use a valid YYYY-MM-DD date");
 const rowSchema = z.object({
   row: z.number(), title: itemSchema.shape.title, sprint: z.string().min(1, "Choose a sprint name").max(100),
-  assigneeUsername: z.string().min(1, "Enter an assignee username").max(32), estimateHours: itemSchema.shape.estimateHours,
+  assigneeUsername: z.string().max(32), estimateHours: itemSchema.shape.estimateHours,
   plannedStartDate: dateSchema, plannedFinishDate: dateSchema, description: z.string().max(10000),
   priority: z.enum(PRIORITIES), qaRequired: z.boolean(), origin: z.enum(ORIGIN_VALUES),
   requestedBy: itemSchema.shape.requestedBy, requestedAt: itemSchema.shape.requestedAt,
@@ -88,11 +88,11 @@ export async function buildTaskTemplate(references: TemplateReferences): Promise
   instructions.columns = [{ width: 28 }, { width: 105 }];
   const guidance = [
     ["Task import — " + references.projectName, "Fill the Tasks sheet; keep every header in its original order. One row creates one new top-level task. Other sheets are never imported."],
-    ["Required columns", "Title, Sprint, Assignee Username, Estimate Hours, Development Start, Development Finish"],
-    ["Sprint / assignee", "Copy the exact sprint name and developer username from References. Assign only active developers in this project."],
-    ["Estimate Hours", "Positive number in 0.25-hour steps, at most 500, within the assignee's capacity for the development dates."],
+    ["Required values", "Title, Sprint, Estimate Hours, Development Start, Development Finish. Keep all 12 column headers, including optional columns."],
+    ["Sprint / assignee", "Copy the exact sprint name from References. Assignee Username is optional. Leave it blank for a project developer to take and start the task, or copy an active developer username from References."],
+    ["Estimate Hours", "Positive number in 0.25-hour steps, at most 500. Assigned tasks must fit the assignee's capacity for the development dates. Capacity is checked when taking unassigned work."],
     ["Development dates", "YYYY-MM-DD (or Excel date cells). Both dates must be within the sprint's Development working days. Finish must be on/after start."],
-    ["Optional columns", "Description, Priority, QA Required, Origin, Requested By, Requested At. Leave blank to use defaults."],
+    ["Optional values", "Assignee Username, Description, Priority, QA Required, Origin, Requested By, Requested At. Leave blank to use defaults."],
     ["Priority / QA Required", "Priority: low, medium (default), high, critical. QA Required: yes/true (default) or no/false."],
     ["Origin", "original (default), late_stakeholder, late_missed"],
     ["Requested By / At", "Defaults to the uploading admin and upload time. Requested At: YYYY-MM-DD or ISO timestamp with timezone; cannot be in the future."],
@@ -107,7 +107,7 @@ export async function buildTaskTemplate(references: TemplateReferences): Promise
     refs.addRow([sprint?.name, sprint?.developmentDates[0], sprint?.developmentDates.at(-1), developer?.username, developer?.name]);
   }
   [28, 24, 24, 28, 32].forEach((width, i) => { refs.getColumn(i + 1).width = width; }); refs.getRow(1).font = { bold: true };
-  const sprint = references.sprints.find(s => s.developmentDates.length); const developer = references.developers[0];
-  examples.addRow(["Example only — build login", sprint?.name ?? "Sprint 1", developer?.username ?? "developer.username", 0.25, sprint?.developmentDates[0] ?? "2026-11-30", sprint?.developmentDates[0] ?? "2026-11-30", "Copy your own tasks into the empty Tasks sheet", "medium", "yes", "original"]);
+  const sprint = references.sprints.find(s => s.developmentDates.length);
+  examples.addRow(["Example only — build login", sprint?.name ?? "Sprint 1", "", 0.25, sprint?.developmentDates[0] ?? "2026-11-30", sprint?.developmentDates[0] ?? "2026-11-30", "Copy your own tasks into the empty Tasks sheet", "medium", "yes", "original"]);
   return Buffer.from(await book.xlsx.writeBuffer());
 }

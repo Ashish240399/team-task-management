@@ -14,6 +14,7 @@ vi.mock("@/app/actions/items", () => ({ createItemAction: actions.createItemActi
 vi.mock("@/app/actions/planning", () => ({ previewChangeRequestAction: actions.previewChangeRequestAction, applyChangeRequestAction: actions.applyChangeRequestAction, reorderQueueAction: actions.reorderQueueAction, setBlockedByAction: actions.setBlockedByAction }));
 
 import { projectOperations } from "./operations-projects";
+import { operationInputSchema } from "./operation-input";
 
 const projectId = "aaaaaaaaaaaaaaaaaaaaaaaa", itemId = "bbbbbbbbbbbbbbbbbbbbbbbb", userId = "cccccccccccccccccccccccc", sprintId = "dddddddddddddddddddddddd";
 const item = { title: "Ship", priority: "high", assigneeId: userId, estimateHours: 1.25, sprintId, plannedStartDate: "2026-11-24", plannedFinishDate: "2026-11-25" };
@@ -83,6 +84,14 @@ describe("project action adapters", () => {
     if (!result.success) expect(result.error.issues.map(issue => issue.path[0])).toEqual(expect.arrayContaining(["sprintId", "plannedStartDate", "plannedFinishDate"]));
     await expect(adapter.execute!(input)).rejects.toThrow();
     expect(actions.createItemAction).not.toHaveBeenCalled();
+  });
+  it("creates tasks through the Assistant without collecting an assignee", async () => {
+    const adapter = operation("createItemAction");
+    const input = { ...item, projectId, assigneeId: undefined };
+    expect(adapter.schema.parse(input)).toMatchObject({ assigneeId: null });
+    expect(operationInputSchema(adapter).required).not.toContain("assigneeId");
+    await adapter.execute!(input);
+    expect(actions.createItemAction).toHaveBeenCalledWith(projectId, null, expect.objectContaining({ assigneeId: null }));
   });
 
   it.each([

@@ -3,7 +3,7 @@ import { useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { FileSpreadsheet } from "lucide-react";
 import { authenticatedFetch } from "@/lib/api-client";
-import { TASK_IMPORT_MAX_BYTES, type ImportAssistant, type ImportIssue, type ImportPreview, type ImportReceipt } from "@/lib/task-import";
+import { TASK_IMPORT_HEADERS, TASK_IMPORT_MAX_BYTES, type ImportAssistant, type ImportIssue, type ImportPreview, type ImportReceipt } from "@/lib/task-import";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -61,7 +61,25 @@ export function TaskImportPanel({ projectId, assistant, disabled = false, onComp
     });
   }
   return <section aria-label="Import tasks from XLSX" className="min-w-0 space-y-4">
-    <p className="text-sm text-muted-foreground">Download the template, fill the Tasks sheet, then upload it for review. Required: title, sprint, developer username, estimate and development dates. Maximum 200 tasks / 2 MiB.</p>
+    <p className="text-sm text-muted-foreground">Fill the Tasks sheet with one task per row. Required values are Title, Sprint, Estimate Hours, Development Start and Development Finish. Maximum 200 tasks / 2 MiB.</p>
+    <p className="text-sm text-muted-foreground">Assignee Username is optional. Leave it blank so a project developer can take and start the task. Use the References sheet for sprint names, development dates and developer usernames in this project.</p>
+    <div className="space-y-2">
+      <h3 className="text-sm font-semibold">XLSX format and example</h3>
+      <p className="text-xs text-muted-foreground">Name the sheet Tasks. Keep these exact headers in row 1, in this order, including columns with blank values. The example dates must be replaced with development working days from your selected sprint.</p>
+      <div className="max-w-full overflow-x-auto rounded-lg border" role="region" aria-label="XLSX column format" tabIndex={0}>
+        <table className="w-full text-left text-xs">
+          <thead><tr>{TASK_IMPORT_HEADERS.map(header => <th key={header} scope="col" className="whitespace-nowrap border-b bg-muted px-3 py-2">{header}</th>)}</tr></thead>
+          <tbody><tr>{["Build login page", "Sprint 1", "", "4", "2026-11-30", "2026-12-01", "Accept valid logins", "medium", "yes", "original", "", ""].map((value, index) => <td key={TASK_IMPORT_HEADERS[index]} className="whitespace-nowrap px-3 py-2">{value || <span className="text-muted-foreground">(blank)</span>}</td>)}</tr></tbody>
+        </table>
+      </div>
+      <ul className="list-inside list-disc space-y-1 text-xs text-muted-foreground">
+        <li>Estimate Hours must be positive, in 0.25-hour steps, up to 500. Assigned work must fit the capacity of the developer.</li>
+        <li>Use YYYY-MM-DD dates or Excel date cells within the Development working days of the sprint. Finish must be on or after start.</li>
+        <li>Priority accepts low, medium (default), high or critical. QA Required accepts yes/true (default) or no/false.</li>
+        <li>Origin accepts original (default), late_stakeholder or late_missed. Requested By and Requested At default to the uploading admin and upload time. Requested At accepts YYYY-MM-DD or an ISO timestamp with timezone up to the current time.</li>
+        <li>Description is optional. Use plain values, with unique task titles per sprint.</li>
+      </ul>
+    </div>
     <Button type="button" variant="outline" disabled={blocked} onClick={() => void download()}>Download XLSX template</Button>
     {!receipt && <div className="space-y-2"><label htmlFor={inputId} className="text-sm font-medium">Task workbook (.xlsx)</label><Input ref={fileInput} id={inputId} type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" disabled={blocked} onChange={event => { setFile(event.target.files?.[0] ?? null); setPreview(null); setError(""); setIssues([]); setReceipt(null); setStatus(""); }} /><Button type="button" disabled={blocked || !file} loading={pending} onClick={() => void review()}>Review workbook</Button></div>}
     {error && <div role="alert" className="space-y-2 rounded-lg border border-destructive/40 p-3 text-sm text-destructive"><p>{error}</p>{issues.length > 0 && <ul className="max-h-48 list-inside list-disc space-y-1 overflow-y-auto">{issues.map((issue, i) => <li key={i}>{issue.row ? `Row ${issue.row} · ` : ""}{issue.field}: {issue.message}</li>)}</ul>}</div>}
@@ -70,7 +88,7 @@ export function TaskImportPanel({ projectId, assistant, disabled = false, onComp
       <p className="text-xs text-muted-foreground">No tasks have been created. Confirm within 10 minutes; changed planning records require a fresh upload.</p>
       <div className="max-h-80 space-y-3 overflow-y-auto rounded-lg border p-3">{preview.rows.map(row => <article key={row.row} className="space-y-1 border-b pb-3 text-sm last:border-0 last:pb-0">
         <h4 className="font-semibold">{row.input.title}</h4>
-        <p className="text-xs text-muted-foreground">Row {row.row} · {row.sprint} · {row.assigneeUsername} · {row.input.estimateHours} h</p>
+        <p className="text-xs text-muted-foreground">Row {row.row} · {row.sprint} · {row.assigneeUsername || "Unassigned"} · {row.input.estimateHours} h</p>
         <p>{row.input.plannedStartDate} → {row.input.plannedFinishDate}</p>
         <p>Priority: {row.input.priority} · QA: {row.input.qaRequired ? "Required" : "Not required"} · Origin: {row.input.origin}</p>
         {row.input.description && <p className="whitespace-pre-wrap break-words">{row.input.description}</p>}

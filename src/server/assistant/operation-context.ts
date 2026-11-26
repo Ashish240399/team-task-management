@@ -26,7 +26,7 @@ const meta = ["_id", "updatedAt", "__v"];
 const columns: Record<Kind, readonly string[]> = {
   projects: ["name", "code", "description", "priority", "status", "startDate", "deadline", "memberIds", "archived", "baselineVersion", "planningVersion"],
   users: ["name", "username", "email", "phone", "roles", "isActive", "capacityHoursPerDay", "workDays", "failedLogins", "lockedUntil"],
-  items: ["projectId", "parentId", "sprintId", "title", "description", "priority", "assigneeId", "estimateHours", "qaRequired", "status", "branch", "qaCycles", "qaUserId", "submissionCount", "plannedStartDate", "plannedFinishDate", "isProposed", "blockedByItemIds", "origin", "requestedBy", "requestedAt", "originalPlan", "proposalRequest"],
+  items: ["projectId", "parentId", "sprintId", "title", "description", "priority", "assigneeId", "estimateHours", "qaRequired", "status", "branch", "qaCycles", "qaUserId", "submissionCount", "plannedStartDate", "plannedFinishDate", "isProposed", "blockedByItemIds", "origin", "requestedBy", "requestedAt", "originalPlan", "proposalRequest", "dateChangeRequest"],
   sprints: ["projectId", "name", "startDate", "workingDates", "durationDays", "developmentDays", "qaDays", "deploymentDays"],
   issues: ["projectId", "workItemId", "number", "title", "description", "severity", "status"],
   comments: ["workItemId", "authorId", "body", "editedAt", "createdAt"],
