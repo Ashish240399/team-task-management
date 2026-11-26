@@ -25,6 +25,8 @@ const cases: [string, Record<string, unknown>, unknown[]][] = [
   ["setBranchAction", { itemId, branch: "fix/input" }, [itemId, "fix/input"]],
   ["pauseTimerAction", { reason: "Meeting" }, ["Meeting"]],
   ["completeAction", { itemId, commits, fixDescription: "Fixed input", note: "Ready", qaReady: false, branch: "fix/input" }, [itemId, { commits, fixDescription: "Fixed input", note: "Ready", qaReady: false, branch: "fix/input" }]],
+  ["completeAction", { itemId, commits: [], qaReady: false }, [itemId, { commits: [], qaReady: false }]],
+  ["completeAction", { itemId, qaReady: false }, [itemId, { commits: [], qaReady: false }]],
   ["startQaAction", { itemId, confirmSwitch: false }, [itemId, false]],
   ["finishTestingAction", { itemId }, [itemId]],
   ["raiseDependencyAction", { itemId, providerId: otherId, description: "Need API", neededBy: "2026-11-25", keepWorking: false }, [itemId, { providerId: otherId, description: "Need API", neededBy: "2026-11-25", keepWorking: false }]],
@@ -76,7 +78,6 @@ describe("work operation action boundary", () => {
   it.each([
     ["startTimerAction", { itemId: "wrong" }],
     ["setBranchAction", { itemId, branch: "bad branch" }],
-    ["completeAction", { itemId, qaReady: false, commits: [] }],
     ["completeAction", { itemId, qaReady: false, commits: [{ url: "https://github.com/acme/app/tree/main", description: "Fix" }] }],
     ["completeAction", { itemId, commits }],
     ["raiseDependencyAction", { itemId, providerId: otherId, description: " " }],

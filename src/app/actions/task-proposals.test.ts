@@ -34,6 +34,21 @@ beforeEach(() => {
   m.sprint.mockReturnValue(lean({ _id: sprintId, projectId, workingDates: dates }));
   m.create.mockImplementation(async (data) => ({ ...data, _id: new Types.ObjectId(), id: "proposed" }));
 });
+it("allows a developer to propose a task without a reason", async () => {
+  expect(await actions.proposeTaskAction(String(projectId), { ...input, reason: undefined })).toMatchObject({ ok: true });
+  expect(m.create).toHaveBeenCalledWith(expect.objectContaining({ proposalRequest: expect.objectContaining({ reason: "" }) }));
+});
+it.each([undefined, "", "Split implementation"])("allows the assigned developer to propose a subtask before the sprint starts with reason %s", async (reason) => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-11-26T06:00:00Z"));
+  try {
+    const parentId = new Types.ObjectId();
+    m.load.mockResolvedValue({ _id: parentId, id: String(parentId), projectId, sprintId, parentId: null, type: "task", assigneeId: devId, isProposed: false, priority: "medium" });
+    m.sprint.mockReturnValue(lean({ _id: sprintId, projectId, startDate: dates[0], workingDates: dates }));
+    expect(await actions.proposeSubtaskAction(String(parentId), { title: "Documentation", estimateHours: 4, plannedStartDate: dates[0], plannedFinishDate: dates[1], reason })).toMatchObject({ ok: true });
+    expect(m.create).toHaveBeenCalledWith(expect.objectContaining({ parentId: String(parentId), sprintId, type: "subtask", assigneeId: dev.id, isProposed: true, reason: reason ?? "" }));
+  } finally { vi.useRealTimers(); }
+});
 it("creates a pending self-assigned task and tells the admins without committing scope", async () => {
   expect(await propose()).toMatchObject({ ok: true });
   expect(m.create).toHaveBeenCalledWith(expect.objectContaining({ projectId: String(projectId), parentId: null, type: "task", isProposed: true, proposedBy: dev.id, assigneeId: dev.id, priority: "medium", qaRequired: true, proposalRequest: expect.objectContaining({ reason: input.reason }) }));

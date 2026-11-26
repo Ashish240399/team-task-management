@@ -19,7 +19,6 @@ const sameSha = (a: string, b: string) => {
 /** SUB-1, SUB-2, SUB-4, SUB-6. */
 export function validateSubmission(input: Input): { ok: true; commits: ValidCommit[] } | { ok: false; errors: string[] } {
   const errors: string[] = [];
-  if (input.commits.length === 0) errors.push("Add at least one commit link");
 
   const valid: ValidCommit[] = [];
   input.commits.forEach((c, i) => {

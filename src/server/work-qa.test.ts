@@ -39,6 +39,16 @@ beforeEach(() => {
   m.project.mockReturnValue(lean({ name: "Alpha", memberIds: [dev.id] }));
 });
 
+it.each([true, false])("completes work without commits with QA ready set to %s", async (qaReady) => {
+  const task = item();
+  m.item.mockResolvedValue(task);
+  m.userFind.mockImplementation((q: { roles: string }) => lean(q.roles === "qa" ? [{ _id: qaId }] : [{ _id: adminId }]));
+  await completeWork(dev as never, String(task._id), { commits: [], qaReady });
+  expect(task.status).toBe(qaReady ? "ready_for_qa" : "done");
+  expect(task.submissionCount).toBe(1);
+  expect(m.subCreate).toHaveBeenCalledWith(expect.objectContaining({ commits: [], qaRequired: qaReady }));
+});
+
 describe("BUG-41: items sent to QA with no QA tester on the project", () => {
   it("tells the admin and returns a warning for the submitter", async () => {
     m.item.mockResolvedValue(item());

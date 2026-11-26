@@ -57,13 +57,15 @@ export function SubmitForm({ submissionNumber, qaRequiredDefault, qaLocked, last
     if (p.ok && usedCommitIds.some((u) => u.toLowerCase() === p.value.commitId.toLowerCase())) return { ok: false as const, error: "This commit was already submitted on this item" };
     return p;
   });
+  const hasCommitInput = (r: (typeof rows)[number]) => !!(r.url.trim() || r.description.trim());
   const valid =
-    rows.every((r, i) => parsed[i]?.ok && r.description.trim()) && (!needsFix || fix.trim().length > 0) && (!needsBranch || branchCheck.ok);
+    rows.every((r, i) => !hasCommitInput(r) || (parsed[i]?.ok && r.description.trim())) && (!needsFix || fix.trim().length > 0) && (!needsBranch || branchCheck.ok);
 
   const missing = [
     ...(needsBranch && !branchCheck.ok ? [branch.trim() ? "a valid branch name" : "the branch name"] : []),
     ...(needsFix && !fix.trim() ? ["what was failing and how you fixed it"] : []),
     ...rows.flatMap((r, i) => {
+      if (!hasCommitInput(r)) return [];
       const n = rows.length > 1 ? ` ${i + 1}` : "";
       return [
         ...(!r.url.trim() ? [`commit link${n}`] : parsed[i]?.ok ? [] : [`a valid commit link${n}`]),
@@ -82,7 +84,7 @@ export function SubmitForm({ submissionNumber, qaRequiredDefault, qaLocked, last
         e.preventDefault();
         if (!valid) return;
         onSubmit({
-          commits: rows.map((r) => ({ url: r.url.trim(), description: r.description.trim() })),
+          commits: rows.filter(hasCommitInput).map((r) => ({ url: r.url.trim(), description: r.description.trim() })),
           fixDescription: needsFix ? fix.trim() : undefined,
           note: note.trim() || undefined,
           qaReady: qaLocked || qa === "yes",
@@ -115,6 +117,7 @@ export function SubmitForm({ submissionNumber, qaRequiredDefault, qaLocked, last
       )}
 
       <div className="space-y-4">
+        <p className="text-xs text-muted-foreground">Commit links are optional. If you add a commit, include its link and description.</p>
         {rows.map((r, i) => {
           const p = parsed[i];
           return (
@@ -122,7 +125,7 @@ export function SubmitForm({ submissionNumber, qaRequiredDefault, qaLocked, last
               <div className="flex items-center justify-between">
                 <Label htmlFor={`url-${i}`} className="flex items-center gap-1.5">
                   <GitCommitHorizontal className="size-4 text-muted-foreground" />
-                  <span>Commit link {i + 1} <span className="text-destructive" aria-hidden>*</span></span>
+                  <span>Commit link {i + 1} (optional)</span>
                 </Label>
                 {rows.length > 1 && (
                   <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove commit ${i + 1}`} onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))}>
@@ -148,8 +151,8 @@ export function SubmitForm({ submissionNumber, qaRequiredDefault, qaLocked, last
               )}
               <Input
                 aria-label={`What does commit ${i + 1} do?`}
-                aria-required="true"
-                placeholder="What does this commit do? *"
+                aria-required={hasCommitInput(r)}
+                placeholder="What does this commit do?"
                 value={r.description}
                 onChange={(e) => update(i, { description: e.target.value })}
                 className="h-10"

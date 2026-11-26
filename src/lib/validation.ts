@@ -106,7 +106,7 @@ export const proposeSchema = z.object({
   estimateHours: itemSchema.shape.estimateHours,
   plannedStartDate: calendarDate,
   plannedFinishDate: calendarDate,
-  reason: z.string().trim().min(1, "Explain why this work is needed").max(2000),
+  reason: z.string().trim().max(2000).default(""),
 }).refine((value) => value.plannedFinishDate >= value.plannedStartDate, {
   message: "Development finish must be on or after its start", path: ["plannedFinishDate"],
 });

@@ -137,7 +137,7 @@ Work item = a task with no subtasks, OR a subtask.
 1. QA sees the item in the **Ready for QA** queue, presses **Start QA**, and tests the submitted commits.
 2. **Pass:** the item becomes **Done** and nothing else changes.
 3. **Fail:** QA writes the **failure reason**. The item goes back to the **same developer** automatically.
-4. The developer presses **Start Rework** (timer runs, tagged as rework), fixes and pushes the code, then presses **Mark Complete** again with the **new commit link(s)** and a required **"What was failing and how did you fix it?"** description.
+4. The developer presses **Start Rework** (timer runs, tagged as rework), fixes the work, then presses **Mark Complete** again with optional **new commit link(s)** and a required **"What was failing and how did you fix it?"** description.
 5. The loop repeats until QA passes. **Every round is kept in history.**
 
 ### 4.4 Requirement change mid-project
@@ -259,13 +259,13 @@ The developer **controls the timer manually** (start, pause, resume, stop) so br
 
 | ID | Requirement |
 |---|---|
-| SUB-1 | **Mark Complete requires at least one commit.** The developer **copies the commit link from GitHub or GitLab and pastes it**, then writes a **description** of what the commit does. Several commits can be added ("+ Add another commit"). |
+| SUB-1 | **Commit links are optional for Mark Complete.** When adding a commit, the developer **copies the commit link from GitHub or GitLab and pastes it**, then writes a required **description** of what the commit does. Several commits can be added ("+ Add another commit"). Blank rows are ignored. |
 | SUB-2 | **Accepted link formats** (validated on paste):<br>• GitHub: `https://github.com/<owner>/<repo>/commit/<sha>`<br>• GitHub PR commit: `https://github.com/<owner>/<repo>/pull/<n>/commits/<sha>`<br>• GitLab (gitlab.com or self-hosted): `https://<host>/<group>/<project>/-/commit/<sha>`<br>The app reads the **provider, repository and commit ID** from the link and shows them (e.g. *GitHub · org/web-app · a1b2c3d*). Branch, file or other links are rejected with the message "Paste a commit link, not a branch or file link". |
 | SUB-3 | Each Mark Complete creates a numbered **Submission** (#1, #2, #3…) with: developer, date and time, commits, optional note, and the hours worked since the previous submission. |
 | SUB-4 | **Fix description is required from Submission #2 onward:** "What was failing and how did you fix it?" It appears next to QA's failure reason, so the history reads *QA said X → developer fixed it by Y*. |
 | SUB-5 | **The QA result is stored on the submission it tested:** QA person, Pass/Fail, failure reason (required on fail), QA time, date and time. |
-| SUB-6 | A resubmission **must contain new commits**. A commit already used in an earlier submission of the same item is rejected. |
-| SUB-7 | Items with **QA not required** still need commits. Their result shows as "QA not required". |
+| SUB-6 | Commit links are optional on resubmission. Any supplied commit must be new: a commit already used in an earlier submission of the same item is rejected. |
+| SUB-7 | Items with **QA not required** can be completed without commits. Their result shows as "QA not required". |
 | SUB-8 | **History is permanent and append-only.** Members can't edit or delete submissions or QA results. The Admin can fix a wrongly pasted link, and the fix is written to the audit log. |
 | SUB-9 | **Submission history view** on each item, newest first, with **clickable commit links** that open GitHub/GitLab in a new tab:<br>`#3 · 24 Nov 16:10 · 🔗 a1b2c3d "Show error toast" · Fix: "Toast wasn't triggered on 401" · QA ✅ Passed`<br>`#2 · 23 Nov 12:40 · 🔗 9f8e7d6 "Handle null user" · Fix: "Null user caused 500, now returns 401" · QA ❌ "Error toast not shown"`<br>`#1 · 22 Nov 18:05 · 🔗 4c5d6e7 "Login API integration" · QA ❌ "500 on wrong password"` |
 | SUB-10 | **The link and its details are stored separately**: the full URL plus the commit ID, repository and descriptions. If a link later stops working (§13.3), the history still shows what was submitted and why. |
