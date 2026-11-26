@@ -83,6 +83,35 @@ npm run reset:project-data -- --confirm-reset-project-data
 
 This clears projects, sprints, tasks, time logs, submissions, issues, dependencies, comments, activity, baselines, change requests, time corrections, and notifications. It preserves accounts, credentials, sessions, settings, leave/holidays, push subscriptions, and audit history. The app never runs this reset automatically.
 
+## Import tasks from Excel
+
+Administrators can open a live project and choose **Import XLSX** beside **Add task**. Create a sprint and add active developers to the project first. Download the project-specific template, enter tasks in its empty **Tasks** sheet, upload it, review the normalized tasks, and select **Confirm import**. Instructions, Examples and References are separate sheets and are never imported.
+
+Keep these exact column headers in this order:
+
+| Column | Required | Format / default |
+|---|---|---|
+| Title | Yes | Up to 200 characters; unique within the sprint |
+| Sprint | Yes | Exact sprint name from References |
+| Assignee Username | Yes | Active project developer's username from References |
+| Estimate Hours | Yes | Positive number in 0.25-hour steps, up to 500 and within development-date capacity |
+| Development Start | Yes | `YYYY-MM-DD` or an Excel date cell |
+| Development Finish | Yes | `YYYY-MM-DD` or an Excel date cell; on/after start, within sprint Development working days |
+| Description | No | Plain text, up to 10,000 characters |
+| Priority | No | `low`, `medium` (default), `high`, `critical` |
+| QA Required | No | `yes` / `true` (default), `no` / `false` |
+| Origin | No | `original` (default), `late_stakeholder`, `late_missed` |
+| Requested By | No | Defaults to the uploading admin |
+| Requested At | No | `YYYY-MM-DD` or an ISO timestamp with timezone; defaults to upload time, cannot be in the future |
+
+Maximum **200 tasks and 2 MiB per XLSX upload** (16 MiB expanded archive). Formula cells, macros, external links, unknown headers and duplicate task titles in the same sprint are rejected. Blank formatted rows are ignored. Errors identify the Excel row and field. The import creates top-level tasks only, and never edits existing tasks or creates people, sprints or dependencies.
+
+**The uploaded XLSX file is never saved to MongoDB or file storage.** It is read in request memory and discarded. The server keeps only normalized task fields in an admin/session-owned draft for up to ten minutes. Successful imports and explicit cancellations remove those draft fields; short-lived receipts prevent repeated confirmation from creating tasks twice. Import drafts are excluded from backup exports.
+
+Imports are atomic: every task is created with existing planning, audit, activity and notification behavior, or no task is created. If project planning data changes after review, upload again for a fresh preview. A failed request can be retried using the same confirmation; the server returns an existing successful receipt rather than duplicating tasks.
+
+In **Admin Assistant**, ask “Import tasks from an XLSX sheet into Demo.” The Assistant resolves the project and offers the same template/upload/review controls inside chat after **Confirm action**. Only completion counts enter chat; workbook bytes and task rows are never sent to the language model. The import is complete only after you confirm the reviewed tasks.
+
 ## Appearance and account
 
 Use **Change theme** (the sun/moon icon in the header or on the sign-in page) to choose **Light**, **Dark**, or **System**. The choice is saved on this browser and restored after reload; System follows the device preference.
@@ -131,6 +160,7 @@ See the [action execution plan](docs/superpowers/plans/2026-11-24-admin-assistan
 npm test          # Vitest: domain rules, validation, UI logic & components
 npm run typecheck
 npm run lint
+npm run test:e2e:task-import # builds the app, starts disposable MongoDB + Chromium, then cleans up
 ```
 
 Business rules live as pure, tested functions in `src/lib/domain/` (workflow, timer, commit links, submissions, reports, dependencies, permissions, credentials, lockout). Server code in `src/server/`, server actions in `src/app/actions/`, UI in `src/components/`.

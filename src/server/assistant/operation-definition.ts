@@ -5,7 +5,7 @@ import type { ActionResult } from "@/server/action";
 export type OperationDefinition = {
   id: string; title: string; schema: z.ZodObject;
   mode: "action" | "secure" | "browser";
-  secretFields: readonly string[]; readOnly?: boolean; browser?: "push" | "export" | "csv";
+  secretFields: readonly string[]; readOnly?: boolean; browser?: "push" | "export" | "csv" | "xlsx";
   execute?: (input: Record<string, unknown>) => Promise<ActionResult<unknown>>;
   resultHref?: (input: Record<string, unknown>, data: unknown) => string | undefined;
 };

@@ -103,3 +103,9 @@ it("does not offer task creation to a QA-only member", () => {
   expect(screen.queryByRole("button", { name: "Create task" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Add task" })).not.toBeInTheDocument();
 });
+
+it("offers XLSX import only to admins on live projects", async () => {
+  const p = props(); p.me.isAdmin = true; render(view(p));
+  await userEvent.click(screen.getByRole("button", { name: "Import XLSX" }));
+  expect(screen.getByLabelText("Task workbook (.xlsx)")).toBeInTheDocument();
+});

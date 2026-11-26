@@ -22,8 +22,8 @@ export type CommandContext = {
   inspect(operation: string, fields: Record<string, unknown>): Promise<{ fingerprint: string; labels: Record<string, string>; details?: { label: string; value: string }[]; displayValues?: Record<string, string> }>;
   requirements?(operation: string, fields: Record<string, unknown>): Promise<{ field: string; message: string }[]>;
 };
-export type CommandOutcome = { command: CommandPreview; sensitiveResult?: string; browser?: "push" | "export" | "csv"; signedOut?: boolean };
-type Dependencies = { identity: AssistantIdentity; authorize: () => Promise<unknown>; operations: readonly OperationDefinition[]; repository: CommandRepository; context: CommandContext; transaction?: <T>(operation: () => Promise<T>) => Promise<T> };
+export type CommandOutcome = { command: CommandPreview; sensitiveResult?: string; browser?: "push" | "export" | "csv" | "xlsx"; signedOut?: boolean };
+type Dependencies = { identity: AssistantIdentity; authorize: () => Promise<unknown>; operations: readonly OperationDefinition[]; repository: CommandRepository; context: CommandContext; transaction?: <T>(operation: () => Promise<T>) => Promise<T>; cancelBrowser?: (command: StoredCommand) => Promise<void> };
 class DeclinedAction extends Error {}
 const labelFor = (key: string) => ({ name: "name", code: "project code", startDate: "start date (YYYY-MM-DD)", deadline: "end date (YYYY-MM-DD)", priority: "priority (low, medium, high or critical)", memberIds: "project members", assigneeId: "assignee", estimateHours: "estimated hours", qaRequired: "QA required", currentPassword: "Current password", newPassword: "New password", password: "Password" }[key] ?? key.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/Id(s)?$/, " ID$1"));
 
@@ -213,13 +213,17 @@ export function createCommandService(deps: Dependencies) {
 
   async function cancel(conversationId: string, id: string, revision: number) {
     await deps.authorize();
-    const command = await deps.repository.get(deps.identity, conversationId, id);
-    if (!command) throw new AssistantError("This command is unavailable.", 404);
-    if (command.revision !== revision || !["needs_input", "ready", "stale"].includes(command.status)) throw new AssistantError("This command cannot be cancelled now.", 409);
-    const previous = command.revision;
-    command.status = "cancelled"; command.revision++; command.result = { text: `${command.title} cancelled. No action was executed.` };
-    await deps.repository.save(deps.identity, command, previous);
-    return publicPreview(command);
+    const perform = async () => {
+      const command = await deps.repository.get(deps.identity, conversationId, id);
+      if (!command) throw new AssistantError("This command is unavailable.", 404);
+      if (command.revision !== revision || !(["needs_input", "ready", "stale"].includes(command.status) || command.status === "awaiting_browser" && command.operation === "importTasksFromXlsx")) throw new AssistantError("This command cannot be cancelled now.", 409);
+      const previous = command.revision;
+      if (command.operation === "importTasksFromXlsx") await deps.cancelBrowser?.(command);
+      command.status = "cancelled"; command.revision++; command.result = { text: `${command.title} cancelled. No action was executed.` };
+      await deps.repository.save(deps.identity, command, previous);
+      return publicPreview(command);
+    };
+    return deps.transaction ? deps.transaction(perform) : perform();
   }
   function describe(operationId: string) {
     const operation = findOperation(operationId);
@@ -227,6 +231,7 @@ export function createCommandService(deps: Dependencies) {
     for (const name of operation.secretFields) if (schema.properties) delete schema.properties[name];
     if (schema.required) schema.required = schema.required.filter(key => !operation.secretFields.includes(key));
     const guidance: Record<string, string> = {
+      importTasksFromXlsx: " Resolve the project and prepare this operation to show the XLSX template and file upload inside chat. The admin uploads the workbook using browser controls, reviews all task rows and explicitly confirms the import. Never ask them to paste workbook bytes, base64 or task arrays in chat. Only the import result is added to the conversation.",
       updateProjectAction: " For membership requests use addMemberIds to add people and removeMemberIds to remove people; unrelated members are preserved. Use memberIds only when the Admin explicitly requests replacing the entire membership list.",
       addLeaveAction: " Company-wide holidays omit userId or use userId:null; personal leave selects a teammate. Do not ask which person a company holiday belongs to.",
       updateSettingsAction: " These are global application settings. autoPauseHours controls the automatic timer pause threshold; defaultHoursPerDay sets team capacity defaults.",

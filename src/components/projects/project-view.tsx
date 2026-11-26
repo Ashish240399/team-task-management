@@ -38,6 +38,7 @@ import type { SprintRow } from "@/lib/domain/sprints";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DeleteControl } from "./delete-control";
 import { canDevelop } from "@/lib/domain/permissions";
+import { TaskImportButton } from "./task-import";
 import { TaskProposalDialog } from "./task-proposal-dialog";
 
 type D = Awaited<ReturnType<typeof projectDetail>>;
@@ -98,6 +99,7 @@ export function ProjectView({ d, plan, report, users, me }: { d: D; plan: Plan; 
             {me.isAdmin && <DeleteControl target={{ kind: "project", id: p.id, name: p.name, projectId: p.id }} />}
             {me.isAdmin && live && <Button variant="outline" size="sm" onClick={() => setSprintDialog("new")}><Plus />Create sprint</Button>}
             {me.isAdmin && active && <Button size="sm" onClick={() => { setTaskSprint(sprintFilter === "all" ? d.sprints[0]?.id ?? "" : sprintFilter); setCr(true); }}><GitPullRequestArrow />Change request</Button>}
+            {me.isAdmin && live && <TaskImportButton projectId={p.id} disabled={!d.sprints.length} />}
             {me.isAdmin && live && <Button size="sm" disabled={!d.sprints.length} title={!d.sprints.length ? "Create a sprint first" : undefined} onClick={() => { setTaskSprint(sprintFilter === "all" ? d.sprints[0]?.id ?? "" : sprintFilter); setAddTask(true); }}><Plus />Add task</Button>}
             {!me.isAdmin && viewer.canDevelop && live && <Button size="sm" disabled={!d.sprints.length} title={!d.sprints.length ? "Ask the admin to create a sprint first" : "Requires admin approval"} onClick={() => { setTaskSprint(sprintFilter === "all" ? d.sprints[0]?.id ?? "" : sprintFilter); setProposeTask(true); }}><Plus />Create task</Button>}
           </div>
