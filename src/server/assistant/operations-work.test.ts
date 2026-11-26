@@ -23,7 +23,7 @@ const commits = [{ url, description: "Fix input" }];
 const cases: [string, Record<string, unknown>, unknown[]][] = [
   ["startTimerAction", { itemId, confirmSwitch: false, branch: "fix/input" }, [itemId, false, "fix/input"]],
   ["setBranchAction", { itemId, branch: "fix/input" }, [itemId, "fix/input"]],
-  ["pauseTimerAction", { reason: "Meeting" }, ["Meeting"]],
+  ["pauseTimerAction", { itemId, reason: "Meeting" }, ["Meeting", itemId]],
   ["completeAction", { itemId, commits, fixDescription: "Fixed input", note: "Ready", qaReady: false, branch: "fix/input" }, [itemId, { commits, fixDescription: "Fixed input", note: "Ready", qaReady: false, branch: "fix/input" }]],
   ["completeAction", { itemId, commits: [], qaReady: false }, [itemId, { commits: [], qaReady: false }]],
   ["completeAction", { itemId, qaReady: false }, [itemId, { commits: [], qaReady: false }]],
@@ -76,6 +76,8 @@ describe("work operation action boundary", () => {
   });
 
   it.each([
+    ["pauseTimerAction", { reason: "Meeting" }],
+    ["pauseTimerAction", { itemId: "wrong" }],
     ["startTimerAction", { itemId: "wrong" }],
     ["setBranchAction", { itemId, branch: "bad branch" }],
     ["completeAction", { itemId, qaReady: false, commits: [{ url: "https://github.com/acme/app/tree/main", description: "Fix" }] }],

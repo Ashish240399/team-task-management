@@ -31,7 +31,7 @@ export const capabilities: readonly Capability[] = [
     startQaAction: "Start QA", finishTestingAction: "Finish QA", raiseDependencyAction: "Raise a dependency",
     dependencyAction: "Update a dependency", overrideStatusAction: "Override status with a reason",
   }),
-  ...group("Work", "work.ts", "none", "/dashboard", { pauseTimerAction: "Pause the running timer" }),
+  ...group("Work", "work.ts", "item", "/items", { pauseTimerAction: "Pause the selected task timer" }),
   ...group("Issues", "issues.ts", "item", "/items", { createIssueAction: "Create an issue", issueAction: "Transition an issue", issueCommentAction: "Comment on an issue" }),
   ...group("Task time (Time tab)", "time.ts", "item", "/items", {
     addManualEntryAction: "Add manual time", requestCorrectionAction: "Request a time correction", adminEditLogAction: "Edit a time entry",

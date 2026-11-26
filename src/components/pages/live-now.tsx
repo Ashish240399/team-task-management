@@ -7,13 +7,15 @@ import { formatDuration } from "@/lib/domain/time";
 import { initials } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
+type CurrentTask = { itemId: string; title: string; kind: string; startedAt: string };
+
 type Person = {
   id: string;
   name: string;
   capacityMin: number;
   todayMin: number;
   state: "working" | "break" | "offline";
-  current: { itemId: string; title: string; kind: string; startedAt: string } | null;
+  current: CurrentTask[];
 };
 
 const STATE = {
@@ -33,8 +35,6 @@ export function LiveNow({ people }: { people: Person[] }) {
 }
 
 function PersonRow({ p }: { p: Person }) {
-  const w = useWork();
-  const live = useElapsed(p.current?.startedAt);
   const s = STATE[p.state];
   const pct = Math.min(100, Math.round((p.todayMin / p.capacityMin) * 100));
   return (
@@ -46,10 +46,8 @@ function PersonRow({ p }: { p: Person }) {
         </div>
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-medium">{p.name}</p>
-          {p.current ? (
-            <button className="block max-w-full truncate text-xs text-primary hover:underline" onClick={() => w.openItem(p.current!.itemId)}>
-              {p.current.kind === "qa" ? "Testing" : "On"} {p.current.title} · {formatDuration(live / 60000)}
-            </button>
+          {p.current.length ? (
+            p.current.map((task) => <CurrentTaskButton key={task.itemId} task={task} />)
           ) : (
             <p className="text-xs text-muted-foreground">{s.label}</p>
           )}
@@ -58,5 +56,15 @@ function PersonRow({ p }: { p: Person }) {
       </div>
       <Progress value={pct} className="mt-2 h-1" />
     </li>
+  );
+}
+
+function CurrentTaskButton({ task }: { task: CurrentTask }) {
+  const { openItem } = useWork();
+  const live = useElapsed(task.startedAt);
+  return (
+    <button className="block max-w-full truncate text-xs text-primary hover:underline" onClick={() => openItem(task.itemId)}>
+      {task.kind === "qa" ? "Testing" : "On"} {task.title} · {formatDuration(live / 60000)}
+    </button>
   );
 }

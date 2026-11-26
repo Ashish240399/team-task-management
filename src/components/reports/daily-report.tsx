@@ -87,22 +87,26 @@ export function DailyReportView({ data, people, today }: { data: Data; people: U
         <p className="text-sm font-semibold">Day timeline</p>
         {data.segments.length ? (
           <>
-            <div className="relative h-10 overflow-hidden rounded-lg bg-muted">
-              {r.breaks.map((b, i) => (
-                <Tooltip key={`b${i}`}>
-                  <TooltipTrigger asChild>
-                    <div className="absolute inset-y-2 bg-[repeating-linear-gradient(45deg,transparent,transparent_3px,rgba(0,0,0,0.08)_3px,rgba(0,0,0,0.08)_6px)]" style={{ left: `${pos(b.from)}%`, width: `${pos(b.to) - pos(b.from)}%` }} />
-                  </TooltipTrigger>
-                  <TooltipContent>{b.reason} · {fmtTime(b.from)}–{fmtTime(b.to)}</TooltipContent>
-                </Tooltip>
-              ))}
-              {data.segments.map((s, i) => (
-                <Tooltip key={i}>
-                  <TooltipTrigger asChild>
-                    <button onClick={() => w.openItem(s.workItemId)} className={cn("absolute inset-y-0 min-w-1 rounded-sm", color(s.workItemId), s.running && "animate-pulse")} style={{ left: `${pos(s.startedAt)}%`, width: `${pos(s.endedAt) - pos(s.startedAt)}%` }} aria-label={s.title} />
-                  </TooltipTrigger>
-                  <TooltipContent>{s.title} · {fmtTime(s.startedAt)}–{s.running ? "now" : fmtTime(s.endedAt)} · {formatDuration(s.durationMin)}</TooltipContent>
-                </Tooltip>
+            <div className="max-h-64 space-y-1 overflow-y-auto rounded-lg">
+              {r.perTask.map((task) => (
+                <div key={task.workItemId} role="group" aria-label={`Timeline: ${task.title}`} className="relative h-8 overflow-hidden rounded-sm bg-muted">
+                  {r.breaks.map((b, i) => (
+                    <Tooltip key={`b${i}`}>
+                      <TooltipTrigger asChild>
+                        <div className="absolute inset-y-2 bg-[repeating-linear-gradient(45deg,transparent,transparent_3px,rgba(0,0,0,0.08)_3px,rgba(0,0,0,0.08)_6px)]" style={{ left: `${pos(b.from)}%`, width: `${pos(b.to) - pos(b.from)}%` }} />
+                      </TooltipTrigger>
+                      <TooltipContent>{b.reason} · {fmtTime(b.from)}–{fmtTime(b.to)}</TooltipContent>
+                    </Tooltip>
+                  ))}
+                  {data.segments.filter((s) => s.workItemId === task.workItemId).map((s, i) => (
+                    <Tooltip key={i}>
+                      <TooltipTrigger asChild>
+                        <button onClick={() => w.openItem(s.workItemId)} className={cn("absolute inset-y-0 min-w-1 rounded-sm", color(s.workItemId), s.running && "animate-pulse")} style={{ left: `${pos(s.startedAt)}%`, width: `${pos(s.endedAt) - pos(s.startedAt)}%` }} aria-label={s.title} />
+                      </TooltipTrigger>
+                      <TooltipContent>{s.title} · {fmtTime(s.startedAt)}–{s.running ? "now" : fmtTime(s.endedAt)} · {formatDuration(s.durationMin)}</TooltipContent>
+                    </Tooltip>
+                  ))}
+                </div>
               ))}
             </div>
             <div className="relative h-4 text-[10px] text-muted-foreground">

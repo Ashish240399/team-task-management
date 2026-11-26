@@ -16,9 +16,9 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
   await connectDb();
-  const running = await TimeLog.find({ endedAt: null, source: "timer" }, { userId: 1 }).lean();
+  const running = await TimeLog.find({ endedAt: null, source: "timer" }, { userId: 1, workItemId: 1 }).lean();
   let paused = 0;
-  for (const r of running) if (!(await getRunningLog(r.userId.toString()))) paused++;
+  for (const r of running) if (!(await getRunningLog(r.userId.toString(), r.workItemId.toString()))) paused++;
 
   await persistProjections();
 

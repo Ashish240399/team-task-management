@@ -64,8 +64,8 @@ export const workOperations: OperationDefinition[] = [
     execute: ({ itemId, branch }) => work.setBranchAction(itemId, branch),
   }),
   defineOperation({
-    id: "pauseTimerAction", title: "Pause running timer", schema: z.object({ reason: note.optional() }).strict(),
-    execute: ({ reason }) => work.pauseTimerAction(reason),
+    id: "pauseTimerAction", title: "Pause a task timer", schema: itemTarget.extend({ reason: note.optional() }),
+    execute: ({ reason, itemId }) => work.pauseTimerAction(reason, itemId),
   }),
   defineOperation({
     id: "completeAction", title: "Submit completed work",

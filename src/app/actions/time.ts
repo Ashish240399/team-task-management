@@ -22,8 +22,8 @@ async function range(date: string, start: string, end: string) {
   return { start: fromZonedTime(`${date}T${start}:00`, timezone), end: fromZonedTime(`${date}T${end}:00`, timezone), tz: timezone };
 }
 
-async function userLogs(userId: string) {
-  const logs = await TimeLog.find({ userId, approvalStatus: { $ne: "rejected" } }, { startedAt: 1, endedAt: 1 }).lean();
+async function userLogs(userId: string, workItemId: string) {
+  const logs = await TimeLog.find({ userId, workItemId, approvalStatus: { $ne: "rejected" } }, { startedAt: 1, endedAt: 1 }).lean();
   return logs.map((l) => ({ id: l._id.toString(), startedAt: l.startedAt, endedAt: l.endedAt }));
 }
 
@@ -42,7 +42,7 @@ export async function addManualEntryAction(input: z.input<typeof manualEntrySche
     if (!canWorkOnItem(user, { assigneeId: item.assigneeId?.toString() })) throw new UserError("You can only add time to your own items.");
     const { start, end, tz } = await range(v.date, v.start, v.end);
     await assertExecution(item, start);
-    const errors = validateTimeRange({ start, end, now: new Date(), existing: await userLogs(user.id) });
+    const errors = validateTimeRange({ start, end, now: new Date(), existing: await userLogs(user.id, v.itemId) });
     if (errors.length) throw new UserError(errors.join(" · "));
     const [piece] = splitAtMidnight(start, end, tz);
     await TimeLog.create({
@@ -79,7 +79,7 @@ export async function requestCorrectionAction(logId: string, input: z.input<type
     if (await TimeCorrection.exists({ timeLogId: log._id, status: "pending" })) throw new UserError("There's already a correction waiting for this entry.");
     const { start, end } = await range(v.date, v.start, v.end);
     await assertExecution(item, start);
-    const errors = validateTimeRange({ start, end, now: new Date(), existing: await userLogs(user.id), ignoreId: log.id });
+    const errors = validateTimeRange({ start, end, now: new Date(), existing: await userLogs(user.id, String(log.workItemId)), ignoreId: log.id });
     if (errors.length) throw new UserError(errors.join(" · "));
     await TimeCorrection.create({ timeLogId: log._id, workItemId: log.workItemId, requesterId: user.id, originalStart: log.startedAt, originalEnd: log.endedAt, requestedStart: start, requestedEnd: end, reason: v.reason });
     await notify(await adminIds(), { type: "correction", text: `${user.name} asked to correct a time entry: ${v.reason}`, href: "/approvals" });
@@ -141,10 +141,10 @@ export async function adminEditLogAction(logId: string, input: z.input<typeof co
     await connectDb();
     const admin = await adminActor();
     const v = correctionSchema.parse(input);
-    const log = await TimeLog.findById(logId, { userId: 1 }).lean();
+    const log = await TimeLog.findById(logId, { userId: 1, workItemId: 1 }).lean();
     if (!log) throw new UserError("That time entry no longer exists.");
     const { start, end } = await range(v.date, v.start, v.end);
-    const errors = validateTimeRange({ start, end, now: new Date(), existing: await userLogs(log.userId.toString()), ignoreId: logId });
+    const errors = validateTimeRange({ start, end, now: new Date(), existing: await userLogs(log.userId.toString(), String(log.workItemId)), ignoreId: logId });
     if (errors.length) throw new UserError(errors.join(" · "));
     const { before } = await rewriteLog(logId, start, end);
     await audit(admin.id, "timeLog", logId, "edit", before, { startedAt: start, endedAt: end, reason: v.reason });
