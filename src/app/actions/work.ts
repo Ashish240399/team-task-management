@@ -4,7 +4,7 @@ import { connectDb } from "@/server/db";
 import { actor } from "@/server/auth";
 import { run } from "@/server/action";
 import * as work from "@/server/work";
-import { itemDetail, runningTimer } from "@/server/queries";
+import { itemDetail, runningTimers } from "@/server/queries";
 import { dependencySchema } from "@/lib/validation";
 import type { CommitInput } from "@/lib/domain/submission";
 import type { DepAction } from "@/lib/domain/dependencies";
@@ -28,8 +28,8 @@ export async function setBranchAction(itemId: string, branch: string) {
   return run(async () => done(await work.setBranch(await ctx(), itemId, branch)));
 }
 
-export async function pauseTimerAction(reason?: string) {
-  return run(async () => done(await work.pauseTimer(await ctx(), reason)));
+export async function pauseTimerAction(reason?: string, itemId?: string) {
+  return run(async () => done(await work.pauseTimer(await ctx(), reason, itemId)));
 }
 
 export async function completeAction(itemId: string, input: { commits: CommitInput[]; fixDescription?: string; note?: string; qaReady: boolean; branch?: string }) {
@@ -65,5 +65,5 @@ export async function getItemDetailAction(itemId: string) {
 }
 
 export async function getRunningTimerAction() {
-  return run(async () => runningTimer(await ctx()));
+  return run(async () => runningTimers(await ctx()));
 }

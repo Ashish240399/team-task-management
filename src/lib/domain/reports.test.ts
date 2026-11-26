@@ -46,6 +46,24 @@ describe("dailyReport (RPT-1)", () => {
   it("handles an empty day", () => {
     expect(dailyReport([], 8)).toMatchObject({ workedMin: 0, breakMin: 0, firstStart: null, lastStop: null, utilizationPct: 0 });
   });
+  it("counts independent task minutes without inventing breaks inside another running task", () => {
+    const report = dailyReport([
+      seg("A", "09:00", "12:00", "Lunch"),
+      seg("B", "10:00", "10:30", "Meeting"),
+      seg("C", "11:00", "11:15", "Other"),
+    ], 8);
+    expect(report).toMatchObject({ workedMin: 225, breakMin: 0, breakCount: 0, breaks: [], firstStart: d("09:00"), lastStop: d("12:00") });
+  });
+  it("finds gaps after overlapping chains using the reason of the last timer to stop", () => {
+    const report = dailyReport([
+      seg("D", "13:00", "14:00"),
+      seg("B", "09:30", "11:00", "Tea / Short break"),
+      seg("A", "09:00", "10:00", "Lunch"),
+      seg("C", "10:30", "12:00", "Meeting"),
+    ], 8);
+    expect(report).toMatchObject({ workedMin: 300, breakMin: 60, breakCount: 1, breaksByReason: { Meeting: 60 }, lastStop: d("14:00") });
+    expect(report.breaks).toEqual([{ from: d("12:00"), to: d("13:00"), reason: "Meeting" }]);
+  });
 });
 
 describe("taskTimeReport (RPT-4)", () => {

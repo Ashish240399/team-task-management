@@ -1,7 +1,7 @@
 import "server-only";
 import { Types } from "mongoose";
 import { cache } from "react";
-import { Dependency, Issue, Project, Settings, Submission, TimeLog, User, WorkItem, type WorkItemDoc } from "./models";
+import { Dependency, Issue, Project, Settings, Submission, TimeLog, User, WorkItem } from "./models";
 import { UserError, type CurrentUser } from "./auth";
 import { activity, audit, notify } from "./audit";
 import { transition, deriveParentStatus, isFinished, STATUS_LABEL, type Action, type Status } from "@/lib/domain/workflow";
@@ -136,29 +136,70 @@ async function estimateAlerts(itemId: Types.ObjectId, addedMin: number) {
   await notify([item.assigneeId?.toString(), ...admins], { type: "estimate_threshold", text: `“${item.title}” has used ${top}% of its ${item.estimateHours} h estimate.`, href: itemHref(item) });
 }
 
-/** The user's running timer. A timer over the cutoff is auto-paused here (TMR-5). */
-export async function getRunningLog(userId: string) {
-  const log = await TimeLog.findOne({ userId: oid(userId), endedAt: null, source: "timer" });
-  if (!log) return null;
-  const s = await getSettings();
-  if (Date.now() - log.startedAt.getTime() > s.autoPauseHours * 3_600_000) {
-    await closeLog(log);
-    const item = await WorkItem.findById(log.workItemId);
-    if (item?.status === "in_progress") await setStatus(item, "paused");
+/** Check the cutoff independently for each running timer (TMR-5). */
+async function activeLog(log: InstanceType<typeof TimeLog>, now: Date, s: Awaited<ReturnType<typeof getSettings>>, item?: InstanceType<typeof WorkItem>) {
+  if (now.getTime() - log.startedAt.getTime() > s.autoPauseHours * 3_600_000) {
+    await closeLog(log, undefined, now);
+    const task = item ?? await WorkItem.findById(log.workItemId);
+    await pauseItemIfIdle(log, task);
+    const userId = String(log.userId);
     await audit(userId, "timer", log.workItemId.toString(), "auto_pause", null, { hours: s.autoPauseHours, durationMin: log.durationMin });
-    await notify([userId], { type: "timer_auto_paused", text: `Your timer on "${item?.title}" was auto-paused after ${s.autoPauseHours} h. The admin will review it.`, href: item ? itemHref(item) : undefined });
+    await notify([userId], { type: "timer_auto_paused", text: `Your timer on "${task?.title}" was auto-paused after ${s.autoPauseHours} h. The admin will review it.`, href: task ? itemHref(task) : undefined });
     return null;
   }
   return log;
 }
 
-/** Stop whatever is running. Pauses the item it was on (dev/rework only). */
-export async function stopRunning(user: CurrentUser, pauseReason?: string) {
-  const log = await getRunningLog(user.id);
+function runningWorkTimers(workItemId: Types.ObjectId) {
+  return { workItemId, endedAt: null, source: "timer", kind: { $ne: "qa" } };
+}
+
+async function pauseItemIfIdle(log: InstanceType<typeof TimeLog>, item: InstanceType<typeof WorkItem> | null) {
+  if (log.kind === "qa" || item?.status !== "in_progress") return;
+  if (!(await TimeLog.exists(runningWorkTimers(item._id)))) await setStatus(item, "paused");
+}
+
+async function closeItemTimers(item: InstanceType<typeof WorkItem>, logs: InstanceType<typeof TimeLog>[], reason?: string) {
+  if (!logs.length) return;
+  const s = await getSettings();
+  const now = new Date();
+  for (const log of logs) {
+    if (await activeLog(log, now, s, item)) await closeLog(log, reason, now);
+  }
+}
+
+export async function getRunningLogs(userId: string) {
+  const logs = await TimeLog.find({ userId: oid(userId), endedAt: null, source: "timer" }).sort({ startedAt: 1, _id: 1 });
+  if (!logs.length) return logs;
+  const s = await getSettings();
+  const now = new Date();
+  const running = [];
+  for (const log of logs) {
+    const active = await activeLog(log, now, s);
+    if (active) running.push(active);
+  }
+  return running;
+}
+
+function findRunningLog(userId: string, itemId: string) {
+  return TimeLog.findOne({ userId: oid(userId), workItemId: oid(itemId), endedAt: null, source: "timer" });
+}
+
+/** Look up one task's timer. The unscoped form supports legacy timer reads. */
+export async function getRunningLog(userId: string, itemId?: string) {
+  if (itemId === undefined) return (await getRunningLogs(userId))[0] ?? null;
+  const log = await findRunningLog(userId, itemId);
+  return log ? activeLog(log, new Date(), await getSettings()) : null;
+}
+
+/** Stop the selected timer. An unscoped pause is safe only with one live timer. */
+export async function stopRunning(user: CurrentUser, pauseReason?: string, itemId?: string) {
+  const logs = itemId === undefined ? await getRunningLogs(user.id) : [await getRunningLog(user.id, itemId)];
+  if (logs.length > 1) throw new UserError("Choose which task timer to pause.");
+  const [log] = logs;
   if (!log) return null;
   await closeLog(log, pauseReason);
-  const item = await WorkItem.findById(log.workItemId);
-  if (item && log.kind !== "qa" && item.status === "in_progress") await setStatus(item, "paused");
+  await pauseItemIfIdle(log, await WorkItem.findById(log.workItemId));
   return log;
 }
 
@@ -174,31 +215,31 @@ export async function pauseProjectTimers(projectId: Types.ObjectId | string, act
   }
 }
 
-async function beginLog(user: CurrentUser, item: WorkItemDoc, kind: "dev" | "rework" | "qa", confirmSwitch: boolean) {
-  const running = await getRunningLog(user.id);
-  if (running && running.workItemId.equals(item._id) && running.kind === kind) throw new UserError("Your timer is already running on this item.");
-  if (running && !confirmSwitch) {
-    const cur = await WorkItem.findById(running.workItemId, { title: 1 }).lean();
-    return { needsConfirm: true as const, currentTitle: cur?.title ?? "another item" };
-  }
-  if (running) await stopRunning(user, "Switching task");
+async function beginLog(user: CurrentUser, item: InstanceType<typeof WorkItem>, kind: "dev" | "rework" | "qa") {
+  const running = await findRunningLog(user.id, String(item._id));
   const s = await getSettings();
   const now = new Date();
-  await TimeLog.create({
-    workItemId: item._id,
-    projectId: item.projectId,
-    userId: user.id,
-    kind,
-    startedAt: now,
-    workDate: workDateOf(now, s.timezone),
-    submissionNumber: kind === "qa" ? item.submissionCount : item.submissionCount + 1,
-  });
-  return null;
+  if (running && await activeLog(running, now, s, item)) throw new UserError("Your timer is already running on this item.");
+  try {
+    await TimeLog.create({
+      workItemId: item._id,
+      projectId: item.projectId,
+      userId: user.id,
+      kind,
+      startedAt: now,
+      workDate: workDateOf(now, s.timezone),
+      submissionNumber: kind === "qa" ? item.submissionCount : item.submissionCount + 1,
+    });
+  } catch (error) {
+    if ((error as { code?: number }).code === 11000) throw new UserError("Your timer is already running on this item.");
+    throw error;
+  }
 }
 
 /** Start / Resume / Start Rework / Resume QA — whichever fits the item's state.
  *  A developer must name their git branch before dev work starts; without one we return needsBranch. */
-export async function startTimer(user: CurrentUser, itemId: string, confirmSwitch = false, branch?: string) {
+export async function startTimer(user: CurrentUser, itemId: string, _confirmSwitch = false, branch?: string) {
+  void _confirmSwitch;
   const item = await loadItem(itemId);
   await assertCanViewItem(user, item);
   await assertExecution(item);
@@ -208,7 +249,8 @@ export async function startTimer(user: CurrentUser, itemId: string, confirmSwitc
   if (item.status === "in_qa") {
     if (!canQaItem(user, await qaSubject(item))) throw new UserError("Only eligible QA can resume testing this task.");
     if (!item.qaUserId?.equals(user.id) && !user.isAdmin) throw new UserError("Someone else is testing this item.");
-    return (await beginLog(user, item, "qa", confirmSwitch)) ?? { needsConfirm: false as const };
+    await beginLog(user, item, "qa");
+    return { needsConfirm: false as const };
   }
   const taking = canTakeItem(user, { status: item.status, isProposed: item.isProposed, assigneeId: item.assigneeId?.toString() });
   if (!taking && !canWorkOnItem(user, { assigneeId: item.assigneeId?.toString() })) throw new UserError("Only the assignee can work on this item.");
@@ -225,8 +267,7 @@ export async function startTimer(user: CurrentUser, itemId: string, confirmSwitc
   const rework = item.status === "qa_failed";
   const next = item.status === "in_progress" ? "in_progress" : apply(item, { type: rework ? "startRework" : "start" });
   const kind = rework || item.qaCycles > 0 ? "rework" : "dev";
-  const pending = await beginLog(user, item, kind, confirmSwitch);
-  if (pending) return pending;
+  await beginLog(user, item, kind);
   if (taking) {
     item.assigneeId = new Types.ObjectId(user.id);
     await activity(item.id, user.id, "took this unassigned item");
@@ -259,8 +300,8 @@ export async function setBranch(user: CurrentUser, itemId: string, branch: strin
   await audit(user.id, "workItem", item.id, "set_branch", { branch: before }, { branch: b.value });
 }
 
-export async function pauseTimer(user: CurrentUser, reason?: string) {
-  const log = await stopRunning(user, reason);
+export async function pauseTimer(user: CurrentUser, reason?: string, itemId?: string) {
+  const log = await stopRunning(user, reason, itemId);
   if (!log) throw new UserError("No timer is running.");
   await audit(user.id, "timer", log.workItemId.toString(), "pause", null, { reason: reason ?? null, durationMin: log.durationMin });
 }
@@ -296,8 +337,7 @@ export async function completeWork(
   const v = validateSubmission({ number, commits: input.commits, fixDescription: input.fixDescription, usedCommitIds: prev.flatMap((s) => s.commits.map((c: { commitId?: string | null }) => c.commitId ?? "")) });
   if (!v.ok) throw new UserError(v.errors.join(" · "));
 
-  const running = await getRunningLog(user.id);
-  if (running?.workItemId.equals(item._id)) await closeLog(running);
+  await closeItemTimers(item, await TimeLog.find(runningWorkTimers(item._id)));
 
   const logs = await TimeLog.find({ workItemId: item._id, submissionNumber: number, kind: { $ne: "qa" }, approvalStatus: "approved" }, { durationMin: 1 }).lean();
   const devHours = logs.reduce((s, l) => s + l.durationMin, 0) / 60;
@@ -355,7 +395,8 @@ export async function notifyWaitingQa(projectId: Types.ObjectId | string, addedU
   }
 }
 
-export async function startQa(user: CurrentUser, itemId: string, confirmSwitch = false) {
+export async function startQa(user: CurrentUser, itemId: string, _confirmSwitch = false) {
+  void _confirmSwitch;
   const item = await loadItem(itemId);
   await assertCanView(user, item.projectId);
   await assertExecution(item);
@@ -365,8 +406,7 @@ export async function startQa(user: CurrentUser, itemId: string, confirmSwitch =
   }
   if (item.submissionCount < 1) throw new UserError("Wait for the developer to submit this task before starting QA.");
   const next = apply(item, { type: "startQa" });
-  const pending = await beginLog(user, item, "qa", confirmSwitch);
-  if (pending) return pending;
+  await beginLog(user, item, "qa");
   item.qaUserId = new Types.ObjectId(user.id);
   const qaBefore = item.status;
   await setStatus(item, next);
@@ -377,7 +417,7 @@ export async function startQa(user: CurrentUser, itemId: string, confirmSwitch =
 
 /** Testing mutations require this tester's live timer for the current submission. */
 export async function assertActiveQaTimer(user: CurrentUser, item: { _id: Types.ObjectId; status: string; submissionCount: number; qaUserId?: Types.ObjectId | null }) {
-  const running = await getRunningLog(user.id);
+  const running = await getRunningLog(user.id, String(item._id));
   if (item.status !== "in_qa" || (!user.isAdmin && !item.qaUserId?.equals(user.id)) || !running || running.kind !== "qa" || !running.workItemId.equals(item._id) || running.submissionNumber !== item.submissionCount) {
     throw new UserError("Start or resume the QA timer on this task before recording testing results or issues.");
   }
@@ -391,7 +431,7 @@ export async function finishTesting(user: CurrentUser, itemId: string) {
   await assertExecution(item);
   if (!canQaItem(user, await qaSubject(item))) throw new UserError("Only eligible QA can finish testing this task.");
   if (!user.isAdmin && !item.qaUserId?.equals(user.id)) throw new UserError("Only the person testing this task can finish testing.");
-  const running = await assertActiveQaTimer(user, item);
+  await assertActiveQaTimer(user, item);
   const issues = await Issue.find({ workItemId: item._id }, { number: 1, title: 1, status: 1 }).sort({ number: 1 }).lean();
   const gate = finishTestingGate(issues.map((i) => i.status as IssueStatus));
   if (!gate.ok) throw new UserError(gate.error);
@@ -399,8 +439,9 @@ export async function finishTesting(user: CurrentUser, itemId: string) {
   const reason = gate.clean ? null : failSummary(issues.map((i) => ({ number: i.number, title: i.title, status: i.status as IssueStatus })));
   const next = apply(item, { type: gate.clean ? "qaPass" : "qaFail" });
 
-  await closeLog(running);
-  const qaLogs = await TimeLog.find({ workItemId: item._id, kind: "qa", submissionNumber: item.submissionCount }, { durationMin: 1 }).lean();
+  const round = { workItemId: item._id, kind: "qa", submissionNumber: item.submissionCount };
+  await closeItemTimers(item, await TimeLog.find({ ...round, endedAt: null, source: "timer" }));
+  const qaLogs = await TimeLog.find(round, { durationMin: 1 }).lean();
   const qaHours = qaLogs.reduce((s, l) => s + l.durationMin, 0) / 60;
 
   await Submission.updateOne(
@@ -441,8 +482,7 @@ export async function raiseDependency(user: CurrentUser, itemId: string, input: 
     events: [{ status: "open", by: user.id, at: new Date() }],
   });
   if (!input.keepWorking && ["todo", "in_progress", "paused"].includes(item.status)) {
-    const running = await getRunningLog(user.id);
-    if (running?.workItemId.equals(item._id)) await closeLog(running, "Other");
+    await closeItemTimers(item, await TimeLog.find(runningWorkTimers(item._id)), "Other");
     await setStatus(item, "blocked");
   }
   const provider = await User.findById(input.providerId, { name: 1 }).lean();

@@ -1,43 +1,111 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { renderToString } from "react-dom/server";
 import { hydrateRoot } from "react-dom/client";
-import { act, render, screen } from "@testing-library/react";
-const m = vi.hoisted(() => ({ running: null as { itemId: string; title: string; projectCode: string; kind: string; startedAt: string; accumulatedMs: number } | null }));
-vi.mock("./work-provider", () => ({ useWork: () => ({ running: m.running, pending: false, isBusy: () => false }) }));
-vi.mock("./item-actions", () => ({ PauseButton: () => <button>Pause</button> }));
+import { act, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { RunningTimer } from "@/server/queries";
 import { TimerBar } from "./timer-bar";
-beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date("2026-11-24T10:00:00Z")); m.running = { itemId: "task", title: "Validation", projectCode: "APP", kind: "dev", startedAt: "2026-11-24T10:00:00Z", accumulatedMs: 1805000 }; });
-afterEach(() => vi.useRealTimers());
-it("resumes at the saved work time and adds only active elapsed time", () => {
-  render(<TimerBar />);
-  expect(screen.getByText("30:05")).toBeInTheDocument();
-  act(() => { vi.advanceTimersByTime(5000); });
-  expect(screen.getByText("30:10")).toBeInTheDocument();
+import { WorkProvider } from "./work-provider";
+
+const actions = vi.hoisted(() => ({ pause: vi.fn(), detail: vi.fn(), complete: vi.fn(), push: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: actions.push }) }));
+vi.mock("@/app/actions/work", () => ({ pauseTimerAction: actions.pause, getItemDetailAction: actions.detail, completeAction: actions.complete }));
+
+const validation: NonNullable<RunningTimer> = {
+  itemId: "task-a", title: "Validation", projectId: "app", projectCode: "APP",
+  kind: "dev", startedAt: "2026-11-24T10:00:00Z", accumulatedMs: 1805000,
+};
+const exportReport: NonNullable<RunningTimer> = {
+  itemId: "task-b", title: "Export report", projectId: "app", projectCode: "APP",
+  kind: "rework", startedAt: "2026-11-24T09:59:55Z", accumulatedMs: 0,
+};
+
+function timerBar(running: NonNullable<RunningTimer>[]) {
+  return <WorkProvider userId="member" running={running}><TimerBar /></WorkProvider>;
+}
+
+beforeEach(() => vi.resetAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
-it("continues after another break without counting the break itself", () => {
-  const view = render(<TimerBar />);
+
+it("shows elapsed time independently for each active timer", () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-11-24T10:00:00Z"));
+  render(timerBar([validation, exportReport]));
+  const first = within(screen.getByRole("region", { name: "Validation" }));
+  const second = within(screen.getByRole("region", { name: "Export report" }));
+  expect(first.getByText("30:05")).toBeInTheDocument();
+  expect(second.getByText("0:05")).toBeInTheDocument();
   act(() => { vi.advanceTimersByTime(5000); });
-  m.running = null; view.rerender(<TimerBar />);
-  expect(screen.queryByLabelText("Running timer")).not.toBeInTheDocument();
+  expect(first.getByText("30:10")).toBeInTheDocument();
+  expect(second.getByText("0:10")).toBeInTheDocument();
+});
+
+it("pauses the selected timer and leaves the other timer visible", async () => {
+  actions.pause.mockResolvedValue({ ok: true, data: undefined });
+  render(timerBar([validation, exportReport]));
+  const user = userEvent.setup();
+  await user.click(within(screen.getByRole("region", { name: "Validation" })).getByRole("button", { name: "Pause" }));
+  await user.click(screen.getByRole("menuitem", { name: "Just pause" }));
+  expect(actions.pause).toHaveBeenCalledExactlyOnceWith(undefined, "task-a");
+  expect(screen.queryByRole("region", { name: "Validation" })).not.toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "Export report" })).toBeInTheDocument();
+});
+
+it("completes the selected task and leaves the other timer visible", async () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+  actions.detail.mockResolvedValue({
+    ok: true,
+    data: {
+      item: { id: "task-a", title: "Validation", branch: "feature/validation", submissionCount: 0, qaCycles: 0, qaRequired: false, loggedMin: 30 },
+      issues: [],
+      submissions: [],
+    },
+  });
+  actions.complete.mockResolvedValue({ ok: true, data: { noQaTester: false } });
+  render(timerBar([validation, exportReport]));
+  const user = userEvent.setup();
+  await user.click(within(screen.getByRole("region", { name: "Validation" })).getByRole("button", { name: "Complete" }));
+  expect(actions.detail).toHaveBeenCalledExactlyOnceWith("task-a");
+  const dialog = within(screen.getByRole("dialog", { name: "Mark complete · Submission #1" }));
+  expect(dialog.getByText("Validation")).toBeInTheDocument();
+  await user.click(dialog.getByRole("button", { name: "Submit #1" }));
+  expect(actions.complete).toHaveBeenCalledExactlyOnceWith("task-a", expect.objectContaining({ commits: [], qaReady: false }));
+  expect(screen.queryByRole("region", { name: "Validation" })).not.toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "Export report" })).toBeInTheDocument();
+});
+
+it("continues after another break without counting the break itself", () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-11-24T10:00:00Z"));
+  const view = render(timerBar([validation]));
+  act(() => { vi.advanceTimersByTime(5000); });
+  view.rerender(timerBar([]));
+  expect(screen.queryByLabelText("Running timers")).not.toBeInTheDocument();
   act(() => { vi.advanceTimersByTime(20 * 60000); });
-  m.running = { itemId: "task", title: "Validation", projectCode: "APP", kind: "dev", startedAt: new Date().toISOString(), accumulatedMs: 1810000 };
-  view.rerender(<TimerBar />);
+  view.rerender(timerBar([{ ...validation, startedAt: new Date().toISOString(), accumulatedMs: 1810000 }]));
   expect(screen.getByText("30:10")).toBeInTheDocument();
   act(() => { vi.advanceTimersByTime(1000); });
   expect(screen.getByText("30:11")).toBeInTheDocument();
 });
 
-it("hydrates a running timer without differing server and client clock text", async () => {
+it("hydrates running timers without differing server and client clock text", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-11-24T10:00:00Z"));
   const container = document.createElement("div");
   document.body.appendChild(container);
-  container.innerHTML = renderToString(<TimerBar />);
+  const timers = timerBar([validation, exportReport]);
+  container.innerHTML = renderToString(timers);
   vi.setSystemTime(new Date("2026-11-24T10:00:05Z"));
   const errors: unknown[] = [];
   let root!: ReturnType<typeof hydrateRoot>;
   try {
-    await act(async () => { root = hydrateRoot(container, <TimerBar />, { onRecoverableError: error => errors.push(error) }); });
+    await act(async () => { root = hydrateRoot(container, timers, { onRecoverableError: error => errors.push(error) }); });
     expect(errors).toEqual([]);
-    expect(container).toHaveTextContent("30:10");
+    expect(within(within(container).getByRole("region", { name: "Validation" })).getByRole("timer")).toHaveTextContent(/^30:10$/);
+    expect(within(within(container).getByRole("region", { name: "Export report" })).getByRole("timer")).toHaveTextContent(/^0:10$/);
   } finally {
     await act(async () => root.unmount());
     container.remove();

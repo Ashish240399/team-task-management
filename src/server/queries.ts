@@ -6,7 +6,7 @@ import { Activity, ChangeRequest, Comment, Dependency, Issue, Leave, Notificatio
 import { issueCounts, type IssueStatus } from "@/lib/domain/issues";
 import { UserError, type CurrentUser } from "./auth";
 import { serialize } from "./serialize";
-import { assertCanView, assertCanViewItem, developerIdsOf, getRunningLog, getSettings } from "./work";
+import { assertCanView, assertCanViewItem, developerIdsOf, getRunningLogs, getSettings } from "./work";
 import { itemVisibilityFilter } from "./item-access";
 import { projectSprints } from "./sprints";
 import { rollupSchedule } from "@/lib/domain/sprints";
@@ -17,7 +17,7 @@ import { calendars, getProjection } from "./planning";
 import { capacityOn } from "@/lib/domain/capacity";
 import { originFor, type Origin } from "@/lib/domain/origin";
 import { cache } from "react";
-import { workDateOf, startOfWorkDate } from "@/lib/domain/time";
+import { autoPauseEnd, minutesBetween, workDateOf, startOfWorkDate } from "@/lib/domain/time";
 import { dailyReport, taskTimeReport } from "@/lib/domain/reports";
 import { canQaItem, canWorkOnItem, canViewItem, canTakeItem, canDevelop } from "@/lib/domain/permissions";
 import type { Status } from "@/lib/domain/workflow";
@@ -184,21 +184,31 @@ async function withProjectInfo(rows: ItemRow[]) {
   return rows.map((r) => ({ ...r, projectCode: pm.get(r.projectId)?.code, projectName: pm.get(r.projectId)?.name, parentTitle: r.parentId ? parm.get(r.parentId) ?? null : null }));
 }
 
-// ── running timer (for the global bar) ─────────────────
+// ── running timers (for the global bar) ────────────────
 export type RunningTimer = { itemId: string; title: string; projectId: string; projectCode: string; kind: "dev" | "rework" | "qa"; startedAt: string; accumulatedMs: number } | null;
+export type RunningTimers = NonNullable<RunningTimer>[];
 
-export async function runningTimer(user: CurrentUser): Promise<RunningTimer> {
+export async function runningTimers(user: CurrentUser): Promise<RunningTimers> {
   await connectDb();
-  const log = await getRunningLog(user.id);
-  if (!log) return null;
-  const [item, project, closed] = await Promise.all([
-    WorkItem.findById(log.workItemId, { title: 1 }).lean(),
-    Project.findById(log.projectId, { code: 1 }).lean(),
-    TimeLog.find({ workItemId: log.workItemId, userId: user.id, kind: log.kind, approvalStatus: "approved", endedAt: { $ne: null, $lte: log.startedAt } }, { startedAt: 1, endedAt: 1 }).lean(),
-  ]);
-  // Keep second-level precision across pauses; durationMin is rounded for reports.
-  const accumulatedMs = closed.reduce((total, segment) => total + Math.max(0, segment.endedAt!.getTime() - segment.startedAt.getTime()), 0);
-  return { itemId: log.workItemId.toString(), title: item?.title ?? "", projectId: log.projectId.toString(), projectCode: project?.code ?? "", kind: log.kind as "dev" | "rework" | "qa", startedAt: log.startedAt.toISOString(), accumulatedMs };
+  const logs = await getRunningLogs(user.id);
+  return Promise.all(logs.map(async (log) => {
+    const [item, project, closed] = await Promise.all([
+      WorkItem.findById(log.workItemId, { title: 1 }).lean(),
+      Project.findById(log.projectId, { code: 1 }).lean(),
+      TimeLog.find({ workItemId: log.workItemId, userId: user.id, kind: log.kind, approvalStatus: "approved", endedAt: { $ne: null, $lte: log.startedAt } }, { startedAt: 1, endedAt: 1 }).lean(),
+    ]);
+    // Keep second-level precision across pauses; durationMin is rounded for reports.
+    const accumulatedMs = closed.reduce((total, segment) => total + Math.max(0, segment.endedAt!.getTime() - segment.startedAt.getTime()), 0);
+    return {
+      itemId: log.workItemId.toString(),
+      title: item?.title ?? "",
+      projectId: log.projectId.toString(),
+      projectCode: project?.code ?? "",
+      kind: log.kind as "dev" | "rework" | "qa",
+      startedAt: log.startedAt.toISOString(),
+      accumulatedMs,
+    };
+  }));
 }
 
 export async function unreadCount(user: CurrentUser) {
@@ -525,10 +535,12 @@ export async function pageTitleFor(user: CurrentUser, kind: "project" | "user", 
 // ── Admin dashboard ────────────────────────────────────
 export async function adminDashboard(user: CurrentUser) {
   await connectDb();
-  const { timezone } = await getSettings();
-  const today = workDateOf(new Date(), timezone);
+  const { timezone, autoPauseHours } = await getSettings();
+  const now = new Date();
+  const today = workDateOf(now, timezone);
+  const dayStart = startOfWorkDate(today, timezone);
   // Perf: everything below is independent of each other — one round of queries, not ten.
-  const [users, running, todayLogs, staleDeps, reviewLogs, proposedItems, retestIds, blockedOrRetest, openDeps, cards] = await Promise.all([
+  const [users, openTimers, todayLogs, staleDeps, reviewLogs, proposedItems, retestIds, blockedOrRetest, openDeps, cards] = await Promise.all([
     User.find({ isActive: true }, { name: 1, username: 1, roles: 1, capacityHoursPerDay: 1 }).sort({ name: 1 }).lean(),
     TimeLog.find({ endedAt: null, source: "timer" }).lean(),
     TimeLog.find({ workDate: today, approvalStatus: "approved" }).lean(),
@@ -540,25 +552,35 @@ export async function adminDashboard(user: CurrentUser) {
     depRows({ status: { $ne: "resolved" } }),
     projectCards(user),
   ]);
-  const runItems = await WorkItem.find({ _id: { $in: running.map((r) => r.workItemId) } }, { title: 1, projectId: 1 }).lean();
-  const now = Date.now();
+  const timerStates = openTimers.map((timer) => {
+    const { endedAt, autoPaused } = autoPauseEnd(timer.startedAt, now, autoPauseHours);
+    const startedToday = timer.startedAt < dayStart ? dayStart : timer.startedAt;
+    return { timer, active: !autoPaused, accruedMin: Math.max(0, minutesBetween(startedToday, endedAt)) };
+  });
+  const activeItemIds = timerStates.filter((row) => row.active).map(({ timer }) => timer.workItemId);
+  const runItems = await WorkItem.find({ _id: { $in: activeItemIds } }, { title: 1, projectId: 1 }).lean();
+  const runItemsById = new Map(runItems.map((item) => [String(item._id), item]));
 
-  const people = users
-    .filter((u) => !(u.roles ?? []).includes("admin") || todayLogs.some((l) => l.userId.equals(u._id)))
-    .map((u) => {
-      const run = running.find((r) => r.userId.equals(u._id));
-      const doneMin = todayLogs.filter((l) => l.userId.equals(u._id) && l.endedAt).reduce((s, l) => s + l.durationMin, 0);
-      const liveMin = run ? Math.round((now - run.startedAt.getTime()) / 60000) : 0;
-      const item = run ? runItems.find((i) => i._id.equals(run.workItemId)) : null;
-      return {
-        id: u._id.toString(),
-        name: u.name,
-        capacityMin: (u.capacityHoursPerDay ?? 8) * 60,
-        todayMin: doneMin + liveMin,
-        state: run ? ("working" as const) : doneMin > 0 ? ("break" as const) : ("offline" as const),
-        current: item ? { itemId: item._id.toString(), projectId: item.projectId.toString(), title: item.title, kind: run!.kind, startedAt: run!.startedAt.toISOString() } : null,
-      };
+  const people = users.flatMap((u) => {
+    const logs = todayLogs.filter((l) => l.userId.equals(u._id));
+    const timers = timerStates.filter(({ timer }) => timer.userId.equals(u._id));
+    const active = timers.filter((row) => row.active);
+    const doneMin = logs.reduce((total, log) => total + (log.endedAt ? log.durationMin : 0), 0);
+    const todayMin = doneMin + timers.reduce((total, timer) => total + timer.accruedMin, 0);
+    if ((u.roles ?? []).includes("admin") && !logs.length && !active.length && todayMin === 0) return [];
+    const current = active.flatMap(({ timer }) => {
+      const item = runItemsById.get(String(timer.workItemId));
+      return item ? [{ itemId: String(item._id), projectId: String(item.projectId), title: item.title, kind: timer.kind, startedAt: timer.startedAt.toISOString() }] : [];
     });
+    return [{
+      id: u._id.toString(),
+      name: u.name,
+      capacityMin: (u.capacityHoursPerDay ?? 8) * 60,
+      todayMin,
+      state: active.length ? ("working" as const) : todayMin > 0 ? ("break" as const) : ("offline" as const),
+      current,
+    }];
+  });
 
   // Needs attention. Perf: only build full rows for items that actually need attention.
   const [leaves, retestItems, reviewItems] = await Promise.all([

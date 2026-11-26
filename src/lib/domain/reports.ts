@@ -20,14 +20,18 @@ export function dailyReport(logs: LogLike[], capacityHours: number) {
   let breakMin = 0;
   let breakCount = 0;
   const breaks: { from: Date; to: Date; reason: string }[] = [];
-  for (let i = 0; i < sorted.length - 1; i++) {
-    const gap = Math.round((sorted[i + 1].startedAt.getTime() - sorted[i].endedAt.getTime()) / 60000);
-    if (gap <= 0) continue;
-    const reason = sorted[i].pauseReason || "Other";
-    breaksByReason[reason] = (breaksByReason[reason] ?? 0) + gap;
-    breakMin += gap;
-    breakCount++;
-    breaks.push({ from: sorted[i].endedAt, to: sorted[i + 1].startedAt, reason });
+  // Task time stays additive; breaks are gaps in the union of all occupied time.
+  let lastToStop = sorted[0];
+  for (const log of sorted.slice(1)) {
+    const gap = Math.round((log.startedAt.getTime() - lastToStop.endedAt.getTime()) / 60000);
+    if (gap > 0) {
+      const reason = lastToStop.pauseReason || "Other";
+      breaksByReason[reason] = (breaksByReason[reason] ?? 0) + gap;
+      breakMin += gap;
+      breakCount++;
+      breaks.push({ from: lastToStop.endedAt, to: log.startedAt, reason });
+    }
+    if (log.endedAt > lastToStop.endedAt) lastToStop = log;
   }
 
   const per = new Map<string, number>();
@@ -36,7 +40,7 @@ export function dailyReport(logs: LogLike[], capacityHours: number) {
 
   return {
     firstStart: sorted[0]?.startedAt ?? null,
-    lastStop: sorted.at(-1)?.endedAt ?? null,
+    lastStop: lastToStop?.endedAt ?? null,
     workedMin,
     breakMin,
     breakCount,

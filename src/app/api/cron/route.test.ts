@@ -36,11 +36,10 @@ describe("daily cron (mocked services; no production requests)", () => {
     expect(mocks.connectDb).not.toHaveBeenCalled();
     expect(mocks.persistProjections).not.toHaveBeenCalled();
   });
-  it("checks running users and reports how many timers auto-paused", async () => {
-    mocks.running.mockResolvedValue([{ userId: "expired" }, { userId: "fresh" }]);
-    mocks.getRunningLog.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: "still-running" });
+  it("checks each active task for the same user and counts expired timers", async () => {
+    mocks.running.mockResolvedValue([{ userId: "dev", workItemId: "fresh" }, { userId: "dev", workItemId: "expired" }]);
+    mocks.getRunningLog.mockImplementation(async (_userId, workItemId) => workItemId === "expired" ? null : { id: "still-running" });
     expect(await (await GET(request())).json()).toEqual({ checked: 2, autoPaused: 1, projections: "refreshed" });
-    expect(mocks.getRunningLog.mock.calls).toEqual([["expired"], ["fresh"]]);
     expect(mocks.persistProjections).toHaveBeenCalledOnce();
   });
   it("sends the first backup reminder and records its timestamp", async () => {

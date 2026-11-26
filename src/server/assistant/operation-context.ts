@@ -146,10 +146,11 @@ function references(fields: Row, depth = 0): [Kind, string][] {
   return found;
 }
 const timerOperations = new Set(["startTimerAction", "startQaAction", "pauseTimerAction", "completeAction", "finishTestingAction", "getRunningTimerAction"]);
-async function running(user: CurrentUser): Promise<Row | null> {
-  // runningTimer/getRunningLog can auto-pause and write; previews must only read.
-  const row = await model("timeLogs").findOne({ userId: user.id, endedAt: null, source: "timer" }, projection([...meta, ...columns.timeLogs])).lean();
-  return row ? safeRow("timeLogs", row) : null;
+async function running(user: CurrentUser): Promise<Row[]> {
+  // runningTimers/getRunningLogs can auto-pause and write; previews must only read.
+  const rows = await model("timeLogs").find({ userId: user.id, endedAt: null, source: "timer" }, projection([...meta, ...columns.timeLogs])).limit(201).sort({ _id: 1 }).lean();
+  if (rows.length > 200) throw new AssistantError("Too many running timers to review in one command. Pause tasks from My work first.");
+  return rows.map(row => safeRow("timeLogs", row));
 }
 const object = (value: unknown): Row | undefined => value && typeof value === "object" && !Array.isArray(value) ? value as Row : undefined;
 const developmentDates = ["plannedStartDate", "plannedFinishDate"] as const;
@@ -328,7 +329,7 @@ export function createOperationContext(user: CurrentUser) {
       const records = [...visited.entries()].sort(([a], [b]) => a.localeCompare(b));
       const dates = [...calendarDates(fields), ...calendarDates(sprint?.draft ?? {}), ...records.filter(([key]) => key.startsWith("items:") || key.startsWith("sprints:")).flatMap(([, row]) => calendarDates(row))];
       const calendar = await calendarSnapshot(dates, records.filter(([key]) => key.startsWith("users:")).map(([, row]) => String(row._id)));
-      const state = { operation, records, calendar, settings: await settings(), sprintDraft: sprint?.draft ?? null, sprintError: sprint?.error ?? null, ...(timerOperations.has(operation) ? { runningTimer: await running(user) } : {}) };
+      const state = { operation, records, calendar, settings: await settings(), sprintDraft: sprint?.draft ?? null, sprintError: sprint?.error ?? null, ...(timerOperations.has(operation) ? { runningTimers: await running(user) } : {}) };
       const details: { label: string; value: string }[] = [];
       if (["deleteProjectAction", "deleteSprintAction", "deleteItemAction"].includes(operation)) details.push({ label: "Permanent deletion", value: "Deletes this target and its contained work, including time logs, submissions, issues and comments. This cannot be undone." });
       const displayValues: Record<string, string> = {};
@@ -464,11 +465,6 @@ export function createOperationContext(user: CurrentUser) {
       const supplied = (key: string) => typeof fields[key] === "string" && !!fields[key].trim();
       if ((operation === "completeAction" || operation === "startTimerAction" && item.status !== "in_qa") && !item.branch && !supplied("branch")) missing.push({ field: "branch", message: "Enter the branch you're working on" });
       if (operation === "completeAction" && Number(item.submissionCount) >= 1 && !supplied("fixDescription")) missing.push({ field: "fixDescription", message: "Describe what was failing and how you fixed it" });
-      if (operation === "startTimerAction" || operation === "startQaAction") {
-        const timer = await running(user);
-        const kind = operation === "startQaAction" || item.status === "in_qa" ? "qa" : item.status === "qa_failed" || Number(item.qaCycles) > 0 ? "rework" : "dev";
-        if (timer && (String(timer.workItemId) !== fields.itemId || timer.kind !== kind) && fields.confirmSwitch !== true) missing.push({ field: "confirmSwitch", message: "A timer is already running. Confirm switching to this item and pausing the current timer" });
-      }
       return missing;
     },
   };

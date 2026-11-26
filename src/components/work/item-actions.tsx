@@ -20,7 +20,7 @@ type Props = {
 
 export function ItemActions({ item, can, size = "sm", className }: Props) {
   const w = useWork();
-  const runningHere = w.running?.itemId === item.id;
+  const runningHere = w.running.some((timer) => timer.itemId === item.id);
   const acts = availableActions(item, can, runningHere);
   if (!acts.length) return null;
   const big = size === "lg";
@@ -28,7 +28,7 @@ export function ItemActions({ item, can, size = "sm", className }: Props) {
 
   const btn = (a: ItemActionKind, primary: boolean) => {
     const variant = primary ? "default" : "outline";
-    const key = { start: `start:${item.id}`, resume: `start:${item.id}`, resumeQa: `start:${item.id}`, startRework: `start:${item.id}`, startQa: `qa:${item.id}`, pause: "pause", complete: `complete:${item.id}`, raiseDependency: `dep:${item.id}`, logIssue: `log:${item.id}`, finishTesting: `finish:${item.id}` }[a];
+    const key = { start: `start:${item.id}`, resume: `start:${item.id}`, resumeQa: `start:${item.id}`, startRework: `start:${item.id}`, startQa: `qa:${item.id}`, pause: `pause:${item.id}`, complete: `complete:${item.id}`, raiseDependency: `dep:${item.id}`, logIssue: `log:${item.id}`, finishTesting: `finish:${item.id}` }[a];
     const loading = w.isBusy(key);
     const blocked = !!item.executionBlockedReason && !["pause", "raiseDependency", "logIssue"].includes(a);
     const common = { disabled: (w.pending && !loading) || blocked, loading, title: blocked ? item.executionBlockedReason! : undefined, className: cn(h, big && "flex-1 sm:flex-none") };
@@ -44,7 +44,7 @@ export function ItemActions({ item, can, size = "sm", className }: Props) {
       case "startQa":
         return <Button key={a} variant={variant} {...common} onClick={() => w.startQa(item.id)}><TestTube2 />Start QA</Button>;
       case "pause":
-        return <PauseButton key={a} className={common.className} variant={variant} />;
+        return <PauseButton key={a} itemId={item.id} className={common.className} variant={variant} />;
       case "complete":
         return <Button key={a} variant={variant} {...common} onClick={() => w.complete(item.id)}><CheckCircle2 />Mark complete</Button>;
       case "raiseDependency":
@@ -60,8 +60,9 @@ export function ItemActions({ item, can, size = "sm", className }: Props) {
 }
 
 /** TMR-2: pause with an optional one-tap reason. */
-export function PauseButton({ className, variant = "default" }: { className?: string; variant?: "default" | "outline" | "secondary" }) {
+export function PauseButton({ itemId, className, variant = "default" }: { itemId: string; className?: string; variant?: "default" | "outline" | "secondary" }) {
   const w = useWork();
+  const loading = w.isBusy(`pause:${itemId}`);
   // BUG-55: "Other" asks for a short note so the break means something in reports.
   const [other, setOther] = useState(false);
   const [note, setNote] = useState("");
@@ -73,7 +74,7 @@ export function PauseButton({ className, variant = "default" }: { className?: st
           <DialogTitle>Pause — other reason</DialogTitle>
           <DialogDescription>A few words, so the break makes sense in the daily report.</DialogDescription>
         </DialogHeader>
-        <form onSubmit={(e) => { e.preventDefault(); if (!note.trim()) return; setOther(false); w.pause(`Other: ${note.trim().slice(0, 80)}`); }} className="space-y-3">
+        <form onSubmit={(e) => { e.preventDefault(); if (!note.trim()) return; setOther(false); w.pause(`Other: ${note.trim().slice(0, 80)}`, itemId); }} className="space-y-3">
           <Input autoFocus aria-label="Reason for pausing" maxLength={80} placeholder="e.g. Doctor's appointment" value={note} onChange={(e) => setNote(e.target.value)} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setOther(false)}>Cancel</Button>
@@ -84,17 +85,17 @@ export function PauseButton({ className, variant = "default" }: { className?: st
     </Dialog>
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant={variant} className={className} disabled={w.pending && !w.isBusy("pause")} loading={w.isBusy("pause")}>
+        <Button variant={variant} className={className} disabled={w.pending && !loading} loading={loading}>
           <CirclePause />Pause<ChevronDown className="opacity-60" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-52">
         <DropdownMenuLabel>Why are you pausing?</DropdownMenuLabel>
         {PAUSE_REASONS.map((r) => (
-          <DropdownMenuItem key={r} className="py-2" onSelect={() => (r === "Other" ? (setNote(""), setOther(true)) : w.pause(r))}>{r === "Other" ? "Other…" : r}</DropdownMenuItem>
+          <DropdownMenuItem key={r} className="py-2" onSelect={() => (r === "Other" ? (setNote(""), setOther(true)) : w.pause(r, itemId))}>{r === "Other" ? "Other…" : r}</DropdownMenuItem>
         ))}
         <DropdownMenuSeparator />
-        <DropdownMenuItem className="py-2 text-muted-foreground" onSelect={() => w.pause()}>Just pause</DropdownMenuItem>
+        <DropdownMenuItem className="py-2 text-muted-foreground" onSelect={() => w.pause(undefined, itemId)}>Just pause</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
     </>

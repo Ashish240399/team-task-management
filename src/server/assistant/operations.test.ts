@@ -77,7 +77,7 @@ describe("executable Admin operation registry", () => {
     { id: "generatePasswordAction", fields: {}, defaults: {} },
     { id: "exportData", fields: {}, defaults: {} },
     { id: "markReadAction", fields: {}, defaults: {} },
-    { id: "pauseTimerAction", fields: {}, defaults: {} },
+    { id: "pauseTimerAction", fields: { itemId: projectId }, defaults: {} },
   ])("$id asks no extra questions when its actual UI inputs are complete", async ({ id, fields, defaults }) => {
     const commands = createCommandService({ identity: { userId, sessionHash: "session" }, authorize: mocks.adminActor, operations: adminOperations,
       repository: { current: vi.fn(), get: vi.fn(), save: vi.fn(), claim: vi.fn(), finish: vi.fn() }, context: { hydrate: async (_op, f) => f, inspect: async () => ({ fingerprint: "state", labels: {} }) } });

@@ -266,16 +266,26 @@ describe("state-dependent work questions", () => {
     db.models.WorkItem.rows = [{ ...item, status: "in_qa" }];
     expect(await context.requirements("startTimerAction", { itemId })).toEqual([]);
   });
-  it("requires explicit timer-switch consent and never invents true during hydration", async () => {
+  it("starts another timer without asking to pause the current task", async () => {
     db.models.WorkItem.rows = [{ ...item, branch: "fix/input" }];
     db.models.TimeLog.rows = [{ _id: otherId, userId: ownerId, workItemId: projectId, kind: "dev", endedAt: null }];
     const context = createOperationContext(admin);
     expect(await context.hydrate("startTimerAction", { itemId, confirmSwitch: false })).toEqual({ itemId, confirmSwitch: false });
-    expect((await context.requirements("startTimerAction", { itemId, confirmSwitch: false })).map(issue => issue.field)).toEqual(["confirmSwitch"]);
+    expect(await context.requirements("startTimerAction", { itemId, confirmSwitch: false })).toEqual([]);
     expect(await context.requirements("startTimerAction", { itemId, confirmSwitch: true })).toEqual([]);
     const before = await context.inspect("startTimerAction", { itemId });
     db.models.TimeLog.rows = [];
     expect((await context.inspect("startTimerAction", { itemId })).fingerprint).not.toBe(before.fingerprint);
+  });
+  it("invalidates timer previews when a second concurrent timer changes", async () => {
+    db.models.TimeLog.rows = [
+      { _id: otherId, userId: ownerId, workItemId: itemId, source: "timer", kind: "dev", endedAt: null },
+      { _id: projectId, userId: ownerId, workItemId: otherId, source: "timer", kind: "dev", endedAt: null },
+    ];
+    const context = createOperationContext(admin);
+    const before = await context.inspect("getRunningTimerAction", {});
+    db.models.TimeLog.rows[1].endedAt = new Date("2026-11-26T12:00:00Z");
+    expect((await context.inspect("getRunningTimerAction", {})).fingerprint).not.toBe(before.fingerprint);
   });
 });
 
