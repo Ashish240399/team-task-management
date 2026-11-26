@@ -45,7 +45,8 @@ export const userSchema = z.object({
     .regex(/^[a-z0-9._-]{3,32}$/, "Username: 3–32 letters, numbers, dots, dashes or underscores"),
   email: z.string().trim().optional(),
   phone: z.string().trim().optional(),
-  roles: z.array(z.enum(["member", "qa"])).min(1, "Pick at least one role"),
+  roles: z.array(z.enum(["member", "qa"])).min(1, "Pick at least one role")
+    .describe("Use member for a Developer / member and qa for a QA tester. Select both for a developer who also tests."),
   password: z.string().min(8, "Password must be at least 8 characters"),
   capacityHoursPerDay: z.coerce.number().min(1).max(16).default(8),
 });

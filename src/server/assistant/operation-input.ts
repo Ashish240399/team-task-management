@@ -137,6 +137,11 @@ export function normalizeOperationInput(operation: OperationDefinition, input: R
     return value;
   }
   const fields = { ...input };
+  if (["createUserAction", "updateUserAction"].includes(operation.id)) {
+    // The UI calls members developers; keep the persisted permission value canonical.
+    const role = (value: unknown) => value === "developer" ? "member" : value;
+    fields.roles = Array.isArray(fields.roles) ? fields.roles.map(role) : role(fields.roles);
+  }
   if (operation.id === "updateProjectAction") {
     if (fields.memberIds !== undefined && (fields.addMemberIds !== undefined || fields.removeMemberIds !== undefined)) {
       issues.push({ field: "memberIds", message: "Choose either an explicit full member-list replacement or additions/removals. Do not combine them or guess which instruction takes priority." });
