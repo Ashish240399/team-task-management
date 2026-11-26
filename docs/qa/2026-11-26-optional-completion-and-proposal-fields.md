@@ -22,3 +22,9 @@ Used the actual local Next.js app, real authentication and server actions, and a
 7. Approved the reason-free task proposal from Approvals. Approval succeeded and the queue became empty.
 
 The browser reported an existing invalid `<div>` nesting inside a `<p>` on My work's StatCard/Progress rendering. That component is unchanged by this fix; the warning did not prevent the tested flows. Production deployment behavior was not tested.
+
+## Deployment follow-up
+
+Vercel blocked the first `dev` and `main` deployments before building and linked to its account/commit-author configuration guidance. The commits used a machine-local email, which is the likely attribution issue. The last successful production commit at the time of inspection was `ff07c87`.
+
+The fixes are already merged into `main`. Merge this documentation follow-up from `dev` using GitHub's **Create a merge commit** option while signed in as the repository owner to trigger a fresh production deployment with a GitHub-attributed merge commit. Verify that the resulting Vercel deployment reaches **Ready** before treating the changes as live.
