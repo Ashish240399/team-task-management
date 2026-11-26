@@ -424,17 +424,46 @@ describe("reviewing explicitly cleared fields", () => {
 describe("single role input compatibility", () => {
   function userCommands(operationId: "createUserAction" | "updateUserAction") {
     const create = operationId === "createUserAction";
+    const execute = vi.fn<(input: Record<string, unknown>) => Promise<{ ok: true; data: undefined }>>(async () => { writes++; return { ok: true, data: undefined }; });
     const operation = defineOperation({ id: operationId, title: "Save teammate",
       schema: create ? userSchema.strict() : userUpdateSchema.extend({ userId: z.string() }).strict(),
       ...(create ? { mode: "secure" as const, secretFields: ["password"] } : {}),
-      execute: async () => { writes++; return { ok: true, data: undefined }; },
+      execute,
     });
     const commands = createCommandService({ identity, authorize, repository: repo,
       context: { hydrate: async (_operation, fields) => fields, inspect: async () => ({ fingerprint, labels: {} }) },
       operations: [operation],
     });
-    return { commands, operation, fields: create ? { name: "Ana", username: "ana" } : { userId: conversationId, name: "Ana" } };
+    return { commands, operation, execute, fields: create ? { name: "Ana", username: "ana" } : { userId: conversationId, name: "Ana" } };
   }
+
+  describe.each(["createUserAction", "updateUserAction"] as const)("%s developer role", operationId => {
+    it.each([
+      { roles: "developer", expected: ["member"] },
+      { roles: ["developer"], expected: ["member"] },
+      { roles: ["developer", "qa"], expected: ["member", "qa"] },
+    ])("prepares and confirms $roles using the stored role", async ({ roles, expected }) => {
+      const { commands, fields, execute } = userCommands(operationId);
+      const draft = await commands.prepare(conversationId, operationId, { ...fields, roles });
+      expect(draft).toMatchObject({ status: "ready", missing: [], fields: { ...fields, roles: expected } });
+      expect(draft.secretFields).toEqual(operationId === "createUserAction" ? ["password"] : []);
+      expect(writes).toBe(0);
+      const result = await commands.confirm(conversationId, draft.id, draft.revision, operationId === "createUserAction" ? { password: "secure-password" } : {});
+      expect(result.command.status).toBe("succeeded");
+      expect(execute).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ ...fields, roles: expected }));
+    });
+
+    it.each([
+      { roles: ["admin"] }, { roles: ["developer", "admin"] }, { roles: ["manager"] }, { roles: [] },
+    ])("asks for a valid role without exposing enum errors: $roles", async ({ roles }) => {
+      const { commands, fields } = userCommands(operationId);
+      const draft = await commands.prepare(conversationId, operationId, { ...fields, roles });
+      expect(draft.status).toBe("needs_input");
+      expect(draft.missing).toEqual([{ field: "roles", message: "Choose Developer, QA tester, or both." }]);
+      await expect(commands.confirm(conversationId, draft.id, draft.revision)).rejects.toThrow(/incomplete/i);
+      expect(writes).toBe(0);
+    });
+  });
 
   it.each(["createUserAction", "updateUserAction"] as const)("%s accepts a recognized single role without asking about arrays", async operationId => {
     const { commands, fields } = userCommands(operationId);

@@ -52,12 +52,14 @@ function validation(operation: OperationDefinition, fields: Record<string, unkno
   const placeholders = Object.fromEntries(operation.secretFields.map(key => [key, "secure-input-placeholder-123456"]));
   const parsed = operation.schema.safeParse({ ...fields, ...placeholders });
   const issues = parsed.success ? [] : parsed.error.issues.filter(issue => !operation.secretFields.includes(String(issue.path[0])));
-  const missing = issues.map(issue => {
+  const invalidRoles = ["createUserAction", "updateUserAction"].includes(operation.id) && issues.some(issue => issue.path[0] === "roles");
+  const missing = issues.filter(issue => !invalidRoles || issue.path[0] !== "roles").map(issue => {
     const value = issue.path.reduce<unknown>((value, key) => value && typeof value === "object" ? (value as Record<PropertyKey, unknown>)[key] : undefined, fields);
     const key = String(issue.path.at(-1) ?? "input");
     const label = referenceField(key)?.label ?? (key === "commitIndex" ? "existing commit link to correct" : labelFor(key));
     return { field: issue.path.join(".") || "input", message: issue.code === "custom" ? issue.message : value === undefined && issue.path.length ? `What is the ${label}${issue.path.length > 1 ? ` (${issue.path.slice(0, -1).join(".")})` : ""}?` : `${label}: ${issue.message}` };
   });
+  if (invalidRoles) missing.push({ field: "roles", message: "Choose Developer, QA tester, or both." });
   const normalized = Object.fromEntries(Object.entries(parsed.success ? parsed.data : fields).filter(([key]) => key in operation.schema.shape && !operation.secretFields.includes(key)));
   return { missing, fields: normalized };
 }
