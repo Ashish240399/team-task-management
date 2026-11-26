@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { expect, it, vi } from "vitest";
 const m = vi.hoisted(() => ({ collection: vi.fn(), current: vi.fn(async (): Promise<{ id: string; isAdmin: boolean } | null> => ({ id: "admin", isAdmin: true })) }));
-vi.mock("mongoose", () => ({ default: { connection: { db: { listCollections: () => ({ toArray: async () => ["users", "projects", "sessions", "pushsubscriptions", "assistantconversations", "assistantratelimits", "assistantcheckpoints"].map(name => ({ name })) }), collection: m.collection } } } }));
+vi.mock("mongoose", () => ({ default: { connection: { db: { listCollections: () => ({ toArray: async () => ["users", "projects", "sessions", "pushsubscriptions", "assistantconversations", "assistantratelimits", "assistantcheckpoints", "taskimportdrafts"].map(name => ({ name })) }), collection: m.collection } } } }));
 vi.mock("@/server/db", () => ({ connectDb: vi.fn() }));
 vi.mock("@/server/auth", () => ({ getCurrentUser: m.current }));
 vi.mock("@/server/audit", () => ({ audit: vi.fn() }));

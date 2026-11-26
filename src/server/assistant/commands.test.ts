@@ -484,3 +484,12 @@ it.each(["confirm", "repeat", "switch"])("recovers a legacy minimized command wh
     expect(await commands.prepare(conversationId, operation, {})).toMatchObject({ operation, status: "ready", fields: {} });
   }
 });
+
+it("discards normalized import drafts when cancelling an uploaded XLSX command in chat", async () => {
+  let retainedRows = ["private task description"];
+  const commands = createCommandService({ identity, authorize, repository: repo, context: { hydrate: async (_op, fields) => fields, inspect: async () => ({ fingerprint, labels: {} }) }, operations: [defineOperation({ id: "importTasksFromXlsx", title: "Import tasks from XLSX", schema: z.object({ projectId: z.string() }), mode: "browser", browser: "xlsx" })], cancelBrowser: async () => { retainedRows = []; } });
+  const preview = await commands.prepare(conversationId, "importTasksFromXlsx", { projectId: conversationId });
+  const waiting = (await commands.confirm(conversationId, preview.id, preview.revision)).command;
+  const cancelled = await commands.cancel(conversationId, waiting.id, waiting.revision);
+  expect(cancelled.status).toBe("cancelled"); expect(retainedRows).toEqual([]);
+});

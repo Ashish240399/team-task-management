@@ -73,6 +73,7 @@ const changes = z.array(z.discriminatedUnion("kind", [
 ])).min(1, "Add at least one change");
 
 export const projectOperations: OperationDefinition[] = [
+  defineOperation({ id: "importTasksFromXlsx", title: "Import tasks from XLSX", schema: z.object({ projectId: recordId }).strict(), mode: "browser", browser: "xlsx" }),
   defineOperation({
     id: "createProjectAction", title: "Create project", schema: projectSchema.strict(), execute: input => createProjectAction(input),
     resultHref: (_input, data) => {

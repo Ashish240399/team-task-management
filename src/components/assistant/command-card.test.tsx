@@ -321,3 +321,9 @@ describe("ephemeral sensitive results", () => {
     expect(close).toHaveBeenCalledTimes(1);
   });
 });
+
+it("hosts the XLSX upload control inside a reviewed Assistant command", () => {
+  render(<CommandCard command={preview({ operation: "importTasksFromXlsx", title: "Import tasks from XLSX", status: "awaiting_browser", browser: "xlsx", fields: { projectId: "aaaaaaaaaaaaaaaaaaaaaaaa" } })} conversationId="bbbbbbbbbbbbbbbbbbbbbbbb" onDecision={vi.fn()} />);
+  expect(screen.getByLabelText("Task workbook (.xlsx)")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Download backup" })).not.toBeInTheDocument();
+});
