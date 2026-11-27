@@ -134,7 +134,7 @@ function ItemBody({ d, me, reload }: { d: Detail; me: string; reload: () => Prom
 
       {/* Header */}
       <header className="space-y-3 border-b pb-5">
-        <div className="flex flex-wrap items-start gap-3">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-start">
           <div className="min-w-0 flex-1 space-y-2">
             <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{item.type}</p>
             <h1 className="text-2xl font-semibold leading-tight tracking-tight [overflow-wrap:anywhere]">{item.title}</h1>
@@ -150,9 +150,11 @@ function ItemBody({ d, me, reload }: { d: Detail; me: string; reload: () => Prom
               {item.type === "subtask" && "Task "}requested by <b className="font-medium text-foreground">{item.requestedBy}</b> · {fmtDateTime(item.requestedAt)} · {ORIGIN_LABEL[item.origin]}
             </p>}
           </div>
-          {d.can.admin && <Button variant="outline" size="sm" onClick={() => setEdit(true)}><Pencil />Edit</Button>}
-          {d.can.reschedule && sprint && <ItemDatesButton item={item} sprint={sprint} onDone={reload} requiresApproval={!d.can.admin} />}
-          {d.can.admin && <DeleteControl target={{ kind: item.type, id: item.id, name: item.title, projectId: item.projectId, parentId: item.parentId }} />}
+          <div className="flex flex-wrap gap-2 lg:shrink-0">
+            {d.can.admin && <Button variant="outline" size="sm" onClick={() => setEdit(true)}><Pencil />Edit</Button>}
+            {d.can.reschedule && sprint && <ItemDatesButton item={item} sprint={sprint} onDone={reload} requiresApproval={!d.can.admin} />}
+            {d.can.admin && <DeleteControl target={{ kind: item.type, id: item.id, name: item.title, projectId: item.projectId, parentId: item.parentId }} />}
+          </div>
         </div>
         <ItemActions item={item} can={d.can} size="lg" />
         {item.isProposed && d.can.admin && <ProposalReview proposal={{ ...item, request: item.proposalRequest, ...d.proposalContext, workingDates: sprint?.workingDates, allocation: sprint }} onDone={reload} />}
