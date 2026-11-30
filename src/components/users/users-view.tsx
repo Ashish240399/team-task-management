@@ -25,16 +25,16 @@ import { copyText } from "@/lib/clipboard";
 type U = Awaited<ReturnType<typeof usersAdmin>>[number];
 const USERNAME_RE = /^[a-z0-9._-]{3,32}$/;
 
-export function UsersView({ users, me }: { users: U[]; me: string }) {
+export function UsersView({ users, me, readOnly = false }: { users: U[]; me: string; readOnly?: boolean }) {
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<U | null>(null);
   const [resetting, setResetting] = useState<U | null>(null);
   const [ownAccount, setOwnAccount] = useState<string | null>(null);
   return (
     <>
-      <div className="mb-4 flex justify-end"><Button onClick={() => setCreating(true)}><UserPlus />Add person</Button></div>
+      {!readOnly && <div className="mb-4 flex justify-end"><Button onClick={() => setCreating(true)}><UserPlus />Add person</Button></div>}
       <div className="grid gap-3 md:grid-cols-2">
-        {users.map((u) => <UserCard key={u.id} u={u} me={me} onEdit={() => setEditing(u)} onReset={() => setResetting(u)} onChangeOwn={() => setOwnAccount(u.username)} />)}
+        {users.map((u) => <UserCard key={u.id} u={u} me={me} readOnly={readOnly} onEdit={() => setEditing(u)} onReset={() => setResetting(u)} onChangeOwn={() => setOwnAccount(u.username)} />)}
       </div>
       {creating && <UserDialog onClose={() => setCreating(false)} />}
       {editing && <UserDialog user={editing} onClose={() => setEditing(null)} />}
@@ -44,7 +44,7 @@ export function UsersView({ users, me }: { users: U[]; me: string }) {
   );
 }
 
-function UserCard({ u, me, onEdit, onReset, onChangeOwn }: { u: U; me: string; onEdit: () => void; onReset: () => void; onChangeOwn: () => void }) {
+function UserCard({ u, me, onEdit, onReset, onChangeOwn, readOnly }: { u: U; me: string; readOnly: boolean; onEdit: () => void; onReset: () => void; onChangeOwn: () => void }) {
   const [pw, setPw] = useState<string | null>(null);
   const { run, isBusy, busy } = useBusy();
   const isAdmin = u.roles.includes("admin");
@@ -89,13 +89,13 @@ function UserCard({ u, me, onEdit, onReset, onChangeOwn }: { u: U; me: string; o
         <div className="min-w-0 flex-1">
           {isAdmin ? <p className="truncate font-medium">{u.name}</p> : <Link href={`/users/${u.id}`} className="block truncate font-medium hover:underline">{u.name}</Link>}
           <div className="mt-1 flex flex-wrap gap-1">
-            {u.roles.map((r) => <Badge key={r} variant={r === "admin" ? "default" : "outline"} className="capitalize">{r === "qa" ? "QA" : r}</Badge>)}
+            {u.roles.map((r) => <Badge key={r} variant={r === "admin" ? "default" : "outline"} className="capitalize">{r === "qa" ? "QA" : r === "product_manager" ? "Product Manager (read-only)" : r}</Badge>)}
             {!u.isActive && <Badge variant="destructive">Deactivated</Badge>}
             {u.locked && <Badge variant="destructive"><Lock />Locked</Badge>}
           </div>
         </div>
-        {isAdmin && u.id === me && <Button variant="outline" size="sm" onClick={onChangeOwn}><KeyRound />Change password</Button>}
-        {!isAdmin && (
+        {!readOnly && isAdmin && u.id === me && <Button variant="outline" size="sm" onClick={onChangeOwn}><KeyRound />Change password</Button>}
+        {!readOnly && !isAdmin && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label={`Actions for ${u.name}`}><MoreHorizontal /></Button></DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-52">
@@ -122,14 +122,14 @@ function UserCard({ u, me, onEdit, onReset, onChangeOwn }: { u: U; me: string; o
         <div className="flex items-center gap-2">
           <span className="w-20 text-xs text-muted-foreground">Username</span>
           <code className="flex-1 truncate font-mono">{u.username}</code>
-          <Button variant="ghost" size="icon-sm" aria-label="Copy username" onClick={() => copy(u.username, "Username")}><Copy /></Button>
+          {!readOnly && <Button variant="ghost" size="icon-sm" aria-label="Copy username" onClick={() => copy(u.username, "Username")}><Copy /></Button>}
         </div>
-        <div className="flex items-center gap-2">
+        {!readOnly && <div className="flex items-center gap-2">
           <span className="w-20 text-xs text-muted-foreground">Password</span>
           <code className="flex-1 truncate font-mono">{pw ?? "••••••••••••"}</code>
           <Button variant="ghost" size="icon-sm" aria-label={pw ? "Hide password" : "Reveal password"} disabled={busy} loading={isBusy("reveal")} onClick={reveal}>{pw ? <EyeOff /> : <Eye />}</Button>
           <Button variant="ghost" size="icon-sm" aria-label="Copy password" disabled={busy} loading={isBusy("copy")} onClick={copyPw}><Copy /></Button>
-        </div>
+        </div>}
       </div>
 
       {!isAdmin && (
@@ -165,13 +165,13 @@ function UserDialog({ user, onClose }: { user?: U; onClose: () => void }) {
     username: user?.username ?? "",
     email: user?.email ?? "",
     phone: user?.phone ?? "",
-    roles: (user?.roles.filter((r) => r !== "admin") ?? ["member"]) as ("member" | "qa")[],
+    roles: (user?.roles.filter((r) => r !== "admin") ?? ["member"]) as ("member" | "qa" | "product_manager")[],
     password: "",
     capacityHoursPerDay: user?.capacityHoursPerDay ?? 8,
   });
   const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
   const gen = () => startGen(async () => { const r = await generatePasswordAction(); if (r.ok) set({ password: r.data }); });
-  const toggleRole = (r: "member" | "qa", on: boolean) => set({ roles: on ? [...new Set([...f.roles, r])] : f.roles.filter((x) => x !== r) });
+  const toggleRole = (r: "member" | "qa" | "product_manager", on: boolean) => set({ roles: on ? r === "product_manager" ? [r] : [...new Set([...f.roles.filter(role => role !== "product_manager"), r])] : f.roles.filter((x) => x !== r) });
 
   const submit = () =>
     start(async () => {
@@ -208,10 +208,10 @@ function UserDialog({ user, onClose }: { user?: U; onClose: () => void }) {
         <div className="space-y-2">
           <Label>Roles</Label>
           <div className="grid grid-cols-2 gap-2">
-            {(["member", "qa"] as const).map((r) => (
+            {(["member", "qa", "product_manager"] as const).map((r) => (
               <Label key={r} className="flex items-center gap-2 rounded-lg border p-3 font-normal">
                 <Checkbox checked={f.roles.includes(r)} onCheckedChange={(c) => toggleRole(r, c === true)} />
-                {r === "member" ? "Developer / member" : "QA tester"}
+                {r === "member" ? "Developer / member" : r === "qa" ? "QA tester" : "Product Manager (read-only)"}
               </Label>
             ))}
           </div>

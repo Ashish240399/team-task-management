@@ -1,0 +1,23 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+vi.hoisted(() => { vi.stubEnv("NEXT_PUBLIC_VAPID_PUBLIC_KEY", "AAAA"); });
+vi.mock("next/navigation", () => ({ usePathname: () => "/dashboard" }));
+vi.mock("@/app/actions/notifications", () => ({ unreadCountAction: vi.fn() }));
+vi.mock("@/app/actions/auth", () => ({ logoutAction: vi.fn() }));
+vi.mock("@/app/actions/admin", () => ({ savePushSubscriptionAction: vi.fn(), deletePushSubscriptionAction: vi.fn() }));
+vi.mock("./account-dialog", () => ({ AccountDialog: () => null }));
+vi.mock("@/components/work/timer-bar", () => ({ TimerBar: () => null }));
+vi.mock("./link-pending", () => ({ LinkIcon: () => null }));
+import { AppShell } from "./app-shell";
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+it("does not offer push subscriptions or credentials in the PM account menu", async () => {
+  vi.stubGlobal("PushManager", class {});
+  Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: { ready: Promise.resolve({ pushManager: { getSubscription: async () => null } }) } });
+  render(<AppShell me={{ name: "PM", username: "pm", roles: ["product_manager"], isAdmin: false, isQa: false }} unread={0}>Dashboard</AppShell>);
+  await userEvent.click(screen.getByRole("button", { name: "Account menu" }));
+  expect(screen.getByRole("menuitem", { name: "Log out" })).toBeInTheDocument();
+  expect(screen.queryByText("Push notifications")).not.toBeInTheDocument();
+  expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+  expect(screen.queryByRole("menuitem", { name: /Change password|My login/ })).not.toBeInTheDocument();
+});

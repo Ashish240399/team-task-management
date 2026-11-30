@@ -1,3 +1,4 @@
+import { canViewAll } from "@/lib/domain/permissions";
 import Link from "next/link";
 import { requireUser } from "@/server/auth";
 import { timesheet } from "@/server/insights";
@@ -15,12 +16,12 @@ export default async function TimesheetPage({ searchParams }: { searchParams: Pr
   const ts = await timesheet(me, r.from, r.to, sp.user);
   return (
     <>
-      <PageHeader title={me.isAdmin ? "Timesheet" : "My timesheet"} subtitle="Worked hours per day from the timer and approved manual entries. Short days are highlighted." />
+      <PageHeader title={canViewAll(me) ? "Timesheet" : "My timesheet"} subtitle="Worked hours per day from the timer and approved manual entries. Short days are highlighted." />
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <DateRangePicker from={r.from} to={r.to} today={r.today} />
-        {sp.user && me.isAdmin && <Link href={`/reports/timesheet?from=${r.from}&to=${r.to}`} className="text-sm font-medium text-primary hover:underline">Show everyone</Link>}
+        {sp.user && canViewAll(me) && <Link href={`/reports/timesheet?from=${r.from}&to=${r.to}`} className="text-sm font-medium text-primary hover:underline">Show everyone</Link>}
       </div>
-      <TimesheetView ts={ts} isAdmin={me.isAdmin} />
+      <TimesheetView ts={ts} isAdmin={canViewAll(me)} />
     </>
   );
 }

@@ -1,4 +1,5 @@
 import "server-only";
+import { canViewAll, isReadOnly } from "@/lib/domain/permissions";
 import { FINISHED, deriveParentStatus, isFinished } from "@/lib/domain/workflow";
 import { Types } from "mongoose";
 import { connectDb } from "./db";
@@ -157,19 +158,19 @@ async function toRows(items: Record<string, unknown>[], viewer?: CurrentUser): P
     const projectDate = project?.startDate ? new Date(project.startDate) : null;
     const executionBlockedReason = executionBlock(project ? { status: project.status, archived: project.archived, startDate: projectDate && Number.isFinite(projectDate.getTime()) ? projectDate.toISOString().slice(0, 10) : "" } : null, sprint ?? null, workDateOf(new Date(), settings.timezone), !!i.isProposed);
     const visibleItem = serialize<ItemRow>(i) as ItemRow & { proposalDecision?: unknown; originalPlan?: unknown };
-    if (viewer && !viewer.isAdmin && !viewer.isQa) { delete visibleItem.proposalDecision; delete visibleItem.originalPlan; }
+    if (viewer && !canViewAll(viewer) && !viewer.isQa) { delete visibleItem.proposalDecision; delete visibleItem.originalPlan; }
     const m = mins.get(String(i._id));
     const parent = i.parentId ? parentOf.get(String(i.parentId)) : null;
     const parentAccessible = !parent || !viewer || canViewItem(viewer, { assigneeId: parent.assigneeId?.toString() });
     const req = parentAccessible ? originFor(i as Parameters<typeof originFor>[0], parent as Parameters<typeof originFor>[1], admin) : { origin: "original" as const, requestedBy: "", requestedAt: new Date(i.createdAt as Date).toISOString() };
     const children = parents.filter((p) => String(p.parentId) === String(i._id) && (!viewer || canViewItem(viewer, { assigneeId: p.assigneeId?.toString() })));
     const parentSchedule = parentSet.has(String(i._id)) ? rollupSchedule(children) : null;
-    return { ...visibleItem, ...req, executionBlockedReason, parentTitle: parent?.title ?? null, parentAccessible, ...(parentSchedule ? { status: children.length ? deriveParentStatus(children.map((c) => c.status as Status)) : "todo" as Status, plannedStartDate: parentSchedule.plannedStartDate, plannedFinishDate: parentSchedule.plannedFinishDate, estimateHours: children.reduce((sum, c) => sum + (c.estimateHours ?? 0), 0) } : {}), blockedByItemIds: viewer && !viewer.isAdmin && !viewer.isQa ? [] : serialize<string[]>(i.blockedByItemIds ?? []), hasHiddenBlockers: !!(viewer && !viewer.isAdmin && !viewer.isQa && (i.blockedByItemIds as unknown[] | undefined)?.length), sprintName: sprints.find((s) => String(s._id) === String(i.sprintId))?.name ?? null, issues: issuesOf(String(i._id)), loggedMin: m ? m.dev + m.rework : 0, hasSubtasks: parentSet.has(String(i._id)) };
+    return { ...visibleItem, ...req, executionBlockedReason, parentTitle: parent?.title ?? null, parentAccessible, ...(parentSchedule ? { status: children.length ? deriveParentStatus(children.map((c) => c.status as Status)) : "todo" as Status, plannedStartDate: parentSchedule.plannedStartDate, plannedFinishDate: parentSchedule.plannedFinishDate, estimateHours: children.reduce((sum, c) => sum + (c.estimateHours ?? 0), 0) } : {}), blockedByItemIds: viewer && !canViewAll(viewer) && !viewer.isQa ? [] : serialize<string[]>(i.blockedByItemIds ?? []), hasHiddenBlockers: !!(viewer && !canViewAll(viewer) && !viewer.isQa && (i.blockedByItemIds as unknown[] | undefined)?.length), sprintName: sprints.find((s) => String(s._id) === String(i.sprintId))?.name ?? null, issues: issuesOf(String(i._id)), loggedMin: m ? m.dev + m.rework : 0, hasSubtasks: parentSet.has(String(i._id)) };
   });
 }
 
 async function projectIdsFor(user: CurrentUser) {
-  const filter = user.isAdmin ? { archived: false } : { memberIds: new Types.ObjectId(user.id), archived: false };
+  const filter = canViewAll(user) ? { archived: false } : { memberIds: new Types.ObjectId(user.id), archived: false };
   return (await Project.find(filter, { _id: 1 }).lean()).map((p) => p._id);
 }
 
@@ -189,6 +190,8 @@ export type RunningTimer = { itemId: string; title: string; projectId: string; p
 export type RunningTimers = NonNullable<RunningTimer>[];
 
 export async function runningTimers(user: CurrentUser): Promise<RunningTimers> {
+  // Reading a PM page must never auto-pause historical timers through getRunningLogs.
+  if (isReadOnly(user)) return [];
   await connectDb();
   const logs = await getRunningLogs(user.id);
   return Promise.all(logs.map(async (log) => {
@@ -305,16 +308,16 @@ export async function qaHome(user: CurrentUser) {
   // Perf: independent lookups run together.
   const [projectIds, failedSubs] = await Promise.all([
     projectIdsFor(user),
-    Submission.find({ "qa.userId": new Types.ObjectId(user.id), "qa.result": "fail" }).sort({ "qa.at": -1 }).limit(10).lean(),
+    Submission.find({ ...(!isReadOnly(user) ? { "qa.userId": new Types.ObjectId(user.id) } : {}), "qa.result": "fail" }).sort({ "qa.at": -1 }).limit(10).lean(),
   ]);
   const [ready, inQa, failedItems] = await Promise.all([
     WorkItem.find({ projectId: { $in: projectIds }, status: "ready_for_qa" }).sort({ updatedAt: 1 }).lean(),
-    WorkItem.find({ projectId: { $in: projectIds }, status: "in_qa", ...(user.isAdmin ? {} : { qaUserId: user.id }) }).lean(),
+    WorkItem.find({ projectId: { $in: projectIds }, status: "in_qa", ...(canViewAll(user) ? {} : { qaUserId: user.id }) }).lean(),
     WorkItem.find({ _id: { $in: failedSubs.map((s) => s.workItemId) }, projectId: { $in: projectIds } }).lean(),
   ]);
   const rowsOf = async (docs: Record<string, unknown>[]) => withProjectInfo(await toRows(docs));
   const [devs, readyRows, inQaRows, failedRows] = await Promise.all([developerIdsOf(ready.map((r) => r._id)), rowsOf(ready), rowsOf(inQa), rowsOf(failedItems)]);
-  const queue = readyRows.filter((r) => canQaItem(user, { ...r, developerIds: devs.get(r.id) ?? [] }));
+  const queue = readyRows.filter((r) => isReadOnly(user) || canQaItem(user, { ...r, developerIds: devs.get(r.id) ?? [] }));
   return {
     queue,
     inQa: inQaRows,
@@ -349,14 +352,14 @@ export type ProjectCard = {
 /** Perf: cached per request (the project page and dashboard both ask), and independent queries run together. */
 export const projectCards = cache(async (user: CurrentUser): Promise<ProjectCard[]> => {
   await connectDb();
-  const filter = user.isAdmin ? { archived: false } : { memberIds: new Types.ObjectId(user.id), archived: false };
+  const filter = canViewAll(user) ? { archived: false } : { memberIds: new Types.ObjectId(user.id), archived: false };
   const [projects, proj] = await Promise.all([Project.find(filter).sort({ deadline: 1 }).lean(), getProjection()]);
   const ids = projects.map((p) => p._id);
   const items = await WorkItem.find({ projectId: { $in: ids }, isProposed: false, ...itemVisibilityFilter(user) }, { projectId: 1, parentId: 1, estimateHours: 1, status: 1 }).lean();
   const [leaves, deps] = await Promise.all([
     approvedLeafItems(items),
     Dependency.aggregate<{ _id: Types.ObjectId; n: number }>([
-      { $match: { projectId: { $in: ids }, status: { $ne: "resolved" }, ...(!user.isAdmin && !user.isQa ? { workItemId: { $in: items.map((i) => i._id) } } : {}) } },
+      { $match: { projectId: { $in: ids }, status: { $ne: "resolved" }, ...(!canViewAll(user) && !user.isQa ? { workItemId: { $in: items.map((i) => i._id) } } : {}) } },
       { $group: { _id: "$projectId", n: { $sum: 1 } } },
     ]),
   ]);
@@ -366,7 +369,7 @@ export const projectCards = cache(async (user: CurrentUser): Promise<ProjectCard
     const mine = leaves.filter((l) => l.projectId.equals(p._id));
     const m = (i: (typeof mine)[number]) => mins.get(i._id.toString());
     const finish = mine.map((i) => proj.items[String(i._id)]?.finish).filter((d): d is string => !!d).sort().at(-1) ?? null;
-    const scoped = !user.isAdmin && !user.isQa;
+    const scoped = !canViewAll(user) && !user.isQa;
     return {
       ...serialize<ProjectCard>({ ...p, dateHistory: undefined }),
       estimateHours: mine.reduce((s, i) => s + (i.estimateHours ?? 0), 0),
@@ -407,7 +410,7 @@ export async function projectDetail(user: CurrentUser, id: string) {
     sprints,
     calendar: { workDays: settings.defaultWorkDays, holidays: holidays.map((h) => ({ from: h.from, to: h.to })) },
     members: serialize<UserLite[]>(members),
-    requesters: user.isAdmin ? await knownRequesters() : [],
+    requesters: canViewAll(user) ? await knownRequesters() : [],
     adminName: admin,
   };
 }
@@ -423,7 +426,7 @@ export async function itemDetail(user: CurrentUser, id: string) {
   const [subtasks, submissions, deps, comments, acts, logs, parent] = await Promise.all([
     WorkItem.find({ parentId: item._id, ...itemVisibilityFilter(user) }).sort({ createdAt: 1 }).lean(),
     Submission.find({ workItemId: item._id }).sort({ number: -1 }).lean(),
-    depRows({ workItemId: item._id, ...(!user.isAdmin && !user.isQa ? { $or: [{ requesterId: user.id }, { providerId: user.id }] } : {}) }),
+    depRows({ workItemId: item._id, ...(!canViewAll(user) && !user.isQa ? { $or: [{ requesterId: user.id }, { providerId: user.id }] } : {}) }),
     Comment.find({ workItemId: item._id }).sort({ createdAt: 1 }).lean(),
     Activity.find({ workItemId: item._id }).sort({ createdAt: -1 }).limit(100).lean(),
     TimeLog.find({ workItemId: item._id, approvalStatus: "approved" }).sort({ startedAt: -1 }).lean(),
@@ -448,15 +451,15 @@ export async function itemDetail(user: CurrentUser, id: string) {
     toRows([item], user),
     toRows(subtasks, user),
     getProjection(),
-    user.isAdmin ? WorkItem.find({ projectId: item.projectId, _id: { $ne: item._id }, isProposed: false }, { title: 1, status: 1, parentId: 1 }).sort({ createdAt: 1 }).lean() : Promise.resolve([]),
+    canViewAll(user) ? WorkItem.find({ projectId: item.projectId, _id: { $ne: item._id }, isProposed: false }, { title: 1, status: 1, parentId: 1 }).sort({ createdAt: 1 }).lean() : Promise.resolve([]),
     WorkItem.find({ _id: { $in: item.blockedByItemIds ?? [] }, ...itemVisibilityFilter(user) }, { title: 1, status: 1 }).lean(),
-    user.isAdmin ? allUsersLite() : Promise.resolve(serialize<UserLite[]>(members)),
-    user.isAdmin ? knownRequesters() : Promise.resolve([] as string[]),
+    canViewAll(user) ? allUsersLite() : Promise.resolve(serialize<UserLite[]>(members)),
+    canViewAll(user) ? knownRequesters() : Promise.resolve([] as string[]),
     adminName(),
     issueViews({ workItemId: item._id }),
   ]);
   const visibleActivity = acts.map((entry) => {
-    if (user.isAdmin || user.isQa || String(entry.actorId) === user.id) return entry;
+    if (canViewAll(user) || user.isQa || String(entry.actorId) === user.id) return entry;
     let text = entry.text;
     // Activity belongs to this authorized item. Only cross-item references need masking.
     const proposed = /^proposed a subtask "([\s\S]*)"$/.exec(text);
@@ -476,7 +479,7 @@ export async function itemDetail(user: CurrentUser, id: string) {
     item: { ...row, hasHiddenBlockers: (item.blockedByItemIds?.length ?? 0) > blockers.length, parentTitle: parent?.title ?? null, projectCode: project.code, projectName: project.name },
     subtasks: subtaskRows,
     sprints: await projectSprints(item.projectId),
-    proposalContext: user.isAdmin && item.isProposed ? await proposalContext(item.parentId, item.assigneeId) : null,
+    proposalContext: canViewAll(user) && item.isProposed ? await proposalContext(item.parentId, item.assigneeId) : null,
     submissions: serialize<SubmissionView[]>(submissions),
     dependencies: deps,
     comments: serialize<{ id: string; authorId: string; body: string; createdAt: string; editedAt?: string | null }[]>(comments),
@@ -495,16 +498,17 @@ export async function itemDetail(user: CurrentUser, id: string) {
     projectItems: siblings.filter((x) => !x.parentId?.equals(item._id) && !(item.parentId && x._id.equals(item.parentId))).map((x) => ({ id: x._id.toString(), title: x.title, isSubtask: !!x.parentId })),
     issues,
     can: {
+      readOnly: isReadOnly(user),
       reschedule: !item.dateChangeRequest && !item.isProposed && !row.hasSubtasks && !isFinished(item.status) && (canWorkOnItem(user, { assigneeId }) || (canDevelop(user) && !assigneeId)),
       fixIssues: !row.executionBlockedReason && canWorkOnItem(user, { assigneeId }) && ["qa_failed", "in_progress", "paused"].includes(item.status),
-      qaIssues: !row.executionBlockedReason && qaTimerActive && canQaItem(user, qaSubj) && (user.isAdmin || item.qaUserId?.toString() === user.id),
-      logIssue: !row.executionBlockedReason && qaTimerActive && canQaItem(user, qaSubj) && (user.isAdmin || item.qaUserId?.toString() === user.id),
+      qaIssues: !row.executionBlockedReason && qaTimerActive && canQaItem(user, qaSubj) && (canViewAll(user) || item.qaUserId?.toString() === user.id),
+      logIssue: !row.executionBlockedReason && qaTimerActive && canQaItem(user, qaSubj) && (canViewAll(user) || item.qaUserId?.toString() === user.id),
       work: canWorkOnItem(user, { assigneeId }) || canTakeItem(user, { assigneeId, status: item.status, isProposed: item.isProposed }),
       raise: canWorkOnItem(user, { assigneeId }) && assigneeId === user.id,
       qa: canQaItem(user, qaSubj) && ["ready_for_qa", "ready_for_prod", "done"].includes(item.status) && item.submissionCount > 0,
-      recordQa: canQaItem(user, qaSubj) && item.status === "in_qa" && (user.isAdmin || item.qaUserId?.toString() === user.id),
+      recordQa: canQaItem(user, qaSubj) && item.status === "in_qa" && (canViewAll(user) || item.qaUserId?.toString() === user.id),
       admin: user.isAdmin,
-      propose: !user.isAdmin && !item.isProposed && item.type === "task" && canWorkOnItem(user, { assigneeId }),
+      propose: !canViewAll(user) && !item.isProposed && item.type === "task" && canWorkOnItem(user, { assigneeId }),
     },
   };
 }
@@ -526,9 +530,9 @@ export type SubmissionView = {
 export async function pageTitleFor(user: CurrentUser, kind: "project" | "user", id: string): Promise<string | null> {
   if (!Types.ObjectId.isValid(id)) return null;
   await connectDb();
-  if (kind === "user") return user.isAdmin ? ((await User.findById(id, { name: 1 }).lean())?.name ?? null) : null;
+  if (kind === "user") return canViewAll(user) ? ((await User.findById(id, { name: 1 }).lean())?.name ?? null) : null;
   const p = await Project.findById(id, { name: 1, memberIds: 1 }).lean();
-  if (!p || !(user.isAdmin || (p.memberIds ?? []).some((m: Types.ObjectId) => m.equals(user.id)))) return null;
+  if (!p || !(canViewAll(user) || (p.memberIds ?? []).some((m: Types.ObjectId) => m.equals(user.id)))) return null;
   return p.name;
 }
 
@@ -567,7 +571,7 @@ export async function adminDashboard(user: CurrentUser) {
     const active = timers.filter((row) => row.active);
     const doneMin = logs.reduce((total, log) => total + (log.endedAt ? log.durationMin : 0), 0);
     const todayMin = doneMin + timers.reduce((total, timer) => total + timer.accruedMin, 0);
-    if ((u.roles ?? []).includes("admin") && !logs.length && !active.length && todayMin === 0) return [];
+    if (((u.roles ?? []).includes("admin") || isReadOnly({ roles: u.roles ?? [] })) && !logs.length && !active.length && todayMin === 0) return [];
     const current = active.flatMap(({ timer }) => {
       const item = runItemsById.get(String(timer.workItemId));
       return item ? [{ itemId: String(item._id), projectId: String(item.projectId), title: item.title, kind: timer.kind, startedAt: timer.startedAt.toISOString() }] : [];
@@ -655,7 +659,7 @@ export async function usersAdmin() {
 // ── Reports ────────────────────────────────────────────
 export async function dailyWorkReport(user: CurrentUser, targetUserId: string, date: string) {
   await connectDb();
-  if (!user.isAdmin && targetUserId !== user.id) throw new UserError("You can only see your own reports.");
+  if (!canViewAll(user) && targetUserId !== user.id) throw new UserError("You can only see your own reports.");
   const target = await User.findById(targetUserId, { name: 1, capacityHoursPerDay: 1 }).lean();
   if (!target) throw new UserError("User not found.");
   const { timezone } = await getSettings();

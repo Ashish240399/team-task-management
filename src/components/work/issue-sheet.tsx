@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 type Can = { fixIssues: boolean; qaIssues: boolean; logIssue: boolean };
 type Props = {
   issues: IssueView[];
+  readOnly?: boolean;
   can: Can;
   busy?: string | null;
   onAction: (issueId: string, action: IssueAction, comment?: string) => void;
@@ -42,7 +43,7 @@ export function countsLine(statuses: IssueStatus[]) {
 }
 
 /** The task's bug sheet: who logged what and when, the developer's fix, QA's retest, and every comment. */
-export function IssueSheet({ issues, can, busy, onAction, onComment, onCreate, me, autoAdd }: Props) {
+export function IssueSheet({ issues, can, busy, onAction, onComment, onCreate, me, autoAdd, readOnly = false }: Props) {
   const [adding, setAdding] = useState(!!autoAdd && can.logIssue);
   const c = issueCounts(issues.map((i) => i.status));
   return (
@@ -55,7 +56,7 @@ export function IssueSheet({ issues, can, busy, onAction, onComment, onCreate, m
       </div>
       {adding && <NewIssue onCancel={() => setAdding(false)} onSave={async (v) => { if ((await onCreate(v)) !== false) setAdding(false); }} busy={busy === "create"} />}
       <ul className="space-y-2">
-        {issues.map((i) => <IssueRow key={i.id} i={i} can={can} me={me} busy={busy} onAction={onAction} onComment={onComment} />)}
+        {issues.map((i) => <IssueRow key={i.id} i={i} can={can} me={me} busy={busy} readOnly={readOnly} onAction={onAction} onComment={onComment} />)}
       </ul>
     </div>
   );
@@ -88,7 +89,7 @@ function NewIssue({ onSave, onCancel, busy }: { onSave: (v: { title: string; des
 
 type Pending = { kind: IssueAction | "comment"; label: string; prompt: string } | null;
 
-function IssueRow({ i, can, me, busy, onAction, onComment }: { i: IssueView; can: Can; me?: string; busy?: string | null; onAction: Props["onAction"]; onComment: Props["onComment"] }) {
+function IssueRow({ i, can, me, busy, onAction, onComment, readOnly }: { readOnly: boolean; i: IssueView; can: Can; me?: string; busy?: string | null; onAction: Props["onAction"]; onComment: Props["onComment"] }) {
   const ownFix = !!me && lastFixedBy(i.events) === me;
   const unresolved = i.status === "open" || i.status === "reopened";
   // Start expanded when the issue is waiting on you.
@@ -155,7 +156,7 @@ function IssueRow({ i, can, me, busy, onAction, onComment }: { i: IssueView; can
               {can.qaIssues && (unresolved || i.status === "fixed") && (
                 <Button size="sm" variant="ghost" onClick={() => ask({ kind: "notABug", label: "Not a bug", prompt: "Why isn't this a bug?" })}><XCircle />Not a bug</Button>
               )}
-              <Button size="sm" variant="ghost" onClick={() => ask({ kind: "comment", label: "Comment", prompt: "Comment" })}><MessageSquare />Comment</Button>
+              {!readOnly && <Button size="sm" variant="ghost" onClick={() => ask({ kind: "comment", label: "Comment", prompt: "Comment" })}><MessageSquare />Comment</Button>}
             </div>
           )}
         </div>

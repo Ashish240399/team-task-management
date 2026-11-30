@@ -46,7 +46,7 @@ type Plan = Awaited<ReturnType<typeof projectPlan>>;
 type Report = Awaited<ReturnType<typeof projectReport>>;
 type Proj = Plan["items"];
 
-export function ProjectView({ d, plan, report, users, me }: { d: D; plan: Plan; report: Report; users: UserLite[]; me: { id: string; isAdmin: boolean; isQa?: boolean } }) {
+export function ProjectView({ d, plan, report, users, me }: { d: D; plan: Plan; report: Report; users: UserLite[]; me: { id: string; isAdmin: boolean; isQa?: boolean; readOnly?: boolean } }) {
   const { project: p, stats } = d;
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -61,8 +61,8 @@ export function ProjectView({ d, plan, report, users, me }: { d: D; plan: Plan; 
   };
   const [tab, setTab] = useState("sprints");
   const taskView = ["sprints", "list", "board", "timeline"].includes(tab);
-  const isDeveloper = !me.isAdmin && !(me.isQa ?? d.members.find((m) => m.id === me.id)?.roles.includes("qa"));
-  const viewer = { ...me, canDevelop: me.isAdmin || canDevelop({ roles: d.members.find((member) => member.id === me.id)?.roles ?? [] }) };
+  const isDeveloper = !me.readOnly && !me.isAdmin && !(me.isQa ?? d.members.find((m) => m.id === me.id)?.roles.includes("qa"));
+  const viewer = { ...me, canDevelop: !me.readOnly && (me.isAdmin || canDevelop({ roles: d.members.find((member) => member.id === me.id)?.roles ?? [] })) };
   const filteredItems = useMemo(() => d.items.filter((i) => sprintFilter === "all" || i.sprintId === sprintFilter), [d.items, sprintFilter]);
   const tree = useMemo(() => buildTree(filteredItems), [filteredItems]);
   const [sprintDialog, setSprintDialog] = useState<SprintRow | "new" | null>(null);
@@ -149,7 +149,7 @@ export function ProjectView({ d, plan, report, users, me }: { d: D; plan: Plan; 
         </div>
       </div>
 
-      {!me.isAdmin && <p className="mb-3 text-xs text-muted-foreground">Task views and work totals show the assignments you can access.{viewer.canDevelop && " Tasks you create require admin approval before work can begin."}</p>}
+      {!me.isAdmin && !me.readOnly && <p className="mb-3 text-xs text-muted-foreground">Task views and work totals show the assignments you can access.{viewer.canDevelop && " Tasks you create require admin approval before work can begin."}</p>}
       <Tabs value={tab} onValueChange={setTab}>
         <div className="-mx-4 overflow-x-auto overflow-y-hidden px-4 md:mx-0 md:px-0">
           <TabsList>

@@ -1,6 +1,7 @@
+import { isReadOnly } from "@/lib/domain/permissions";
 import Link from "next/link";
 import { AlertTriangle, FolderPlus, Hand, ShieldAlert, Sparkles } from "lucide-react";
-import { requireAdminPage } from "@/server/auth";
+import { requireBusinessPage } from "@/server/auth";
 import { adminDashboard } from "@/server/queries";
 import { workloadNext2Weeks } from "@/server/insights";
 import { WorkloadBars } from "@/components/pages/workload-bars";
@@ -17,7 +18,7 @@ import { hoursLabel } from "@/lib/format";
 export const metadata = { title: "Dashboard" };
 
 export default async function DashboardPage() {
-  const me = await requireAdminPage();
+  const me = await requireBusinessPage();
   const [d, load] = await Promise.all([adminDashboard(me), workloadNext2Weeks()]);
   const risky = d.projects.filter((p) => p.status === "active" && (p.health === "at_risk" || p.health === "will_miss")).length;
   const working = d.people.filter((p) => p.state === "working").length;
@@ -28,7 +29,7 @@ export default async function DashboardPage() {
       <PageHeader
         title="Dashboard"
         subtitle={new Date().toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", weekday: "long", day: "numeric", month: "long" })}
-        actions={<Button asChild><Link href="/projects?new=1"><FolderPlus />New project</Link></Button>}
+        actions={me.isAdmin && <Button asChild><Link href="/projects?new=1"><FolderPlus />New project</Link></Button>}
       />
 
       <div className="mb-8 grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -44,7 +45,7 @@ export default async function DashboardPage() {
             {d.projects.length ? (
               <div className="grid gap-3 sm:grid-cols-2">{d.projects.map((p) => <ProjectCard key={p.id} p={p} />)}</div>
             ) : (
-              <Empty icon={<FolderPlus className="size-8" />} title="No projects yet" hint={<>Add your team on the <Link href="/users" className="font-medium text-primary hover:underline">Team page</Link>, then <Link href="/projects?new=1" className="font-medium text-primary hover:underline">create a project</Link> with a start date and deadline.</>} />
+              <Empty icon={<FolderPlus className="size-8" />} title="No projects yet" hint={me.isAdmin ? <>Add your team on the <Link href="/users" className="font-medium text-primary hover:underline">Team page</Link>, then <Link href="/projects?new=1" className="font-medium text-primary hover:underline">create a project</Link> with a start date and deadline.</> : "Projects will appear here when the admin creates them."} />
             )}
           </Section>
 
@@ -84,7 +85,7 @@ export default async function DashboardPage() {
             <WorkloadBars rows={load} />
           </Section>
           <Section title="Open dependencies" count={d.openDeps.length}>
-            <DependencyList deps={d.openDeps.slice(0, 8)} me={me.id} isAdmin empty="No one is blocked." />
+            <DependencyList deps={d.openDeps.slice(0, 8)} me={me.id} isAdmin={me.isAdmin} readOnly={isReadOnly(me)} empty="No one is blocked." />
           </Section>
         </aside>
       </div>

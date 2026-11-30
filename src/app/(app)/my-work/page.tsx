@@ -1,3 +1,4 @@
+import { isReadOnly } from "@/lib/domain/permissions";
 import Link from "next/link";
 import { CheckCircle2, Coffee } from "lucide-react";
 import { requireUser } from "@/server/auth";
@@ -31,7 +32,7 @@ export default async function MyWorkPage() {
 
   return (
     <>
-      <PageHeader title={`Hi ${hello} 👋`} subtitle="Everything assigned to you, across all projects." actions={<ManualTimeButton items={d.items.map((i) => ({ id: i.id, title: i.title, projectCode: i.projectCode }))} />} />
+      <PageHeader title={`Hi ${hello} 👋`} subtitle="Everything assigned to you, across all projects." actions={!isReadOnly(me) && <ManualTimeButton items={d.items.map((i) => ({ id: i.id, title: i.title, projectCode: i.projectCode }))} />} />
 
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label="Today" value={formatDuration(d.todayMin)} hint={<Progress value={pct} className="mt-2 h-1.5" />} />
@@ -48,7 +49,7 @@ export default async function MyWorkPage() {
             if (!rows.length) return null;
             return (
               <Section key={g.title} title={g.title} count={rows.length}>
-                <ItemList items={rows} me={me.id} />
+                <ItemList items={rows} me={me.id} readOnly={isReadOnly(me)} />
               </Section>
             );
           })}
@@ -56,10 +57,10 @@ export default async function MyWorkPage() {
 
         <aside className="space-y-8">
           <Section title="Requested from me" count={d.requestedFromMe.length}>
-            <DependencyList deps={d.requestedFromMe} me={me.id} empty="No one is waiting on you." />
+            <DependencyList deps={d.requestedFromMe} me={me.id} readOnly={isReadOnly(me)} empty="No one is waiting on you." />
           </Section>
           <Section title="I’m waiting on" count={d.waitingOn.length}>
-            <DependencyList deps={d.waitingOn} me={me.id} empty="You’re not waiting on anyone." />
+            <DependencyList deps={d.waitingOn} me={me.id} readOnly={isReadOnly(me)} empty="You’re not waiting on anyone." />
           </Section>
           {pendingTime.length > 0 && (
             <Section title="Waiting for approval" count={pendingTime.length}>

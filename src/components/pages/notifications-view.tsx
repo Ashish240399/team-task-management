@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 
 type N = { id: string; type: string; text: string; href: string | null; isRead: boolean; createdAt: string };
 
-export function NotificationsView({ items }: { items: N[] }) {
+export function NotificationsView({ items, readOnly = false }: { items: N[]; readOnly?: boolean }) {
   const [pending, start] = useTransition();
   const router = useRouter();
   const [readIds, setReadIds] = useState<Set<string>>(() => new Set());
@@ -34,17 +34,18 @@ export function NotificationsView({ items }: { items: N[] }) {
     return operation;
   }, [items]);
   useEffect(() => {
+    if (readOnly) return;
     const ids = items.filter((n) => !n.isRead && !attempted.current.has(n.id)).map((n) => n.id);
     if (!ids.length) return;
     ids.forEach((id) => attempted.current.add(id));
     start(async () => { await saveRead(ids); });
-  }, [items, saveRead]);
+  }, [items, saveRead, readOnly]);
   const read = (ids?: string[]) => start(async () => { await saveRead(ids); });
 
   if (!items.length) return <Empty icon={<Bell className="size-8" />} title="No notifications" hint="Assignments, QA results, mentions and dependency updates show up here." />;
   return (
     <div className="space-y-3">
-      <div className="flex justify-end"><Button variant="outline" size="sm" loading={pending} onClick={() => read()}><CheckCheck />Mark all as read</Button></div>
+      {!readOnly && <div className="flex justify-end"><Button variant="outline" size="sm" loading={pending} onClick={() => read()}><CheckCheck />Mark all as read</Button></div>}
       <Card className="gap-0 divide-y p-0">
         {items.map((n) => {
           const body = (
@@ -59,12 +60,12 @@ export function NotificationsView({ items }: { items: N[] }) {
           const cls = "flex gap-3 px-4 py-3 hover:bg-muted/50";
           return n.href ? (
             <Link key={n.id} href={n.href} className={cls} onClick={(event) => {
-              if (isRead(n)) return;
+              if (readOnly || isRead(n)) return;
               event.preventDefault();
               start(async () => { if (await saveRead([n.id])) router.push(n.href!); });
             }}>{body}</Link>
           ) : (
-            <button key={n.id} className={cn(cls, "w-full text-left")} onClick={() => !isRead(n) && read([n.id])}>{body}</button>
+            <button key={n.id} className={cn(cls, "w-full text-left")} onClick={() => !readOnly && !isRead(n) && read([n.id])}>{body}</button>
           );
         })}
       </Card>

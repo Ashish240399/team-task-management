@@ -85,6 +85,7 @@ function DrawerIssues({ d, me, onDone, autoAdd }: { d: Detail; me: string; onDon
   return (
     <IssueSheet
       issues={d.issues}
+      readOnly={d.can.readOnly}
       me={me}
       can={{ fixIssues: d.can.fixIssues, qaIssues: d.can.qaIssues, logIssue: d.can.logIssue }}
       busy={key}
@@ -155,7 +156,7 @@ function ItemBody({ d, me, reload }: { d: Detail; me: string; reload: () => Prom
           {d.can.admin && <DeleteControl target={{ kind: item.type, id: item.id, name: item.title, projectId: item.projectId, parentId: item.parentId }} />}
         </div>
         <ItemActions item={item} can={d.can} size="lg" />
-        {item.isProposed && d.can.admin && <ProposalReview proposal={{ ...item, request: item.proposalRequest, ...d.proposalContext, workingDates: sprint?.workingDates, allocation: sprint }} onDone={reload} />}
+        {item.isProposed && (d.can.admin || d.can.readOnly) && <ProposalReview proposal={{ ...item, request: item.proposalRequest, ...d.proposalContext, workingDates: sprint?.workingDates, allocation: sprint }} readOnly={d.can.readOnly} onDone={reload} />}
         {item.dateChangeRequest && <p role="status" className="rounded-md border p-3 text-sm">Date change awaiting admin approval · {fmtDate(item.dateChangeRequest.plannedStartDate)} – {fmtDate(item.dateChangeRequest.plannedFinishDate)}</p>}
         {!item.isProposed && item.proposalRequest && <div className="rounded-md border p-3 text-sm"><p className="font-medium">Original developer proposal</p><p>{item.proposalRequest.title} · {item.proposalRequest.estimateHours} h · {item.proposalRequest.plannedStartDate} to {item.proposalRequest.plannedFinishDate}</p><p>{item.proposalRequest.reason}</p></div>}
       </header>
@@ -287,7 +288,7 @@ function ItemBody({ d, me, reload }: { d: Detail; me: string; reload: () => Prom
             <TabsContent value="history" className="pt-3"><SubmissionHistory d={d} name={name} onDone={reload} /></TabsContent>
 
             <TabsContent value="deps" className="space-y-3 pt-3">
-              <DependencyList deps={d.dependencies} me={me} isAdmin={d.can.admin} showItem={false} empty="No dependencies on this item." />
+              <DependencyList deps={d.dependencies} me={me} isAdmin={d.can.admin} readOnly={d.can.readOnly} showItem={false} empty="No dependencies on this item." />
             </TabsContent>
 
             <TabsContent value="time" className="pt-3"><TimeTab d={d} name={name} me={me} onDone={reload} /></TabsContent>
@@ -491,7 +492,7 @@ function TimeTab({ d, name, me, onDone }: { d: Detail; name: (id: string | null)
                 {s.needsReview && <Button variant="ghost" size="icon-xs" aria-label="Mark reviewed" disabled={busy} loading={isBusy(s.id)} onClick={() => run(s.id, async () => { const x = await markReviewedAction(s.id); if (!x.ok) toast.error(x.error); else onDone(); })}><CheckCheck /></Button>}
               </>
             )}
-            {s.endedAt && !d.can.admin && s.userId === me && (
+            {!d.can.readOnly && s.endedAt && !d.can.admin && s.userId === me && (
               <Button variant="ghost" size="xs" onClick={() => setDlg({ kind: "correct", logId: s.id, startedAt: s.startedAt, endedAt: s.endedAt! })}>Correct</Button>
             )}
           </li>
@@ -550,8 +551,8 @@ function Comments({ d, name, me, onDone }: { d: Detail; name: (id: string | null
         <div key={c.id} className="rounded-lg border p-3">
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <span className="min-w-0 flex-1 truncate"><span className="font-medium text-foreground">{name(c.authorId)}</span> · {timeAgo(c.createdAt)}{c.editedAt ? " · edited" : ""}</span>
-            {c.authorId === me && editing?.id !== c.id && <Button variant="ghost" size="icon-xs" aria-label="Edit comment" onClick={() => setEditing({ id: c.id, body: c.body })}><Pencil /></Button>}
-            {(c.authorId === me || d.can.admin) && editing?.id !== c.id && <Button variant="ghost" size="icon-xs" aria-label="Delete comment" disabled={pending} onClick={() => remove(c.id)}><Trash2 /></Button>}
+            {!d.can.readOnly && c.authorId === me && editing?.id !== c.id && <Button variant="ghost" size="icon-xs" aria-label="Edit comment" onClick={() => setEditing({ id: c.id, body: c.body })}><Pencil /></Button>}
+            {!d.can.readOnly && (c.authorId === me || d.can.admin) && editing?.id !== c.id && <Button variant="ghost" size="icon-xs" aria-label="Delete comment" disabled={pending} onClick={() => remove(c.id)}><Trash2 /></Button>}
           </div>
           {editing?.id === c.id ? (
             <form className="mt-2 space-y-2" onSubmit={(e) => { e.preventDefault(); if (editing.body.trim()) saveEdit(); }}>
@@ -566,13 +567,13 @@ function Comments({ d, name, me, onDone }: { d: Detail; name: (id: string | null
           )}
         </div>
       ))}
-      <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); if (body.trim()) send(); }}>
+      {!d.can.readOnly && <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); if (body.trim()) send(); }}>
         <Textarea rows={2} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Write a comment… use @username to mention someone" />
         <div className="flex items-center justify-between gap-2">
           <p className="truncate text-xs text-muted-foreground">{d.members.slice(0, 4).map((m) => `@${m.username}`).join(" ")}</p>
           <Button size="sm" disabled={!body.trim()} loading={pending}>Comment</Button>
         </div>
-      </form>
+      </form>}
     </div>
   );
 }

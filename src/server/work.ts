@@ -5,7 +5,7 @@ import { Dependency, Issue, Project, Settings, Submission, TimeLog, User, WorkIt
 import { UserError, type CurrentUser } from "./auth";
 import { activity, audit, notify } from "./audit";
 import { transition, deriveParentStatus, isFinished, STATUS_LABEL, type Action, type Status } from "@/lib/domain/workflow";
-import { canQaItem, canViewProject, canViewItem, canWorkOnItem, canTakeItem } from "@/lib/domain/permissions";
+import { canQaItem, canViewProject, canViewItem, canWorkOnItem, canTakeItem, isReadOnly } from "@/lib/domain/permissions";
 import { validateItemSchedule } from "./sprints";
 import { rollupSchedule } from "@/lib/domain/sprints";
 import { closeSegment } from "@/lib/domain/timer";
@@ -470,6 +470,8 @@ export async function raiseDependency(user: CurrentUser, itemId: string, input: 
   if (!canWorkOnItem(user, { assigneeId: item.assigneeId?.toString() })) throw new UserError("You can only raise dependencies on your own items.");
   if (input.providerId === user.id) throw new UserError("Pick someone other than yourself.");
   if (!(project.memberIds ?? []).some((m: Types.ObjectId) => m.equals(input.providerId))) throw new UserError("That person isn't on this project.");
+  const provider = await User.findById(input.providerId, { name: 1, roles: 1 }).lean();
+  if (provider && isReadOnly({ roles: provider.roles ?? [] })) throw new UserError("Product Managers are read-only. Choose a teammate who can deliver this dependency.");
 
   const dep = await Dependency.create({
     workItemId: item._id,
@@ -485,7 +487,6 @@ export async function raiseDependency(user: CurrentUser, itemId: string, input: 
     await closeItemTimers(item, await TimeLog.find(runningWorkTimers(item._id)), "Other");
     await setStatus(item, "blocked");
   }
-  const provider = await User.findById(input.providerId, { name: 1 }).lean();
   await activity(item.id, user.id, `raised a dependency on ${provider?.name}: "${dep.description}"`);
   await notify([input.providerId], { type: "dependency_raised", text: `${user.name} needs something from you: "${dep.description}"`, href: itemHref(item) });
   return dep;

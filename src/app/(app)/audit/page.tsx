@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { requireAdminPage } from "@/server/auth";
+import { requireBusinessPage } from "@/server/auth";
 import { auditLog } from "@/server/insights";
 import { PageHeader } from "@/components/pages/section";
 import { Card } from "@/components/ui/card";
@@ -12,7 +12,7 @@ import { entityLabel } from "@/lib/domain/audit-view";
 export const metadata = { title: "Audit log" };
 
 export default async function AuditPage({ searchParams }: { searchParams: Promise<{ entity?: string; page?: string }> }) {
-  await requireAdminPage();
+  await requireBusinessPage();
   const sp = await searchParams;
   const d = await auditLog({ entity: sp.entity, page: Number(sp.page) || 1 });
   const href = (p: { entity?: string; page?: number }) => {

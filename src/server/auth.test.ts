@@ -7,7 +7,7 @@ vi.mock("next/headers", () => ({ cookies: async () => ({ get: m.cookie, set: m.s
 vi.mock("@/server/db", () => ({ connectDb: m.connect }));
 vi.mock("bcryptjs", () => ({ default: { compare: m.compare } }));
 vi.mock("@/server/models", () => ({ Session: { create: m.create, aggregate: m.aggregate, deleteOne: m.deleteSession }, User: { exists: async () => true, findOne: m.find, collection: { name: "users" } } }));
-import { getCurrentUser, login, logout } from "./auth";
+import { actor, adminActor, getCurrentUser, login, logout, requireBusinessPage, requireAdminPage } from "./auth";
 import { hashToken, SESSION_COOKIE } from "@/lib/domain/session";
 import { createSessionToken, verifySessionToken } from "@/lib/domain/session-token";
 
@@ -70,4 +70,15 @@ it("checks the active current-policy server session after validating the signed 
   expect(m.aggregate.mock.calls[0][0][0].$match).toMatchObject({ tokenHash: hashToken(token), authVersion: 2, expiresAt: { $gt: expect.any(Date) } });
   m.aggregate.mockResolvedValue([]);
   expect(await getCurrentUser()).toBeNull();
+});
+
+it("lets Product Managers read business pages while rejecting mutation actors and admin pages", async () => {
+  const token = await createSessionToken("b".repeat(43), new Date("2026-11-26T01:30:00Z"), secret);
+  m.cookie.mockReturnValue({ value: token });
+  m.aggregate.mockResolvedValue([{ user: { ...user, _id: "pm-id", roles: ["product_manager"] } }]);
+  expect(await requireBusinessPage()).toMatchObject({ id: "pm-id", isAdmin: false });
+  expect(await actor({ allowReadOnly: true })).toMatchObject({ id: "pm-id" });
+  await expect(actor()).rejects.toThrow(/read.only/i);
+  await expect(adminActor()).rejects.toThrow();
+  await expect(requireAdminPage()).rejects.toThrow();
 });

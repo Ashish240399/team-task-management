@@ -1,12 +1,14 @@
-export type Role = "admin" | "member" | "qa";
+export type Role = "admin" | "member" | "qa" | "product_manager";
 type Actor = { id: string; roles: readonly string[] };
 
-export const isAdmin = (u: Actor) => u.roles.includes("admin");
-export const isQa = (u: Actor) => u.roles.includes("qa");
-export const canDevelop = (u: { roles: readonly string[] }) => u.roles.includes("admin") || u.roles.includes("member");
+export const isReadOnly = (u: { roles: readonly string[] }) => u.roles.includes("product_manager");
+export const isAdmin = (u: Actor) => !isReadOnly(u) && u.roles.includes("admin");
+export const isQa = (u: Actor) => !isReadOnly(u) && u.roles.includes("qa");
+export const canViewAll = (u: { roles: readonly string[]; isAdmin?: boolean }) => isReadOnly(u) || u.isAdmin === true || u.roles.includes("admin");
+export const canDevelop = (u: { roles: readonly string[] }) => !isReadOnly(u) && (u.roles.includes("admin") || u.roles.includes("member"));
 
 export function canViewProject(u: Actor, p: { memberIds: readonly string[] }) {
-  return isAdmin(u) || p.memberIds.includes(u.id);
+  return canViewAll(u) || p.memberIds.includes(u.id);
 }
 
 export function canWorkOnItem(u: Actor, item: { assigneeId?: string | null }) {
@@ -15,7 +17,7 @@ export function canWorkOnItem(u: Actor, item: { assigneeId?: string | null }) {
 
 /** Project membership is checked separately at the server boundary. */
 export function canViewItem(u: Actor, item: { assigneeId?: string | null }) {
-  return isAdmin(u) || isQa(u) || canWorkOnItem(u, item) || (canDevelop(u) && !item.assigneeId);
+  return canViewAll(u) || isQa(u) || canWorkOnItem(u, item) || (canDevelop(u) && !item.assigneeId);
 }
 
 /** Callers must also verify project membership and executable leaf scope. */
