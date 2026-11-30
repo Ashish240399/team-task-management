@@ -32,6 +32,13 @@ const props = () => ({
 const view = (p = props()) => <TooltipProvider><ProjectView {...p} /></TooltipProvider>;
 beforeEach(() => { nav.params = "sprint=s1&item=keep"; vi.clearAllMocks(); HTMLElement.prototype.scrollIntoView = vi.fn(); });
 
+it.each(["admin", "pm", "developer", "qa"])("exposes sprint Excel downloads only to global viewers (%s)", role => {
+  const p = props(); p.me.isAdmin = role === "admin"; p.me.readOnly = role === "pm"; p.me.isQa = role === "qa";
+  render(view(p));
+  if (role === "admin" || role === "pm") expect(screen.getByRole("button", { name: /Download Excel for Accounts/ })).toBeInTheDocument();
+  else expect(screen.queryByRole("button", { name: /Download Excel/ })).not.toBeInTheDocument();
+});
+
 it.each(["Issues", "Changes", "Report"])("shows the sprint filter only in task views, outside the project-wide %s tab", async (tab) => {
   render(view());
   expect(screen.getByLabelText("Sprint")).toBeInTheDocument();
