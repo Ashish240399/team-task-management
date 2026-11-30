@@ -6,6 +6,13 @@ import { ProjectSprints } from "./project-sprints";
 import type { ItemRow } from "@/server/queries";
 import type { SprintRow } from "@/lib/domain/sprints";
 const sprints: SprintRow[] = [{ id: "s1", projectId: "p", name: "Sprint 1 — Accounts", startDate: "2026-11-30", workingDates: ["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11"] }, { id: "s2", projectId: "p", name: "Sprint 2 — Payments", startDate: "2026-12-14", workingDates: ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18", "2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25"] }];
+it("offers one Excel download per sprint, including empty and future sprints, only when allowed", () => {
+  const view = render(<ProjectSprints sprints={sprints} items={[]} today="2026-11-30" memberName={() => "Dev"} canExport />);
+  expect(screen.getAllByRole("button", { name: /Download Excel for/ })).toHaveLength(2);
+  view.unmount();
+  render(<ProjectSprints sprints={sprints} items={[]} today="2026-11-30" memberName={() => "Dev"} />);
+  expect(screen.queryByRole("button", { name: /Download Excel/ })).not.toBeInTheDocument();
+});
 it("displays the actual short duration and omits a zero-day deployment phase", () => {
   render(<ProjectSprints sprints={[{ ...sprints[0], workingDates: sprints[0].workingDates.slice(0, 5), durationDays: 5, developmentDays: 4, qaDays: 1, deploymentDays: 0 }]} items={[]} today="2026-12-04" memberName={() => "Dev"} />);
   expect(screen.getByText(/5 working days/)).toBeInTheDocument();
