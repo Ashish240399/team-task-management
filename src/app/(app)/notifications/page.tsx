@@ -1,3 +1,4 @@
+import { isReadOnly } from "@/lib/domain/permissions";
 import { requireUser } from "@/server/auth";
 import { notificationsFor } from "@/server/queries";
 import { PageHeader } from "@/components/pages/section";
@@ -11,7 +12,7 @@ export default async function NotificationsPage() {
   return (
     <>
       <PageHeader title="Notifications" />
-      <NotificationsView items={items} />
+      <NotificationsView items={items} readOnly={isReadOnly(me)} />
     </>
   );
 }

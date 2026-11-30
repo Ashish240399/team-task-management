@@ -15,6 +15,13 @@ const qa = { fixIssues: false, qaIssues: true, logIssue: true };
 const noop = { onAction: vi.fn(), onComment: vi.fn(), onCreate: vi.fn() };
 
 describe("IssueSheet", () => {
+  it("shows issue descriptions and history without comments or mutation controls for read-only viewers", () => {
+    render(<IssueSheet issues={[issues[0]]} can={{ fixIssues: false, qaIssues: false, logIssue: false }} readOnly {...noop} />);
+    expect(screen.getByText("Steps to reproduce")).toBeInTheDocument();
+    expect(screen.getByText(/logged it/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Comment" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Mark fixed|Verify|Log issue/ })).not.toBeInTheDocument();
+  });
   it("shows how much is left to fix", () => {
     render(<IssueSheet issues={issues} can={dev} {...noop} />);
     expect(screen.getByText("2 open · 1 to retest · 1 verified")).toBeInTheDocument();

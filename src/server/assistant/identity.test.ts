@@ -19,6 +19,11 @@ it("returns authentication failure for a signed-out user and permission failure 
   m.actor.mockResolvedValue({ id: "member", isAdmin: false });
   await expect(assistantIdentity()).rejects.toMatchObject({ status: 403 });
 });
+it("rejects a Product Manager's direct Assistant request", async () => {
+  m.actor.mockResolvedValue({ id: "pm", roles: ["product_manager"], isAdmin: false });
+  await expect(assistantIdentity()).rejects.toMatchObject({ status: 403 });
+  expect(m.session).not.toHaveBeenCalled();
+});
 it("rejects an expired/forced-out session despite a cached actor", async () => {
   m.session.mockResolvedValue(null);
   await expect(verifyAssistantIdentity({ userId: "admin", sessionHash: "hash" })).rejects.toMatchObject({ status: 401 });

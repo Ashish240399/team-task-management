@@ -19,6 +19,23 @@ const admin = { ...user, id: "a1", name: "Team Lead", username: "admin", roles: 
 beforeEach(() => vi.clearAllMocks());
 
 describe("Team & logins", () => {
+  it("offers an exclusive Product Manager role when creating an account", async () => {
+    render(<UsersView users={[admin, user]} me="a1" />);
+    await userEvent.click(screen.getByRole("button", { name: "Add person" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Product Manager (read-only)" }));
+    expect(screen.getByRole("checkbox", { name: "Product Manager (read-only)" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Developer / member" })).not.toBeChecked();
+    await userEvent.click(screen.getByRole("checkbox", { name: "QA tester" }));
+    expect(screen.getByRole("checkbox", { name: "Product Manager (read-only)" })).not.toBeChecked();
+  });
+  it("shows team details without account mutations or password controls in read-only mode", () => {
+    render(<UsersView users={[admin, user]} me="pm" readOnly />);
+    expect(screen.getByRole("link", { name: "test user2" })).toHaveAttribute("href", "/users/u1");
+    expect(screen.getByText("testuser2")).toBeInTheDocument();
+    for (const name of ["Add person", "Copy username", "Reveal password", "Copy password", "Change password", "Actions for test user2"]) {
+      expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+    }
+  });
   it("exposes Change password only on the signed-in admin's own card", () => {
     const view = render(<UsersView users={[admin]} me="a1" />);
     expect(screen.getByRole("button", { name: "Change password" })).toBeInTheDocument();

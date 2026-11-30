@@ -104,6 +104,16 @@ it("does not offer task creation to a QA-only member", () => {
   expect(screen.queryByRole("button", { name: "Add task" })).not.toBeInTheDocument();
 });
 
+it("shows full project views without task creation for read-only PMs with historical membership", () => {
+  const p = props();
+  p.me = { ...p.me, readOnly: true };
+  render(view(p));
+  expect(screen.getByRole("tab", { name: "Board" })).toBeInTheDocument();
+  expect(screen.getByRole("tab", { name: "Report" })).toBeInTheDocument();
+  expect(screen.queryByText(/Task views and work totals show the assignments/)).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Create task|Add task|Import XLSX|Edit|Delete project/ })).not.toBeInTheDocument();
+});
+
 it("offers XLSX import only to admins on live projects", async () => {
   const p = props(); p.me.isAdmin = true; render(view(p));
   await userEvent.click(screen.getByRole("button", { name: "Import XLSX" }));

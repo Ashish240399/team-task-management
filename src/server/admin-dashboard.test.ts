@@ -26,7 +26,7 @@ vi.mock("./models", () => {
   };
 });
 
-import { adminDashboard } from "./queries";
+import { adminDashboard, projectCards } from "./queries";
 
 function query<T>(rows: T) {
   return { lean: async () => rows, sort: () => query(rows), limit: () => query(rows) };
@@ -72,6 +72,20 @@ it("shows each concurrent task and includes both segments in the person's live t
       { itemId: String(second._id), projectId: String(projectId), title: "Checkout", kind: "qa", startedAt: "2026-11-26T10:45:00.000Z" },
     ],
   })]);
+});
+
+it("queries all projects for Product Managers instead of applying membership", async () => {
+  const { Project } = await import("./models");
+  const find = vi.spyOn(Project, "find");
+  await projectCards({ ...admin, isAdmin: false, roles: ["product_manager"] });
+  expect(find).toHaveBeenCalledWith({ archived: false });
+  find.mockRestore();
+});
+
+it("keeps observer-only PM accounts out of the idle workforce count", async () => {
+  m.users.mockImplementation((filter: { isActive?: boolean }) => query(filter.isActive ? [{ ...member, roles: ["product_manager"] }] : []));
+  mockLogs([], []);
+  expect((await adminDashboard(admin)).people).toEqual([]);
 });
 
 it("counts the expired task through its own cutoff and lists only the fresh task", async () => {

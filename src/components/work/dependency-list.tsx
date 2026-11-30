@@ -26,23 +26,23 @@ const STYLE = {
   resolved: "bg-success/15 text-success",
 } as const;
 
-export function DependencyList({ deps, me, isAdmin, empty = "Nothing here.", showItem = true }: { deps: DepRow[]; me: string; isAdmin?: boolean; empty?: string; showItem?: boolean }) {
+export function DependencyList({ deps, me, isAdmin, empty = "Nothing here.", showItem = true, readOnly = false }: { readOnly?: boolean; deps: DepRow[]; me: string; isAdmin?: boolean; empty?: string; showItem?: boolean }) {
   if (!deps.length) return <p className="py-6 text-center text-sm text-muted-foreground">{empty}</p>;
   return (
     <ul className="space-y-2">
-      {deps.map((d) => <DependencyRow key={d.id} d={d} me={me} isAdmin={isAdmin} showItem={showItem} />)}
+      {deps.map((d) => <DependencyRow key={d.id} d={d} me={me} isAdmin={isAdmin} showItem={showItem} readOnly={readOnly} />)}
     </ul>
   );
 }
 
-function DependencyRow({ d, me, isAdmin, showItem }: { d: DepRow; me: string; isAdmin?: boolean; showItem: boolean }) {
+function DependencyRow({ d, me, isAdmin, showItem, readOnly }: { readOnly: boolean; d: DepRow; me: string; isAdmin?: boolean; showItem: boolean }) {
   const w = useWork();
   const { run, isBusy, busy } = useBusy();
   const pending = busy;
   const [noteFor, setNoteFor] = useState<DepAction | null>(null);
   const [note, setNote] = useState("");
-  const amProvider = d.providerId === me || isAdmin;
-  const amRequester = d.requesterId === me || isAdmin;
+  const amProvider = !readOnly && (d.providerId === me || isAdmin);
+  const amRequester = !readOnly && (d.requesterId === me || isAdmin);
   const overdue = d.neededBy && d.status !== "resolved" && new Date(d.neededBy) < new Date();
   const lastNote = [...d.events].reverse().find((e) => e.note)?.note;
 
@@ -82,7 +82,7 @@ function DependencyRow({ d, me, isAdmin, showItem }: { d: DepRow; me: string; is
         <div className="flex flex-wrap gap-2">
           {amProvider && d.status === "open" && <Button size="sm" variant="outline" loading={isBusy("acknowledge")} disabled={busy} onClick={() => act("acknowledge")}>Acknowledge</Button>}
           {amProvider && (d.status === "open" || d.status === "acknowledged") && <Button size="sm" disabled={busy} onClick={() => setNoteFor("deliver")}>Mark delivered</Button>}
-          {isAdmin && !d.providerItemId && d.status !== "resolved" && <ConvertButton d={d} />}
+          {!readOnly && isAdmin && !d.providerItemId && d.status !== "resolved" && <ConvertButton d={d} />}
           {d.providerItemId && <Button size="sm" variant="ghost" onClick={() => w.openItem(d.providerItemId!)}>Open task</Button>}
           {amRequester && (d.status === "open" || d.status === "acknowledged") && <Button size="sm" variant="ghost" loading={isBusy("withdraw")} disabled={busy} onClick={() => act("withdraw")}>Withdraw request</Button>}
           {amRequester && d.status === "delivered" && (

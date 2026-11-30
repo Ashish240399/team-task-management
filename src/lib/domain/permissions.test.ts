@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { isAdmin, isQa, canViewProject, canViewItem, canWorkOnItem, canQaItem, canTakeItem } from "./permissions";
+import { isAdmin, isQa, canDevelop, canViewAll, isReadOnly, canViewProject, canViewItem, canWorkOnItem, canQaItem, canTakeItem } from "./permissions";
 
 const admin = { id: "a", roles: ["admin"] };
 const dev = { id: "d", roles: ["member"] };
@@ -7,6 +7,26 @@ const qa = { id: "q", roles: ["member", "qa"] };
 const project = { memberIds: ["d", "q"] };
 
 describe("permissions", () => {
+  it("gives Product Managers global business visibility without admin or work privileges", () => {
+    const pm = { id: "pm", roles: ["product_manager"] };
+    expect(isReadOnly(pm)).toBe(true);
+    expect(canViewAll(pm)).toBe(true);
+    expect(isAdmin(pm)).toBe(false);
+    expect(canViewProject(pm, { memberIds: [] })).toBe(true);
+    expect(canViewItem(pm, { assigneeId: "other" })).toBe(true);
+    expect(canDevelop(pm)).toBe(false);
+    expect(canWorkOnItem(pm, { assigneeId: "pm" })).toBe(false);
+    expect(canTakeItem(pm, { status: "todo" })).toBe(false);
+    expect(canQaItem(pm, { assigneeId: "other" })).toBe(false);
+  });
+  it("keeps Product Managers read-only even with stale mixed roles", () => {
+    const mixed = { id: "pm", roles: ["product_manager", "admin", "member", "qa"] };
+    expect(isAdmin(mixed)).toBe(false);
+    expect(isQa(mixed)).toBe(false);
+    expect(canDevelop(mixed)).toBe(false);
+    expect(canWorkOnItem(mixed, { assigneeId: "pm" })).toBe(false);
+    expect(canQaItem(mixed, { assigneeId: "other" })).toBe(false);
+  });
   it("developers can read their assignments and unassigned work while admin and QA retain visibility", () => {
     expect(canViewItem(dev, { assigneeId: "other" })).toBe(false);
     expect(canViewItem(dev, { assigneeId: null })).toBe(true);

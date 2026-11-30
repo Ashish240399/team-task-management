@@ -215,6 +215,20 @@ describe("independent task timers", () => {
     expect([first.status, second.status]).toEqual(["in_progress", "blocked"]);
   });
 
+  it("rejects a read-only PM provider before blocking work or closing its timer", async () => {
+    const item = task("Search", "in_progress");
+    addLog({ userId: dev.id, workItemId: item._id, projectId });
+    const pmId = new Types.ObjectId();
+    db.project!.memberIds = [new Types.ObjectId(dev.id), pmId];
+    const { User } = await import("./models");
+    const provider = vi.spyOn(User, "findById").mockReturnValue(query({ name: "Product Manager", roles: ["product_manager"], isActive: true }) as never);
+    try {
+      await expect(raiseDependency(dev, item.id, { providerId: String(pmId), description: "Need access", keepWorking: false })).rejects.toThrow(/read.only/i);
+      expect(item.status).toBe("in_progress");
+      expect(activeIds()).toEqual([item.id]);
+    } finally { provider.mockRestore(); }
+  });
+
   it("allows concurrent QA rounds and finishes only the round on the selected task", async () => {
     const first = task("First", "ready_for_qa", 1);
     const second = task("Second", "ready_for_qa", 2);

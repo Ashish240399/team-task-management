@@ -8,7 +8,7 @@ import { connectDb } from "./db";
 import { Session, User } from "./models";
 import { SESSION_COOKIE, hashToken, newSessionToken, sessionExpiry } from "@/lib/domain/session";
 import { isLocked, recordFailedLogin } from "@/lib/domain/lockout";
-import { isAdmin, isQa } from "@/lib/domain/permissions";
+import { isAdmin, isQa, isReadOnly, canViewAll } from "@/lib/domain/permissions";
 import { shouldBootstrapAdmin } from "@/lib/domain/seed";
 import { encryptSecret } from "@/lib/domain/credentials";
 import { createSessionToken, verifySessionToken } from "@/lib/domain/session-token";
@@ -139,10 +139,18 @@ export async function requireAdminPage() {
   return u;
 }
 
+/** Business views are available globally to the admin and read-only Product Manager. */
+export async function requireBusinessPage() {
+  const u = await requireUser();
+  if (!canViewAll(u)) redirect("/");
+  return u;
+}
+
 /** For server actions: throw instead of redirecting. */
-export async function actor() {
+export async function actor(options?: { allowReadOnly?: boolean }) {
   const u = await getCurrentUser();
   if (!u) throw Object.assign(new UserError("Your session has ended. Please sign in again."), { code: "SESSION_EXPIRED" });
+  if (isReadOnly(u) && !options?.allowReadOnly) throw new UserError("This account is read-only. Product Managers can view information but cannot make changes.");
   return u;
 }
 

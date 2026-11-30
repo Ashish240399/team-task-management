@@ -47,6 +47,18 @@ it("keeps complete activity for administrators", async () => {
   expect((await itemDetail({ ...dev, isAdmin: true }, String(itemId))).activity[0].text).toContain("Hidden API");
 });
 
+it("keeps complete activity and planning snapshots for a read-only Product Manager", async () => {
+  setActivity('proposed a subtask "Hidden API"');
+  const fixture = item as typeof item & { originalPlan?: unknown };
+  fixture.originalPlan = { estimateHours: 80 };
+  try {
+    const detail = await itemDetail({ ...dev, roles: ["product_manager"] }, String(itemId));
+    expect(detail.activity[0].text).toBe('proposed a subtask "Hidden API"');
+    expect(detail.item).toHaveProperty("originalPlan", { estimateHours: 80 });
+    expect(detail.can).toMatchObject({ readOnly: true, admin: false, work: false, qa: false, recordQa: false, raise: false, propose: false, reschedule: false, fixIssues: false, qaIssues: false, logIssue: false });
+  } finally { delete fixture.originalPlan; }
+});
+
 it("shows blocker activity when every referenced title is visible", async () => {
   m.blockers = [{ _id: new Types.ObjectId(), title: "API", status: "todo" }];
   item.blockedByItemIds = [m.blockers[0]._id];

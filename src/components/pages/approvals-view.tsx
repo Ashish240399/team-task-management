@@ -21,7 +21,7 @@ import type { approvals } from "@/server/insights";
 
 type D = Awaited<ReturnType<typeof approvals>>;
 
-export function ApprovalsView({ d }: { d: D }) {
+export function ApprovalsView({ d, readOnly = false }: { d: D; readOnly?: boolean }) {
   const w = useWork();
   const router = useRouter();
   const { run, isBusy, busy } = useBusy();
@@ -50,8 +50,8 @@ export function ApprovalsView({ d }: { d: D }) {
           {dateChanges.map(request => <Row key={request.requestId} icon={<Clock className="text-primary" />}
             title={<><b>{request.user}</b> · <button className="hover:underline" onClick={() => w.openItem(request.itemId)}>{request.title}</button></>}
             meta={<span>{request.projectName} · {request.sprintName} · Current {request.currentStart ?? "unplanned"} – {request.currentFinish ?? "unplanned"}<br />Requested {request.requestedStart} – {request.requestedFinish} · {fmtDateTime(request.requestedAt)}</span>}>
-            <Button size="sm" {...b(`dates-ok:${request.requestId}`)} onClick={() => act(`dates-ok:${request.requestId}`, () => decideItemDatesAction(request.itemId, request.requestId, true), "Date change approved")}><Check />Approve</Button>
-            <Button size="sm" variant="ghost" {...b(`dates-no:${request.requestId}`)} onClick={() => askReject(`dates-no:${request.requestId}`, `${request.user}'s date change`, reason => decideItemDatesAction(request.itemId, request.requestId, false, reason))}><X />Reject</Button>
+            {!readOnly && <Button size="sm" {...b(`dates-ok:${request.requestId}`)} onClick={() => act(`dates-ok:${request.requestId}`, () => decideItemDatesAction(request.itemId, request.requestId, true), "Date change approved")}><Check />Approve</Button>}
+            {!readOnly && <Button size="sm" variant="ghost" {...b(`dates-no:${request.requestId}`)} onClick={() => askReject(`dates-no:${request.requestId}`, `${request.user}'s date change`, reason => decideItemDatesAction(request.itemId, request.requestId, false, reason))}><X />Reject</Button>}
           </Row>)}
         </Card>
       </Section>}
@@ -62,8 +62,8 @@ export function ApprovalsView({ d }: { d: D }) {
               <Row key={m.id} icon={<Clock className="text-primary" />}
                 title={<><b>{m.user}</b> · {formatDuration(m.durationMin)} on <button className="hover:underline" onClick={() => w.openItem(m.itemId)}>{m.item}</button></>}
                 meta={`${fmtDateTime(m.startedAt)} – ${fmtTime(m.endedAt)} · “${m.reason}”`}>
-                <Button size="sm" {...b(`m-ok:${m.id}`)} onClick={() => act(`m-ok:${m.id}`, () => decideManualEntryAction(m.id, true), "Approved")}><Check />Approve</Button>
-                <Button size="sm" variant="ghost" {...b(`m-no:${m.id}`)} onClick={() => askReject(`m-no:${m.id}`, `${m.user}'s manual entry`, (why) => decideManualEntryAction(m.id, false, why))}><X />Reject</Button>
+                {!readOnly && <Button size="sm" {...b(`m-ok:${m.id}`)} onClick={() => act(`m-ok:${m.id}`, () => decideManualEntryAction(m.id, true), "Approved")}><Check />Approve</Button>}
+                {!readOnly && <Button size="sm" variant="ghost" {...b(`m-no:${m.id}`)} onClick={() => askReject(`m-no:${m.id}`, `${m.user}'s manual entry`, (why) => decideManualEntryAction(m.id, false, why))}><X />Reject</Button>}
               </Row>
             ))}
           </Card>
@@ -77,8 +77,8 @@ export function ApprovalsView({ d }: { d: D }) {
               <Row key={c.id} icon={<Pencil className="text-primary" />}
                 title={<><b>{c.user}</b> · <button className="hover:underline" onClick={() => w.openItem(c.itemId)}>{c.item}</button></>}
                 meta={<span className="flex flex-wrap items-center gap-1"><span className="line-through">{c.originalStart ? `${fmtDateTime(c.originalStart)}–${fmtTime(c.originalEnd!)}` : "—"}</span><ArrowRight className="size-3" /><b>{fmtDateTime(c.requestedStart)}–{fmtTime(c.requestedEnd)}</b>{c.originalStart && c.originalEnd && <b className="tabular-nums">({correctionDelta(c.originalStart, c.originalEnd, c.requestedStart, c.requestedEnd)})</b>}<span>· “{c.reason}”</span></span>}>
-                <Button size="sm" {...b(`c-ok:${c.id}`)} onClick={() => act(`c-ok:${c.id}`, () => decideCorrectionAction(c.id, true), "Correction applied")}><Check />Approve</Button>
-                <Button size="sm" variant="ghost" {...b(`c-no:${c.id}`)} onClick={() => askReject(`c-no:${c.id}`, `${c.user}'s time correction`, (why) => decideCorrectionAction(c.id, false, why))}><X />Reject</Button>
+                {!readOnly && <Button size="sm" {...b(`c-ok:${c.id}`)} onClick={() => act(`c-ok:${c.id}`, () => decideCorrectionAction(c.id, true), "Correction applied")}><Check />Approve</Button>}
+                {!readOnly && <Button size="sm" variant="ghost" {...b(`c-no:${c.id}`)} onClick={() => askReject(`c-no:${c.id}`, `${c.user}'s time correction`, (why) => decideCorrectionAction(c.id, false, why))}><X />Reject</Button>}
               </Row>
             ))}
           </Card>
@@ -92,7 +92,7 @@ export function ApprovalsView({ d }: { d: D }) {
               <Row key={p.id} icon={<Sparkles className="text-primary" />}
                 title={<><button className="font-medium hover:underline" onClick={() => w.openItem(p.id)}>{p.title}</button> <span className="text-muted-foreground">by {p.user}</span></>}
                 meta={`${p.parent ? `Under “${p.parent}”` : "Task proposal"}${p.projectName ? ` · ${p.projectName}` : ""}${p.sprintName ? ` · ${p.sprintName}` : ""}${p.description ? ` · ${p.description}` : ""}`}>
-                <ProposalReview proposal={p} onDone={() => router.refresh()} />
+                <ProposalReview proposal={p} readOnly={readOnly} onDone={() => router.refresh()} />
               </Row>
             ))}
           </Card>
@@ -106,8 +106,8 @@ export function ApprovalsView({ d }: { d: D }) {
               <Row key={l.id} icon={<ShieldAlert className="text-warning-foreground dark:text-warning" />}
                 title={<><b>{l.user}</b> · <button className="hover:underline" onClick={() => w.openItem(l.itemId)}>{l.item}</button></>}
                 meta={`${fmtDateTime(l.startedAt)}${l.endedAt ? `–${fmtTime(l.endedAt)}` : ""} · ${formatDuration(l.durationMin)} — ran past the cutoff`}>
-                <Button size="sm" variant="outline" onClick={() => l.endedAt && setEdit({ logId: l.id, startedAt: l.startedAt, endedAt: l.endedAt })}><Pencil />Fix time</Button>
-                <Button size="sm" variant="ghost" {...b(`r:${l.id}`)} onClick={() => act(`r:${l.id}`, () => markReviewedAction(l.id), "Marked as reviewed")}><Check />It’s fine</Button>
+                {!readOnly && <Button size="sm" variant="outline" onClick={() => l.endedAt && setEdit({ logId: l.id, startedAt: l.startedAt, endedAt: l.endedAt })}><Pencil />Fix time</Button>}
+                {!readOnly && <Button size="sm" variant="ghost" {...b(`r:${l.id}`)} onClick={() => act(`r:${l.id}`, () => markReviewedAction(l.id), "Marked as reviewed")}><Check />It’s fine</Button>}
               </Row>
             ))}
           </Card>
