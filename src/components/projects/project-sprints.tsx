@@ -10,11 +10,12 @@ import { sprintPhases, sprintPhase, sprintSegments, sprintSummary, SPRINT_PHASE_
 import { formatDuration } from "@/lib/domain/time";
 import { fmtDate, hoursLabel, plural } from "@/lib/format";
 import { buildTree } from "./tree";
+import { SprintExportButton } from "./sprint-export-button";
 import { isFinished } from "@/lib/domain/workflow";
 import type { ItemRow } from "@/server/queries";
 
 const shortDate = (date: string) => fmtDate(date, { day: "numeric", month: "short" });
-export function ProjectSprints({ sprints, items, today, memberName, onCreate, onEdit, onAddTask, renderDelete, taskActionLabel = "Add task", isDeveloper = false, plan = {} }: { sprints: SprintRow[]; items: ItemRow[]; today: string; memberName: (id: string | null) => string; onCreate?: () => void; onEdit?: (sprint: SprintRow) => void; onAddTask?: (sprintId: string) => void; taskActionLabel?: string; renderDelete?: (sprint: SprintRow) => React.ReactNode; isDeveloper?: boolean; plan?: Record<string, { finish: string | null }> }) {
+export function ProjectSprints({ sprints, items, today, memberName, onCreate, onEdit, onAddTask, renderDelete, taskActionLabel = "Add task", isDeveloper = false, canExport = false, plan = {} }: { sprints: SprintRow[]; items: ItemRow[]; today: string; memberName: (id: string | null) => string; onCreate?: () => void; onEdit?: (sprint: SprintRow) => void; onAddTask?: (sprintId: string) => void; taskActionLabel?: string; renderDelete?: (sprint: SprintRow) => React.ReactNode; isDeveloper?: boolean; canExport?: boolean; plan?: Record<string, { finish: string | null }> }) {
   const w = useWork();
   if (!sprints.length) return <Card className="items-center p-10 text-center"><CalendarDays className="size-9 text-muted-foreground" /><h2 className="font-semibold">{onCreate ? "No sprints yet" : "No sprints planned yet"}</h2><p className="max-w-md text-sm text-muted-foreground">{onCreate ? "Create a sprint before adding tasks. " : ""}The default sprint has 10 working days (6 Development, 3 QA and 1 Deployment). Admins can also plan custom durations and team allocations.</p>{onCreate && <Button onClick={onCreate}><Plus />Create sprint</Button>}</Card>;
   return <div className="space-y-5">{sprints.map((s) => {
@@ -30,7 +31,7 @@ export function ProjectSprints({ sprints, items, today, memberName, onCreate, on
     const missIds = new Set(misses.map((i) => i.id));
     return <section key={s.id} aria-label={s.name} className="overflow-hidden rounded-xl border bg-card shadow-xs">
       <div className="space-y-4 p-4 sm:p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-lg font-semibold">{s.name}</h2><p className="text-sm text-muted-foreground">{shortDate(s.startDate)} – {shortDate(phases.endDate)} · {s.workingDates.length} working {s.workingDates.length === 1 ? "day" : "days"}</p></div><div className="flex flex-wrap items-center gap-2"><Badge variant={phase === "development" ? "default" : "secondary"}>{SPRINT_PHASE_LABEL[phase]}</Badge>{onEdit && <Button variant="ghost" size="sm" onClick={() => onEdit(s)} aria-label={`Edit ${s.name}`}><Pencil />Edit</Button>}{renderDelete?.(s)}{onAddTask && <Button variant="outline" size="sm" onClick={() => onAddTask(s.id)}><Plus />{taskActionLabel}</Button>}</div></div>
+        <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-lg font-semibold">{s.name}</h2><p className="text-sm text-muted-foreground">{shortDate(s.startDate)} – {shortDate(phases.endDate)} · {s.workingDates.length} working {s.workingDates.length === 1 ? "day" : "days"}</p></div><div className="flex flex-wrap items-center gap-2"><Badge variant={phase === "development" ? "default" : "secondary"}>{SPRINT_PHASE_LABEL[phase]}</Badge>{onEdit && <Button variant="ghost" size="sm" onClick={() => onEdit(s)} aria-label={`Edit ${s.name}`}><Pencil />Edit</Button>}{canExport && <SprintExportButton projectId={s.projectId} sprintId={s.id} sprintName={s.name} />}{renderDelete?.(s)}{onAddTask && <Button variant="outline" size="sm" onClick={() => onAddTask(s.id)}><Plus />{taskActionLabel}</Button>}</div></div>
         <div className="grid gap-2 sm:grid-flow-col sm:auto-cols-fr">
           {segments.map(segment => <Phase key={segment.phase} label={`${segment.label} · ${plural(segment.days, "day")}`} from={segment.from} to={segment.to ?? undefined} active={phase === segment.phase} />)}
         </div>
