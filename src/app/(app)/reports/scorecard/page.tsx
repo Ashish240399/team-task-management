@@ -1,4 +1,4 @@
-import { requireAdminPage } from "@/server/auth";
+import { requireBusinessPage } from "@/server/auth";
 import { scorecard } from "@/server/insights";
 import { readRange } from "@/server/range";
 import { PageHeader } from "@/components/pages/section";
@@ -9,7 +9,7 @@ import { dayRangeLabel } from "@/lib/format";
 export const metadata = { title: "Team scorecard" };
 
 export default async function ScorecardPage({ searchParams }: { searchParams: Promise<{ from?: string; to?: string }> }) {
-  await requireAdminPage();
+  await requireBusinessPage();
   const r = await readRange(await searchParams, "30d");
   const sc = await scorecard(r.from, r.to);
   return (

@@ -1,3 +1,4 @@
+import { canViewAll } from "@/lib/domain/permissions";
 import { FolderKanban } from "lucide-react";
 import { requireUser } from "@/server/auth";
 import { adminName, allUsersLite, knownRequesters, projectCards } from "@/server/queries";
@@ -12,7 +13,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const [projects, users, sp, requesters, admin] = await Promise.all([projectCards(me), me.isAdmin ? allUsersLite() : Promise.resolve([]), searchParams, me.isAdmin ? knownRequesters() : Promise.resolve([]), adminName()]);
   return (
     <>
-      <PageHeader title="Projects" subtitle={me.isAdmin ? "All projects, earliest deadline first." : "Projects you’re a member of."} actions={me.isAdmin && <NewProjectButton users={users} autoOpen={sp.new === "1"} requesters={requesters} adminName={admin} />} />
+      <PageHeader title="Projects" subtitle={canViewAll(me) ? "All projects, earliest deadline first." : "Projects you’re a member of."} actions={me.isAdmin && <NewProjectButton users={users} autoOpen={sp.new === "1"} requesters={requesters} adminName={admin} />} />
       {projects.length ? (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{projects.map((p) => <ProjectCard key={p.id} p={p} />)}</div>
       ) : (

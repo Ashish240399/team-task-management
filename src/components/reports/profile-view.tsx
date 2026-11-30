@@ -23,7 +23,7 @@ import { cn } from "@/lib/utils";
 type P = Awaited<ReturnType<typeof userProfile>>;
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-export function ProfileView({ p, metrics, range, isAdmin }: { p: P; metrics: Metrics; range: { from: string; to: string; today: string }; isAdmin: boolean }) {
+export function ProfileView({ p, metrics, range, isAdmin, readOnly = false }: { readOnly?: boolean; p: P; metrics: Metrics; range: { from: string; to: string; today: string }; isAdmin: boolean }) {
   const u = p.user;
   return (
     <div className="space-y-8">
@@ -34,7 +34,7 @@ export function ProfileView({ p, metrics, range, isAdmin }: { p: P; metrics: Met
           <p className="text-sm text-muted-foreground">@{u.username} · {u.roles.map((r) => (r === "qa" ? "QA" : r)).join(", ")} · {u.capacityHoursPerDay} h/day {!u.isActive && <Badge variant="destructive" className="ml-1">Deactivated</Badge>}</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button asChild variant="outline"><Link href={`/reports${isAdmin ? `?user=${u.id}` : ""}`}><BarChart3 />Daily report</Link></Button>
+          <Button asChild variant="outline"><Link href={`/reports${(isAdmin || readOnly) ? `?user=${u.id}` : ""}`}><BarChart3 />Daily report</Link></Button>
           <Button asChild variant="outline"><Link href={`/reports/timesheet?user=${u.id}&from=${range.from}&to=${range.to}`}><CalendarRange />Timesheet</Link></Button>
         </div>
       </div>
@@ -59,8 +59,8 @@ export function ProfileView({ p, metrics, range, isAdmin }: { p: P; metrics: Met
 
         <Section title="Working days & leave">
           <Card className="gap-4 p-4">
-            <WorkDays userId={u.id} initial={u.workDays?.length ? u.workDays : [1, 2, 3, 4, 5]} editable={isAdmin} />
-            <LeaveList userId={u.id} leaves={p.leaves} editable={isAdmin} />
+            <WorkDays userId={u.id} initial={u.workDays?.length ? u.workDays : [1, 2, 3, 4, 5]} editable={isAdmin && !readOnly} />
+            <LeaveList userId={u.id} leaves={p.leaves} editable={isAdmin && !readOnly} />
           </Card>
         </Section>
       </div>

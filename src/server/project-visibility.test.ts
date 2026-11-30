@@ -7,7 +7,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/server/db", () => ({ connectDb: vi.fn() }));
 vi.mock("@/server/auth", () => ({ UserError: class extends Error {} }));
 vi.mock("@/server/planning", () => ({ calendars: vi.fn(), getProjection: m.projection }));
-vi.mock("@/server/models", () => ({ WorkItem: { findById: m.item, find: m.items, distinct: m.parents }, Project: { findById: m.project }, Sprint: { find: () => query([{ _id: "s1", name: "Sprint 1 — Accounts" }]) }, User: { find: () => query([]), findOne: () => ({ sort: () => query({ name: "Admin" }) }) }, TimeLog: { aggregate: async () => [] }, Submission: { find: m.submissions }, Issue: { find: m.issues }, Settings: {}, Leave: {}, Activity: {}, Comment: {}, Notification: {}, TimeCorrection: {}, Dependency: {}, AuditLog: {}, Baseline: {}, ChangeRequest: {} }));
+vi.mock("@/server/models", () => ({ WorkItem: { findById: m.item, find: m.items, distinct: m.parents }, Project: { findById: m.project }, Sprint: { find: () => query([{ _id: "s1", name: "Sprint 1 — Accounts" }]) }, User: { find: () => query([]), findOne: () => ({ sort: () => query({ name: "Admin" }) }) }, TimeLog: { aggregate: async () => [] }, Submission: { find: m.submissions }, Issue: { find: m.issues }, Settings: {}, Leave: {}, Activity: {}, Comment: {}, Notification: {}, TimeCorrection: {}, Dependency: {}, AuditLog: {}, Baseline: { find: () => query([]) }, ChangeRequest: { find: () => query([]) } }));
 import { itemDetail } from "./queries";
 import { projectReport, projectPlan } from "./insights";
 import type { CurrentUser } from "./auth";
@@ -43,4 +43,10 @@ it("does not turn a parent whose children are private into a leaf report row", a
 });
 it("scopes project finish and health to the developer's visible work", async () => {
   expect(await projectPlan(dev, String(projectId))).toMatchObject({ finish: "2026-12-01", health: "on_track" });
+});
+it("shows Product Managers every task and the full plan without project membership", async () => {
+  const pm = { ...dev, roles: ["product_manager"] };
+  m.project.mockReturnValue(query({ _id: projectId, memberIds: [], name: "Project", code: "P", deadline: new Date("2026-12-10") }));
+  expect((await projectReport(pm, String(projectId))).rows.map(row => row.title)).toEqual(["My task", "Private task"]);
+  expect(await projectPlan(pm, String(projectId))).toMatchObject({ finish: "2026-12-15", health: "will_miss" });
 });

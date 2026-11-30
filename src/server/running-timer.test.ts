@@ -35,6 +35,13 @@ it("has no running timer while paused", async () => {
   m.active = [];
   expect(await runningTimers(user)).toEqual([]);
 });
+
+it("does not run timer maintenance when a historical developer signs in as a read-only PM", async () => {
+  const maintenance = vi.spyOn(await import("./work"), "getRunningLogs");
+  expect(await runningTimers({ ...user, roles: ["product_manager"] })).toEqual([]);
+  expect(maintenance).not.toHaveBeenCalled();
+  maintenance.mockRestore();
+});
 it("does not double count the current segment if another request pauses it during this read", async () => {
   m.rows.push({ ...segment, startedAt: new Date("2026-11-24T10:00:00Z"), endedAt: new Date("2026-11-24T10:05:00Z") });
   expect(await runningTimers(user)).toMatchObject([{ accumulatedMs: 1805000, startedAt: "2026-11-24T10:00:00.000Z" }]);

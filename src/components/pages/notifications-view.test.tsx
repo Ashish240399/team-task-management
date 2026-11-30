@@ -8,6 +8,13 @@ vi.mock("sonner", () => ({ toast: { error: m.error } }));
 import { NotificationsView } from "./notifications-view";
 const item = { id: "one", type: "assigned", text: "Assigned to you", href: "/items/one", isRead: false, createdAt: "2026-11-24T10:00:00Z" };
 beforeEach(() => { vi.clearAllMocks(); m.read.mockResolvedValue({ ok: true, data: 0 }); });
+it("leaves notifications readable without triggering read mutations in read-only mode", async () => {
+  render(<NotificationsView items={[item]} readOnly />);
+  await act(async () => {});
+  expect(screen.getByRole("link", { name: /Assigned/ })).toHaveAttribute("href", "/items/one");
+  expect(screen.queryByRole("button", { name: "Mark all as read" })).not.toBeInTheDocument();
+  expect(m.read).not.toHaveBeenCalled();
+});
 it("marks displayed unread notifications when shown and clears their unread styling", async () => {
   render(<NotificationsView items={[item]} />);
   await waitFor(() => expect(m.read).toHaveBeenCalledWith(["one"]));

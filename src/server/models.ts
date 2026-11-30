@@ -20,7 +20,7 @@ const userSchema = new Schema(
     phone: String,
     passwordHash: { type: String, required: true },
     passwordEnc: { type: String, required: true },
-    roles: { type: [String], enum: ["admin", "member", "qa"], default: ["member"] },
+    roles: { type: [String], enum: ["admin", "member", "qa", "product_manager"], default: ["member"] },
     isActive: { type: Boolean, default: true },
     capacityHoursPerDay: { type: Number, default: 8 },
     workDays: { type: [Number], default: [1, 2, 3, 4, 5] },

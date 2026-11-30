@@ -11,6 +11,21 @@ vi.mock("@/components/work/timer-bar", () => ({ TimerBar: () => null }));
 vi.mock("./link-pending", () => ({ LinkIcon: () => null }));
 import { AppShell } from "./app-shell";
 
+it("gives Product Managers admin business navigation and read-only status without Assistant on desktop or mobile", async () => {
+  render(<AppShell me={{ name: "Product Manager", username: "pm", roles: ["product_manager"], isAdmin: false, isQa: false }} unread={0}>PM</AppShell>);
+  const sidebar = within(screen.getByRole("complementary"));
+  for (const label of ["Dashboard", "Projects", "QA queue", "Approvals", "Workload & queues", "Daily report", "Timesheet", "Team scorecard", "Team & logins", "Settings", "Audit log"]) {
+    expect(sidebar.getByRole("link", { name: label })).toBeInTheDocument();
+  }
+  expect(screen.getByText("Read-only access")).toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "Assistant" })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "More" }));
+  const mobile = within(screen.getByRole("dialog", { name: "Menu" }));
+  expect(mobile.getByRole("link", { name: "Dashboard" })).toBeInTheDocument();
+  expect(mobile.getByRole("link", { name: "Audit log" })).toBeInTheDocument();
+  expect(mobile.queryByRole("link", { name: "Assistant" })).not.toBeInTheDocument();
+});
+
 it("includes My work in the admin sidebar and mobile More menu", async () => {
   render(<AppShell me={{ name: "Admin", username: "admin", roles: ["admin"], isAdmin: true, isQa: false }} unread={0}>Admin</AppShell>);
   const sidebar = within(screen.getByRole("complementary"));

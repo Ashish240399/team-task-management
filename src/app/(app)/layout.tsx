@@ -1,3 +1,4 @@
+import { canViewAll } from "@/lib/domain/permissions";
 import { Suspense } from "react";
 import { requireUser } from "@/server/auth";
 import { runningTimers, unreadCount } from "@/server/queries";
@@ -8,7 +9,7 @@ import { LegacyItemRedirect } from "@/components/work/legacy-item-redirect";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const me = await requireUser();
-  const [running, unread, approvals] = await Promise.all([runningTimers(me), unreadCount(me), me.isAdmin ? approvalsCount() : Promise.resolve(0)]);
+  const [running, unread, approvals] = await Promise.all([runningTimers(me), unreadCount(me), canViewAll(me) ? approvalsCount() : Promise.resolve(0)]);
   return (
     <Suspense>
       <WorkProvider userId={me.id} running={running}>

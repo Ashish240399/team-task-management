@@ -53,7 +53,7 @@ function ExportButton() {
   );
 }
 
-export function SettingsView({ d }: { d: D }) {
+export function SettingsView({ d, readOnly = false }: { d: D; readOnly?: boolean }) {
   const [pending, start] = useTransition();
   const [f, setF] = useState({ ...d.settings });
   // BUG-18: range errors show on the field, before saving.
@@ -86,7 +86,7 @@ export function SettingsView({ d }: { d: D }) {
           {FIELDS.map((x) => (
             <div key={x.key} className="space-y-1">
               <Label htmlFor={x.key}>{x.label}</Label>
-              <Input id={x.key} type="number" step={x.step} min={x.min} max={x.max} className="h-10 w-32" aria-invalid={!!errorOf(x)} aria-describedby={`${x.key}-err`} value={f[x.key]} onChange={(e) => setF({ ...f, [x.key]: e.target.value as unknown as number })} />
+              <Input disabled={readOnly} id={x.key} type="number" step={x.step} min={x.min} max={x.max} className="h-10 w-32" aria-invalid={!!errorOf(x)} aria-describedby={`${x.key}-err`} value={f[x.key]} onChange={(e) => setF({ ...f, [x.key]: e.target.value as unknown as number })} />
               {errorOf(x) && <p id={`${x.key}-err`} className="text-xs text-destructive">{errorOf(x)}</p>}
               <p className="text-xs text-muted-foreground">{x.hint}</p>
             </div>
@@ -97,19 +97,19 @@ export function SettingsView({ d }: { d: D }) {
               {[1, 2, 3, 4, 5, 6, 0].map((day) => {
                 const on = (f.defaultWorkDays as number[]).includes(day);
                 return (
-                  <button key={day} type="button" aria-pressed={on} onClick={() => setF({ ...f, defaultWorkDays: on ? f.defaultWorkDays.filter((x: number) => x !== day) : [...f.defaultWorkDays, day] })}
+                  <button disabled={readOnly} key={day} type="button" aria-pressed={on} onClick={() => setF({ ...f, defaultWorkDays: on ? f.defaultWorkDays.filter((x: number) => x !== day) : [...f.defaultWorkDays, day] })}
                     className={cn("h-9 w-11 rounded-md border text-sm font-medium", on ? "border-primary bg-primary text-primary-foreground" : "bg-card text-muted-foreground hover:border-primary")}>{DAYS[day]}</button>
                 );
               })}
             </div>
           </div>
-          <Button className="w-fit" disabled={invalid} loading={pending} onClick={save}><Save />Save settings</Button>
+          {!readOnly && <Button className="w-fit" disabled={invalid} loading={pending} onClick={save}><Save />Save settings</Button>}
         </Card>
       </Section>
 
       <div className="space-y-8">
         <Section title="Holidays">
-          <Card className="p-4"><LeaveList userId={null} leaves={d.holidays} editable title="Company holidays (no one works)" /></Card>
+          <Card className="p-4"><LeaveList userId={null} leaves={d.holidays} editable={!readOnly} title="Company holidays (no one works)" /></Card>
         </Section>
         <Section title="Team leave">
           <Card className="space-y-2 p-4">
@@ -120,8 +120,8 @@ export function SettingsView({ d }: { d: D }) {
         <Section title="Backup & notifications">
           <Card className="gap-3 p-4">
             <p className="text-sm text-muted-foreground">Download everything (projects, items, time, submissions, dependencies, comments, audit log) as one JSON file. Passwords are not included.</p>
-            <ExportButton />
-            <PushToggle />
+            {!readOnly && <ExportButton />}
+            {!readOnly && <PushToggle />}
           </Card>
         </Section>
       </div>

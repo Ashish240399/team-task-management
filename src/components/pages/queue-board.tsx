@@ -19,16 +19,16 @@ type QItem = Q["items"][number];
 const PRIORITY = ["critical", "high", "medium", "low"] as const;
 
 /** §5.10.8: drag to reorder a person's queue (within a priority, which always comes first). */
-export function QueueBoard({ queues }: { queues: Q[] }) {
+export function QueueBoard({ queues, readOnly = false }: { queues: Q[]; readOnly?: boolean }) {
   if (!queues.length) return <p className="text-sm text-muted-foreground">No teammates yet.</p>;
   return (
     <div className="grid gap-4 xl:grid-cols-2">
-      {queues.map((q) => <PersonQueue key={q.id} q={q} />)}
+      {queues.map((q) => <PersonQueue key={q.id} q={q} readOnly={readOnly} />)}
     </div>
   );
 }
 
-function PersonQueue({ q }: { q: Q }) {
+function PersonQueue({ q, readOnly }: { q: Q; readOnly: boolean }) {
   const total = q.items.reduce((s, i) => s + (i.remainingHours ?? 0), 0);
   const last = q.items.map((i) => i.finish).filter(Boolean).sort().at(-1);
   return (
@@ -39,21 +39,21 @@ function PersonQueue({ q }: { q: Q }) {
       </div>
       {PRIORITY.map((p) => {
         const items = q.items.filter((i) => i.priority === p);
-        return items.length ? <PriorityGroup key={p} priority={p} items={items} /> : null;
+        return items.length ? <PriorityGroup key={p} priority={p} items={items} readOnly={readOnly} /> : null;
       })}
       {!q.items.length && <p className="text-sm text-muted-foreground">Nothing assigned.</p>}
     </Card>
   );
 }
 
-function PriorityGroup({ priority, items: initial }: { priority: string; items: QItem[] }) {
+function PriorityGroup({ priority, items: initial, readOnly }: { priority: string; items: QItem[]; readOnly: boolean }) {
   const [items, setItems] = useState(initial);
   const [pending, start] = useTransition();
   useEffect(() => setItems(initial), [initial]);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }), useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 6 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
 
   const onDragEnd = (e: DragEndEvent) => {
-    if (!e.over || e.active.id === e.over.id) return;
+    if (readOnly || !e.over || e.active.id === e.over.id) return;
     const next = arrayMove(items, items.findIndex((i) => i.id === e.active.id), items.findIndex((i) => i.id === e.over!.id));
     setItems(next);
     start(async () => {
@@ -72,19 +72,19 @@ function PriorityGroup({ priority, items: initial }: { priority: string; items: 
       <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{priority}</p>
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
         <SortableContext items={items.map((i) => i.id)} strategy={verticalListSortingStrategy}>
-          <ul className="space-y-1">{items.map((i) => <QueueRow key={i.id} i={i} />)}</ul>
+          <ul className="space-y-1">{items.map((i) => <QueueRow key={i.id} i={i} readOnly={readOnly} />)}</ul>
         </SortableContext>
       </DndContext>
     </div>
   );
 }
 
-function QueueRow({ i }: { i: QItem }) {
+function QueueRow({ i, readOnly }: { i: QItem; readOnly: boolean }) {
   const w = useWork();
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: i.id });
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: i.id, disabled: readOnly });
   return (
     <li ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }} className={cn("flex items-center gap-2 rounded-lg border bg-card px-2 py-2", isDragging && "z-10 shadow-lg ring-2 ring-primary")}>
-      <span {...listeners} {...attributes} aria-label={`Reorder ${i.title}`} className="cursor-grab touch-none rounded p-1 text-muted-foreground hover:bg-muted active:cursor-grabbing"><GripVertical className="size-4" /></span>
+      {!readOnly && <span {...listeners} {...attributes} aria-label={`Reorder ${i.title}`} className="cursor-grab touch-none rounded p-1 text-muted-foreground hover:bg-muted active:cursor-grabbing"><GripVertical className="size-4" /></span>}
       <button className="min-w-0 flex-1 text-left" onClick={() => w.openItem(i.id)}>
         <span className="block truncate text-sm font-medium"><span className="text-xs text-muted-foreground">{i.projectCode}</span> {i.title}</span>
         <span className={cn("block text-xs text-muted-foreground", i.overEstimate && "text-destructive")}>

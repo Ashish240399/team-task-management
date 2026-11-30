@@ -11,9 +11,9 @@ import type { DepAction } from "@/lib/domain/dependencies";
 import type { Status } from "@/lib/domain/workflow";
 import { withItemPlanning } from "@/server/planning-transaction";
 
-const ctx = async () => {
+const ctx = async (allowReadOnly = false) => {
   await connectDb();
-  return actor();
+  return actor({ allowReadOnly });
 };
 const done = <T>(x: T) => {
   revalidatePath("/", "layout");
@@ -61,9 +61,9 @@ export async function overrideStatusAction(itemId: string, status: Status, reaso
 }
 
 export async function getItemDetailAction(itemId: string) {
-  return run(async () => itemDetail(await ctx(), itemId));
+  return run(async () => itemDetail(await ctx(true), itemId));
 }
 
 export async function getRunningTimerAction() {
-  return run(async () => runningTimers(await ctx()));
+  return run(async () => runningTimers(await ctx(true)));
 }

@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { canViewAll, isReadOnly } from "@/lib/domain/permissions";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { Bell, BarChart3, CalendarRange, FolderKanban, GanttChart, Home, Inbox, ListTodo, LogOut, Menu, ScrollText, Settings2, Sparkles, TestTube2, Trophy, Users, Timer } from "lucide-react";
@@ -23,7 +24,7 @@ type Me = { name: string; username: string; roles: string[]; isAdmin: boolean; i
 type NavItem = { href: string; label: string; short: string; icon: typeof Home; badge?: number };
 
 function navFor(me: Me, approvals: number): { tabs: NavItem[]; groups: { title?: string; items: NavItem[] }[] } {
-  if (me.isAdmin) {
+  if (canViewAll(me)) {
     const work: NavItem[] = [
       { href: "/dashboard", label: "Dashboard", short: "Home", icon: Home },
       { href: "/projects", label: "Projects", short: "Projects", icon: FolderKanban },
@@ -38,7 +39,7 @@ function navFor(me: Me, approvals: number): { tabs: NavItem[]; groups: { title?:
       { href: "/reports/scorecard", label: "Team scorecard", short: "Scorecard", icon: Trophy },
     ];
     const admin: NavItem[] = [
-      { href: "/assistant", label: "Assistant", short: "Assistant", icon: Sparkles },
+      ...(me.isAdmin ? [{ href: "/assistant", label: "Assistant", short: "Assistant", icon: Sparkles }] : []),
       { href: "/users", label: "Team & logins", short: "Team", icon: Users },
       { href: "/settings", label: "Settings", short: "Settings", icon: Settings2 },
       { href: "/audit", label: "Audit log", short: "Audit", icon: ScrollText },
@@ -114,8 +115,8 @@ function UserMenu({ me }: { me: Me }) {
         <DropdownMenuSeparator />
         {me.isAdmin && <DropdownMenuItem className="py-2" onSelect={() => setAccount("password")}><KeyRound />Change password</DropdownMenuItem>}
         {me.isAdmin && <DropdownMenuItem className="py-2" onSelect={() => setAccount("credentials")}><KeyRound />My login</DropdownMenuItem>}
-        {!me.isAdmin && <DropdownMenuItem className="py-2" asChild><Link href="/me"><Trophy />My performance</Link></DropdownMenuItem>}
-        <div className="px-1 py-1"><PushToggle compact /></div>
+        {!canViewAll(me) && <DropdownMenuItem className="py-2" asChild><Link href="/me"><Trophy />My performance</Link></DropdownMenuItem>}
+        {!isReadOnly(me) && <div className="px-1 py-1"><PushToggle compact /></div>}
         <DropdownMenuSeparator />
         <DropdownMenuItem className="py-2 text-destructive focus:text-destructive" onSelect={() => logoutAction()}>
           <LogOut />Log out
@@ -155,7 +156,7 @@ export function AppShell({ me, unread, approvals = 0, children }: { me: Me; unre
             </div>
           ))}
         </nav>
-        <div className="border-t p-3 text-xs text-muted-foreground">Start the timer when you start, pause it for every break.</div>
+        <div className="border-t p-3 text-xs text-muted-foreground">{isReadOnly(me) ? "Product Manager · View all business information" : "Start the timer when you start, pause it for every break."}</div>
       </aside>
 
       {/* Top bar */}
@@ -165,13 +166,14 @@ export function AppShell({ me, unread, approvals = 0, children }: { me: Me; unre
           TeamTrack
         </Link>
         <div className="ml-auto flex items-center gap-1">
+          {isReadOnly(me) && <span className="mr-2 rounded-md bg-muted px-2 py-1 text-xs font-medium">Read-only access</span>}
           <ThemeSelector />
           <Bell_ initial={unread} />
           <UserMenu me={me} />
         </div>
       </header>
 
-      <TimerBar />
+      {!isReadOnly(me) && <TimerBar />}
 
       <main id="main" tabIndex={-1} className="mx-auto max-w-6xl px-4 pb-[calc(12rem+env(safe-area-inset-bottom))] pt-4 outline-none md:px-6 md:pb-12 md:pt-6">{children}</main>
 
@@ -197,7 +199,7 @@ export function AppShell({ me, unread, approvals = 0, children }: { me: Me; unre
                   {g.items.map((n) => <SideLink key={n.href} n={n} active={active(n.href)} />)}
                 </div>
               ))}
-              <PushToggle />
+              {!isReadOnly(me) && <PushToggle />}
             </div>
           </SheetContent>
         </Sheet>

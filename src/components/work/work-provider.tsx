@@ -27,6 +27,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { guardDiscard } from "@/lib/discard";
 import type { RunningTimers } from "@/server/queries";
 import { parseBranch } from "@/lib/domain/branch";
+import { isReadOnly } from "@/lib/domain/permissions";
 
 type Detail = Extract<Awaited<ReturnType<typeof getItemDetailAction>>, { ok: true }>["data"];
 type Dlg =
@@ -246,7 +247,7 @@ function DependencyDialog({ detail, me, pending, onClose, onSubmit }: { detail: 
   const [description, setDescription] = useState("");
   const [neededBy, setNeededBy] = useState("");
   const [keepWorking, setKeep] = useState(false);
-  const people = detail.members.filter((m) => m.id !== me);
+  const people = detail.members.filter((m) => m.id !== me && !isReadOnly(m));
   return (
     <ResponsiveDialog open onOpenChange={onClose} title="Raise a dependency" description={`You need something to continue “${detail.item.title}”.`}>
       <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); onSubmit({ providerId, description, neededBy, keepWorking }); }}>

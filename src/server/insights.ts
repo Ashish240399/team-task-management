@@ -1,4 +1,5 @@
 import "server-only";
+import { canViewAll, isReadOnly } from "@/lib/domain/permissions";
 import { FINISHED, isFinished } from "@/lib/domain/workflow";
 import { Types } from "mongoose";
 import { connectDb } from "./db";
@@ -27,16 +28,16 @@ export async function projectPlan(user: CurrentUser, projectId: string) {
   const p = await Project.findById(projectId).lean();
   if (!p) throw new UserError("Project not found.");
   const [crs, baselines] = await Promise.all([
-    user.isAdmin || user.isQa ? ChangeRequest.find({ projectId }).sort({ appliedAt: -1 }).lean() : Promise.resolve([]),
-    user.isAdmin || user.isQa ? Baseline.find({ projectId }, { items: 0 }).sort({ version: 1 }).lean() : Promise.resolve([]),
+    canViewAll(user) || user.isQa ? ChangeRequest.find({ projectId }).sort({ appliedAt: -1 }).lean() : Promise.resolve([]),
+    canViewAll(user) || user.isQa ? Baseline.find({ projectId }, { items: 0 }).sort({ version: 1 }).lean() : Promise.resolve([]),
   ]);
   const items: Record<string, { start: string | null; finish: string | null; overEstimate: boolean; remainingHours: number }> = {};
   for (const [id, v] of Object.entries(proj.items)) {
     const item = proj.input.items.find((i) => i.id === id);
-    if (item?.projectId === projectId && (user.isAdmin || user.isQa || item.assigneeId === user.id)) items[id] = v;
+    if (item?.projectId === projectId && (canViewAll(user) || user.isQa || item.assigneeId === user.id)) items[id] = v;
   }
   const scopedFinish = Object.values(items).map((i) => i.finish).filter((d): d is string => !!d).sort().at(-1) ?? null;
-  const scoped = !user.isAdmin && !user.isQa;
+  const scoped = !canViewAll(user) && !user.isQa;
   return {
     today: proj.input.today,
     finish: scoped ? scopedFinish : proj.projects[projectId]?.finish ?? null,
@@ -56,7 +57,7 @@ export async function healthByProject() {
 export async function workloadNext2Weeks() {
   const proj = await getProjection();
   const { input } = proj;
-  const people = input.people.filter((p) => !p.roles.includes("admin"));
+  const people = input.people.filter((p) => !p.roles.includes("admin") && !isReadOnly(p));
   return workload({
     today: input.today,
     days: 14,
@@ -74,7 +75,7 @@ export async function personQueues() {
   const codes = new Map(input.projects.map((p) => [p.id, p.code]));
   const titles = new Map(input.allItems.map((i) => [i._id.toString(), { title: i.title, priority: i.priority, status: i.status }]));
   return input.people
-    .filter((p) => !p.roles.includes("admin"))
+    .filter((p) => !p.roles.includes("admin") && !isReadOnly(p))
     .map((p) => ({
       id: p.id,
       name: p.name,
@@ -139,7 +140,7 @@ async function metricsForUsers(userIds: string[], from: string, to: string) {
 
 export async function metricsFor(user: CurrentUser, userId: string, from: string, to: string) {
   await connectDb();
-  if (!user.isAdmin && userId !== user.id) throw new UserError("You can only see your own metrics.");
+  if (!canViewAll(user) && userId !== user.id) throw new UserError("You can only see your own metrics.");
   return (await metricsForUsers([userId], from, to)).get(userId)!;
 }
 
@@ -150,7 +151,7 @@ export async function scorecard(from: string, to: string) {
   const prevFrom = addDays(prevTo, -(len - 1));
   // BUG-04: admins appear when they logged time in either period.
   const adminIds = (await TimeLog.distinct("userId", { workDate: { $gte: prevFrom, $lte: to }, approvalStatus: "approved", endedAt: { $ne: null } })) as Types.ObjectId[];
-  const users = await User.find({ isActive: true, $or: [{ roles: { $ne: "admin" } }, { _id: { $in: adminIds } }] }, { name: 1, roles: 1 }).sort({ name: 1 }).lean();
+  const users = await User.find({ isActive: true, $or: [{ roles: { $nin: ["admin", "product_manager"] } }, { _id: { $in: adminIds } }] }, { name: 1, roles: 1 }).sort({ name: 1 }).lean();
   const ids = users.map((u) => u._id.toString());
   const [cur, prev] = await Promise.all([metricsForUsers(ids, from, to), metricsForUsers(ids, prevFrom, prevTo)]);
   return { prevFrom, prevTo, rows: users.map((u) => ({ id: u._id.toString(), name: u.name, roles: u.roles, current: cur.get(u._id.toString())!, previous: prev.get(u._id.toString())! })) };
@@ -162,11 +163,11 @@ export async function timesheet(user: CurrentUser, from: string, to: string, onl
   const { timezone } = await getSettings();
   const cal = await calendars();
   // BUG-61: the profile's Timesheet link shows just that person.
-  const visible = cal.people.filter((p) => (user.isAdmin ? !onlyUserId || p.id === onlyUserId : p.id === user.id));
+  const visible = cal.people.filter((p) => (canViewAll(user) ? !onlyUserId || p.id === onlyUserId : p.id === user.id));
   const logs = await TimeLog.find({ userId: { $in: visible.map((p) => p.id) }, workDate: { $gte: from, $lte: to }, approvalStatus: "approved", endedAt: { $ne: null } }, { userId: 1, workDate: 1, durationMin: 1 }).lean();
   // BUG-04: admins are listed only when they logged time in the range.
   const logged = new Set(logs.map((l) => l.userId.toString()));
-  const people = visible.filter((p) => !user.isAdmin || onlyUserId || !p.roles.includes("admin") || logged.has(p.id));
+  const people = visible.filter((p) => !canViewAll(user) || onlyUserId || (!p.roles.includes("admin") && !isReadOnly(p)) || logged.has(p.id));
   const created = new Map((await User.find({ _id: { $in: people.map((p) => p.id) } }, { createdAt: 1 }).lean()).map((u) => [u._id.toString(), u.createdAt as Date | undefined]));
   const withJoin = people.map((p) => {
     const c = created.get(p.id);
@@ -291,7 +292,7 @@ export async function myPendingTime(user: CurrentUser) {
 // ── user profile (screen 13) ───────────────────────────
 export async function userProfile(user: CurrentUser, userId: string) {
   await connectDb();
-  if (!user.isAdmin && userId !== user.id) throw new UserError("You can only see your own profile.");
+  if (!canViewAll(user) && userId !== user.id) throw new UserError("You can only see your own profile.");
   if (!Types.ObjectId.isValid(userId)) throw new UserError("User not found.");
   const u = await User.findById(userId, { passwordHash: 0, passwordEnc: 0 }).lean();
   if (!u) throw new UserError("User not found.");

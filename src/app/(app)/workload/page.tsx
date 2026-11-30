@@ -1,4 +1,5 @@
-import { requireAdminPage } from "@/server/auth";
+import { isReadOnly } from "@/lib/domain/permissions";
+import { requireBusinessPage } from "@/server/auth";
 import { personQueues, workloadNext2Weeks } from "@/server/insights";
 import { PageHeader, Section } from "@/components/pages/section";
 import { WorkloadBars } from "@/components/pages/workload-bars";
@@ -8,7 +9,7 @@ import { Card } from "@/components/ui/card";
 export const metadata = { title: "Workload & queues" };
 
 export default async function WorkloadPage() {
-  await requireAdminPage();
+  const me = await requireBusinessPage();
   const [load, queues] = await Promise.all([workloadNext2Weeks(), personQueues()]);
   return (
     <>
@@ -18,7 +19,7 @@ export default async function WorkloadPage() {
           <Card className="p-4"><WorkloadBars rows={load} /></Card>
         </Section>
         <Section title="Queues">
-          <QueueBoard queues={queues} />
+          <QueueBoard queues={queues} readOnly={isReadOnly(me)} />
         </Section>
       </div>
     </>

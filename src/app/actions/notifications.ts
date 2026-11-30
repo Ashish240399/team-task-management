@@ -7,7 +7,7 @@ import { Notification } from "@/server/models";
 import { unreadCount } from "@/server/queries";
 
 export async function unreadCountAction() {
-  return run(async () => unreadCount(await actor()));
+  return run(async () => unreadCount(await actor({ allowReadOnly: true })));
 }
 
 export async function markReadAction(id?: string | string[]) {

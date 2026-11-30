@@ -20,6 +20,14 @@ const d = {
 };
 
 describe("Approvals", () => {
+  it("lets Product Managers inspect requests without approval or editing controls", () => {
+    render(<ApprovalsView d={d as never} readOnly />);
+    expect(screen.getByRole("button", { name: "Signup" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Email check" })).toBeInTheDocument();
+    expect(screen.getByText(/meeting/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Approve|Reject|Fix time|It’s fine/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("spinbutton")).not.toBeInTheDocument();
+  });
   it("shows current and proposed dates and approves the exact request", async () => {
     a.dates.mockResolvedValue({ ok: true });
     render(<ApprovalsView d={{ ...d, manual: [], proposed: [], dateChanges: [{ itemId: "i", requestId: "request", title: "Login", user: "Developer", projectName: "Project", sprintName: "Sprint 1", currentStart: "2026-11-30", currentFinish: "2026-12-01", requestedStart: "2026-12-01", requestedFinish: "2026-12-02", requestedAt: "2026-11-26T10:00:00Z" }] } as never} />);

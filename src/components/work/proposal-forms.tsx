@@ -41,7 +41,7 @@ export function ProposalForm({ parentId, projectId, workingDates: parentDates = 
   </form>;
 }
 
-export function ProposalReview({ proposal: p, onDone }: { proposal: ProposalReviewData; onDone: () => void }) {
+export function ProposalReview({ proposal: p, onDone, readOnly = false }: { proposal: ProposalReviewData; onDone: () => void; readOnly?: boolean }) {
   const [title, setTitle] = useState(p.title);
   const [description, setDescription] = useState(p.description);
   const [hours, setHours] = useState(p.estimateHours ? String(p.estimateHours) : "");
@@ -66,12 +66,18 @@ export function ProposalReview({ proposal: p, onDone }: { proposal: ProposalRevi
   });
   return <div className="w-full space-y-3 rounded-lg border p-3 text-sm">
     {p.request && <div className="rounded-md bg-muted/40 p-2"><p>Requested: {p.request.estimateHours} h · {p.request.plannedStartDate} to {p.request.plannedFinishDate}</p><p>{p.request.reason}</p></div>}
-    <div className="grid gap-3 sm:grid-cols-2">
-      <Label>Title<Input aria-label={`Title for ${p.title}`} value={title} maxLength={200} onChange={(event) => setTitle(event.target.value)} /></Label>
-      <Label>Estimate (h)<Input type="number" step={0.25} min={0.25} max={500} placeholder="hours" aria-label={`Estimate for ${p.title}`} value={hours} onChange={(event) => { setHours(event.target.value); setConfirmed(false); }} /></Label>
-    </div>
-    <Label>Description<Textarea aria-label={`Description for ${p.title}`} value={description} onChange={(event) => setDescription(event.target.value)} /></Label>
-    <DevelopmentDateFields workingDates={p.workingDates} allocation={p.allocation} value={range} labelSuffix={` for ${p.title}`} onChange={(value) => { setRange(value); setConfirmed(false); }} />
+    {readOnly ? <div className="space-y-1">
+      <p className="font-medium">{p.title} · {p.estimateHours ?? 0} h</p>
+      <p className="whitespace-pre-wrap">{p.description}</p>
+      <p>Development dates: {p.plannedStartDate ?? "Unplanned"} to {p.plannedFinishDate ?? "Unplanned"}</p>
+    </div> : <>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Label>Title<Input aria-label={`Title for ${p.title}`} value={title} maxLength={200} onChange={(event) => setTitle(event.target.value)} /></Label>
+        <Label>Estimate (h)<Input type="number" step={0.25} min={0.25} max={500} placeholder="hours" aria-label={`Estimate for ${p.title}`} value={hours} onChange={(event) => { setHours(event.target.value); setConfirmed(false); }} /></Label>
+      </div>
+      <Label>Description<Textarea aria-label={`Description for ${p.title}`} value={description} onChange={(event) => setDescription(event.target.value)} /></Label>
+      <DevelopmentDateFields workingDates={p.workingDates} allocation={p.allocation} value={range} labelSuffix={` for ${p.title}`} onChange={(value) => { setRange(value); setConfirmed(false); }} />
+    </>}
     {impact && validHours && <div className="space-y-1 rounded-md bg-muted/40 p-2" aria-label="Approval impact">
       <p>Current task: {impact.currentHours} h → {impact.resultingHours} h after approval ({impact.resultingHours - impact.currentHours >= 0 ? "+" : ""}{impact.resultingHours - impact.currentHours} h)</p>
       <p>Original task: {(p.originalPlan ?? p.parentPlan)?.estimateHours} h · {(p.originalPlan ?? p.parentPlan)?.plannedStartDate ?? "Unplanned"} to {(p.originalPlan ?? p.parentPlan)?.plannedFinishDate ?? "Unplanned"}</p>
@@ -80,12 +86,14 @@ export function ProposalReview({ proposal: p, onDone }: { proposal: ProposalRevi
     </div>}
     {!!p.approvedChildren?.length && <div><p className="font-medium">Approved subtasks</p><ul className="list-inside list-disc text-xs text-muted-foreground">{p.approvedChildren.map((child, index) => <li key={index}>{child.title ?? "Approved subtask"} · {child.assigneeName ?? ""} · {child.estimateHours} h · {child.plannedStartDate ?? "Unplanned"} to {child.plannedFinishDate ?? "Unplanned"}</li>)}</ul></div>}
     {validHours && !dateError && capacity?.warnings.map((warning) => <p key={warning} role="alert" className="text-xs text-warning-foreground">{warning}</p>)}
-    {impact?.requiresScopeApproval && <Label className="flex items-center gap-2"><Checkbox checked={confirmed} onCheckedChange={(value) => setConfirmed(value === true)} />I explicitly approve this scope increase or date extension</Label>}
-    <Label>Decision reason<Textarea aria-label={`Decision reason for ${p.title}`} placeholder="Required for a scope increase or rejection" value={reason} onChange={(event) => setReason(event.target.value)} /></Label>
-    <div className="flex flex-wrap gap-2">
-      <Button size="sm" loading={pending} disabled={disabled} title={!hours ? "Set an estimate first" : dateError ?? (scopeBlocked ? "Confirm the scope change and provide a reason" : undefined)} onClick={() => decide(true)}>{changed && p.request && !impact?.requiresScopeApproval ? "Edit and approve" : "Approve"}</Button>
-      <Button size="sm" variant="outline" disabled={pending || !reason.trim()} onClick={() => decide(false)}>Reject</Button>
-    </div>
-    <p className="text-xs text-muted-foreground">Final dates and assignee capacity are checked again when you approve.</p>
+    {!readOnly && <>
+      {impact?.requiresScopeApproval && <Label className="flex items-center gap-2"><Checkbox checked={confirmed} onCheckedChange={(value) => setConfirmed(value === true)} />I explicitly approve this scope increase or date extension</Label>}
+      <Label>Decision reason<Textarea aria-label={`Decision reason for ${p.title}`} placeholder="Required for a scope increase or rejection" value={reason} onChange={(event) => setReason(event.target.value)} /></Label>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" loading={pending} disabled={disabled} title={!hours ? "Set an estimate first" : dateError ?? (scopeBlocked ? "Confirm the scope change and provide a reason" : undefined)} onClick={() => decide(true)}>{changed && p.request && !impact?.requiresScopeApproval ? "Edit and approve" : "Approve"}</Button>
+        <Button size="sm" variant="outline" disabled={pending || !reason.trim()} onClick={() => decide(false)}>Reject</Button>
+      </div>
+      <p className="text-xs text-muted-foreground">Final dates and assignee capacity are checked again when you approve.</p>
+    </>}
   </div>;
 }

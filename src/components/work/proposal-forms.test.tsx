@@ -7,6 +7,15 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 import { ProposalReview, ProposalForm } from "./proposal-forms";
 const dates = ["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11"];
 const request = { title: "Validation", description: "Extra checks", estimateHours: 12, plannedStartDate: dates[0], plannedFinishDate: dates[5], reason: "New edge cases" };
+it("shows original requests and scope impact to a read-only PM without approval inputs", () => {
+  render(<ProposalReview proposal={{ id: "p", ...request, request, workingDates: dates, parentPlan: { estimateHours: 8, plannedStartDate: dates[0], plannedFinishDate: dates[5] }, approvedChildren: [] }} readOnly onDone={vi.fn()} />);
+  expect(screen.getByText("New edge cases")).toBeInTheDocument();
+  expect(screen.getByText(/8 h.*12 h/)).toBeInTheDocument();
+  expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+  expect(screen.queryByRole("spinbutton")).not.toBeInTheDocument();
+  expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Approve|Reject/ })).not.toBeInTheDocument();
+});
 beforeEach(() => { vi.clearAllMocks(); m.approve.mockResolvedValue({ ok: true }); m.propose.mockResolvedValue({ ok: true }); });
 it.each(["task", "subtask"])("allows a %s proposal without a reason", async (kind) => {
   m.task.mockResolvedValue({ ok: true });
