@@ -19,7 +19,7 @@ export type SprintExportSubmission = {
 };
 export type SprintExportEvent = { itemId: string; actorId: string; action: string; at: Date; fromStatus?: string; toStatus?: string };
 export type SprintHoursInput = {
-  project: { id: string; code: string; name: string; status: string }; sprint: SprintRow;
+  project: { id: string; code: string; name: string; status: string; startDate?: Date | null; deadline?: Date | null }; sprint: SprintRow;
   timezone: string; autoPauseHours: number; exportedAt: Date; items: SprintExportItem[]; logs: SprintExportLog[];
   submissions: SprintExportSubmission[]; events: SprintExportEvent[]; people: { id: string; name: string; username: string }[];
 };
