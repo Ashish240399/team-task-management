@@ -17,7 +17,7 @@ export async function loadSprintExport(user: CurrentUser, projectId: string, spr
   await connectDb();
   return mongoose.connection.transaction(async session => {
     const exportedAt = new Date();
-    const project = await Project.findById(projectId, { name: 1, code: 1, status: 1 }).session(session).lean();
+    const project = await Project.findById(projectId, { name: 1, code: 1, status: 1, startDate: 1, deadline: 1 }).session(session).lean();
     if (!project) throw new SprintExportError("Project not found.", 404);
     const sprint = await Sprint.findOne({ _id: sprintId, projectId: project._id }).session(session).lean();
     if (!sprint) throw new SprintExportError("Sprint not found in this project.", 404);
@@ -35,7 +35,7 @@ export async function loadSprintExport(user: CurrentUser, projectId: string, spr
     const people = await User.find({ _id: { $in: personIds } }, { name: 1, username: 1 }).session(session).lean();
     const status = (value: unknown) => value && typeof value === "object" && "status" in value && typeof value.status === "string" ? value.status : undefined;
     return {
-      project: { id: String(project._id), name: project.name, code: project.code, status: project.status },
+      project: { id: String(project._id), name: project.name, code: project.code, status: project.status, startDate: project.startDate, deadline: project.deadline },
       sprint: { id: String(sprint._id), projectId: String(project._id), name: sprint.name, startDate: sprint.startDate, workingDates: sprint.workingDates, durationDays: sprint.durationDays, developmentDays: sprint.developmentDays ?? undefined, qaDays: sprint.qaDays ?? undefined, deploymentDays: sprint.deploymentDays ?? undefined },
       timezone: process.env.APP_TIMEZONE || settings?.timezone || "Asia/Kolkata", autoPauseHours: settings?.autoPauseHours ?? 10, exportedAt,
       people: people.map(person => ({ id: String(person._id), name: person.name, username: person.username })),
