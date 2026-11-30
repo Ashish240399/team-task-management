@@ -9,6 +9,7 @@ One **Sprint Tasks** worksheet. Row 1 has these 11 columns; all subsequent rows 
 | Project Name | Project Start Date | Project End Date | Sprint | Sprint Start Date | Sprint End Date | Tasks | Developer worked on | Estimated time(hr) | Completed time(hr) | Status of the Task |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 
+- Show project and sprint metadata once: vertically merge each of A:F across all task rows. Keep the native Excel table and filters in G:K, excluding merged cells because Excel tables cannot contain them. Single-task exports need no merges; empty exports retain the headings.
 - Project End Date is the stored project deadline. Sprint End Date is its final committed working date, including QA and deployment allocations. Dates use real Excel date cells without shifting calendar dates.
 - Each task and subtask is a separate row. Subtasks follow their parent, prefixed with an arrow and outlined for readability. Preserve all current work items, including unassigned/unstarted and proposed work; proposed rows are identified in Status.
 - Developer worked on uses recorded approved development/rework participation and developer submissions, including zero-hour handover submitters. Do not substitute the current assignee or QA-only testers for actual developer participation. Keep duplicate names distinguishable.
@@ -22,4 +23,4 @@ Keep Download Excel on each project sprint for Admin and Product Manager only, i
 
 ## Validation and delivery
 
-Use TDD with real XLSX round trips for exact headers/data alignment, date cells, numeric hours, hierarchy, additive totals, actual developer attribution and empty sprints. Preserve authorization and snapshot tests, run full tests/typecheck/lint/build, obtain independent review, then use the established feature → dev → main live release flow.
+Use TDD with raw saved-XML schema-order checks and real XLSX round trips for merged metadata outside the native task table, exact headers/data alignment, date cells, numeric hours, hierarchy, additive totals, actual developer attribution and empty sprints. Preserve authorization and snapshot tests, run full tests/typecheck/lint/build, obtain independent review, then use the established feature → dev → main live release flow.

@@ -52,7 +52,7 @@ it("writes schema-ordered worksheet elements when subtasks leave a parent estima
   parser.on("closetag", () => { stack.pop(); });
   parser.write(xml).close();
   // CT_Worksheet places legacyDrawing (cell notes) before tableParts.
-  const schemaOrder = ["sheetPr", "dimension", "sheetViews", "sheetFormatPr", "cols", "sheetData", "autoFilter", "pageMargins", "pageSetup", "legacyDrawing", "tableParts"];
+  const schemaOrder = ["sheetPr", "dimension", "sheetViews", "sheetFormatPr", "cols", "sheetData", "autoFilter", "mergeCells", "pageMargins", "pageSetup", "legacyDrawing", "tableParts"];
   expect(children).toEqual(schemaOrder.filter(name => children.includes(name)));
 });
 
@@ -67,6 +67,28 @@ it("exports one table with the requested columns, project/sprint dates and numer
   expect(sheet.getCell("J2").type).toBe(ExcelJS.ValueType.Number);
   expect(sheet.getTable("SprintTasks").name).toBe("SprintTasks");
   expect(sheet.views[0]).toMatchObject({ state: "frozen", ySplit: 1 });
+});
+it("combines project and sprint details once while keeping task rows independently filterable", async () => {
+  const data = input();
+  data.items.push({ ...data.items[0], id: "child", parentId: "t", title: "Subtask" }, { ...data.items[0], id: "other", title: "Another task" });
+  const buffer = await buildSprintWorkbook(data);
+  const book = new ExcelJS.Workbook();
+  await book.xlsx.load(buffer as unknown as ExcelJS.Buffer);
+  const sheet = book.worksheets[0];
+  for (const column of ["A", "B", "C", "D", "E", "F"]) {
+    expect(sheet.getCell(`${column}3`).isMerged).toBe(true);
+    expect(sheet.getCell(`${column}4`).master.address).toBe(`${column}2`);
+  }
+  expect(sheet.getCell("A2").value).toBe("App");
+  expect(sheet.getCell("D2").value).toBe("Sprint 1");
+  expect(sheet.getCell("B2").value).toEqual(new Date("2026-11-01T00:00:00Z"));
+  expect(sheet.getCell("F2").value).toEqual(new Date("2026-12-11T00:00:00Z"));
+  expect(sheet.getCell("G3").isMerged).toBe(false);
+  expect(sheet.getCell("G3").value).toBe("↳ Subtask");
+  const zip = await JSZip.loadAsync(buffer);
+  const tableXml = await zip.file("xl/tables/table1.xml")!.async("string");
+  // Native Excel tables cannot contain merged cells: filter only the task columns.
+  expect(tableXml).toContain('ref="G1:K4"');
 });
 it("shows subtasks beneath their parent and counts parent history and child hours once", async () => {
   const data = input(); const parent = { ...data.items[0], title: "Feature" };

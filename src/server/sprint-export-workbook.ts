@@ -43,8 +43,10 @@ export async function buildSprintWorkbook(input: SprintHoursInput): Promise<Buff
   });
   const widths = [26, 18, 18, 25, 18, 18, 54, 30, 22, 22, 24];
   sheet.columns = headers.map((header, index) => ({ header, width: widths[index] }));
-  if (rows.length) sheet.addTable({ name: "SprintTasks", ref: "A1", headerRow: true, totalsRow: false, style: { theme: "TableStyleMedium2", showRowStripes: true }, columns: headers.map(name => ({ name, filterButton: true })), rows });
-  else sheet.autoFilter = "A1:K1";
+  // Excel tables cannot contain merged cells. Keep the task table in G:K,
+  // alongside the combined project/sprint details in A:F.
+  if (rows.length) sheet.addTable({ name: "SprintTasks", ref: "G1", headerRow: true, totalsRow: false, style: { theme: "TableStyleMedium2", showRowStripes: true }, columns: headers.slice(6).map(name => ({ name, filterButton: true })), rows: rows.map(row => row.slice(6)) });
+  else sheet.autoFilter = "G1:K1";
   sheet.getRow(1).height = 34;
   sheet.getRow(1).eachCell(cell => { cell.font = { name: "Aptos", bold: true, color: { argb: "FFFFFFFF" } }; cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF17365D" } }; cell.alignment = { vertical: "middle", wrapText: true }; });
   ordered.forEach(({ item, depth }, index) => {
@@ -56,5 +58,12 @@ export async function buildSprintWorkbook(input: SprintHoursInput): Promise<Buff
     // Avoid cell notes: ExcelJS 4 emits their legacyDrawing after tableParts,
     // which violates CT_Worksheet's sequence when this sheet contains a table.
   });
+  if (rows.length) for (let column = 1; column <= 6; column++) {
+    if (rows.length > 1) sheet.mergeCells(2, column, rows.length + 1, column);
+    const cell = sheet.getRow(2).getCell(column);
+    cell.value = rows[0][column - 1];
+    cell.font = { name: "Aptos", size: 10, bold: column === 1 || column === 4 };
+    cell.alignment = { vertical: "middle", wrapText: true };
+  }
   return Buffer.from(await book.xlsx.writeBuffer());
 }
