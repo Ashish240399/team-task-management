@@ -1,41 +1,25 @@
-# Sprint man-hour tracking Excel export
+# Sprint tracking Excel export — revised after user feedback
 
-## Intent
+The user replaced the original five-sheet report with one simple Excel tracking table, and explicitly requested start/end dates for both Project and Sprint.
 
-Product Managers and Admins need a downloadable Excel workbook for each project sprint to track every task and subtask, planned and actual person-hours, current status, dates, contributors, submissions and completion evidence.
+## Current workbook
 
-## Approach
+One **Sprint Tasks** worksheet. Row 1 has these 11 columns; all subsequent rows contain task/subtask data, never a key/value summary:
 
-Add **Download Excel** to each sprint card on the project's Sprints tab. Generate a real `.xlsx` workbook on the server using the existing ExcelJS dependency. This is the recommended implementation choice: client-only exports lack the complete time and delivery history, and CSV cannot provide the multiple sheets and typed numeric/date columns required for a usable tracking workbook.
+| Project Name | Project Start Date | Project End Date | Sprint | Sprint Start Date | Sprint End Date | Tasks | Developer worked on | Estimated time(hr) | Completed time(hr) | Status of the Task |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 
-## Workbook
+- Project End Date is the stored project deadline. Sprint End Date is its final committed working date, including QA and deployment allocations. Dates use real Excel date cells without shifting calendar dates.
+- Each task and subtask is a separate row. Subtasks follow their parent, prefixed with an arrow and outlined for readability. Preserve all current work items, including unassigned/unstarted and proposed work; proposed rows are identified in Status.
+- Developer worked on uses recorded approved development/rework participation and developer submissions, including zero-hour handover submitters. Do not substitute the current assignee or QA-only testers for actual developer participation. Keep duplicate names distinguishable.
+- Estimated time is numeric. Parent estimates are blank when approved subtasks already account for the estimate; their child estimates appear on the child rows. Completed time is each item's approved closed development and rework hours recorded so far. Parent historical logs count on the parent, never again on its subtasks. This makes the hours column additive without duplicate rollups.
+- Keep status consistent with the project screen, including derived parent states. Use readable status labels. No extra technical columns, hidden history sheets or summary metadata.
+- Use a styled Excel table with filters, wrapped headings/text, sensible column widths and a frozen heading row. Empty sprints keep the same headings. Preserve safe literal user text and filenames.
 
-One file per sprint, named with project code and sprint name, containing:
+## Access and source data
 
-1. **Sprint summary** — project and sprint identity, dates and Development/QA/Deployment allocations, export time and timezone, task/subtask/status counts, committed planned hours, approved Dev/Rework/QA hours, pending and rejected hours separately, running time separately, and development variance (approved Dev + Rework minus committed development estimate). QA has no estimate field and must remain separate from development variance. Explain how totals and live time are calculated.
-2. **Work items** — task/subtask IDs and hierarchy, titles/descriptions, assignee, contributors, priority/status/proposal state, planned development dates and hours, actual first work start and last recorded work end, recorded completion date and completion actor where supported by history, latest submission date and developer, QA result/tester/date, and Dev/Rework/QA/total hours. Distinguish recorded hours on an item from parent rollups, so consumers can avoid adding both. Include unstarted, unassigned, proposed and completed surviving rows rather than hiding them. Export every current app status as its readable label: To Do, In Progress, Paused, Blocked, Ready for QA, In QA, QA Failed, Done and Ready for prod. Unstarted tasks remain present with blank start/completion dates.
-3. **People totals** — each contributor's approved Dev/Rework/QA/total hours in the sprint; pending/rejected and active timer hours separately. Use actual log ownership rather than assigning all hours to the current task assignee.
-4. **Time logs** — every time segment for the sprint's work items, with task and parent identity, person, work date, start/end, category, source (timer/manual), approval state, recorded duration, snapshot running duration, pause/manual reason, submission number, auto-pause and review flags. Include pending and rejected logs for traceability without including them in approved totals.
-5. **Delivery history** — all submissions and their developers/dates, submission number, stored development-hour snapshot, QA requirement/result/tester/date/reason and stored QA-hour snapshot, notes/fix descriptions and commit links. Snapshot hours may differ from current approved-log totals after approval/correction; do not aggregate them into actual totals. This distinguishes development submission from final QA acceptance or an admin status override.
-
-## Accuracy
-
-- Treat the download as a read-only snapshot of the selected sprint's current work membership. Include all historical logs and submissions belonging to those items, including work outside the sprint's calendar; clearly document this basis. Do not silently truncate history or filter it down to the viewer's assignments.
-- Work items have no cancelled status; projects can be cancelled, and their surviving sprint data remains exportable. Deleted work and rejected proposals have been removed from storage and cannot be reconstructed. Moving an item moves its surviving history into its current sprint's export. Explain these limits in the workbook.
-- Include historical contributors even when they have left the project or their account is inactive. If a person is missing, retain their ID and mark the name unavailable.
-- Support the existing **Take & start** workflow: a project developer can pick up approved, unassigned To Do work, after which the task is assigned to them. The export must report actual workers from time logs, developers from submission records and completion actors from recorded evidence, rather than assuming the task was assigned in advance. Cover unassigned → pickup → handover → submission/QA in tests; unfinished unassigned work stays visible with blank actual-work and completion fields.
-- Attribute completion only from the current terminal transition and recorded evidence. Label the attribution source (no-QA submission, QA acceptance, admin override or derived parent); an older submission must not be reused as evidence for a later override. Do not guess that the assignee completed the work. If attribution is absent or expired (audit records expire after 180 days), say **Not recorded**. Parent completion is derived from subtasks and must be labeled accordingly; its stored timestamp can change when recomputed. Reopened/incomplete items must not carry a current completion claim.
-- Approved closed logs form recorded actual hours and actual first/last work dates; pending/rejected entries remain separate and do not alter those dates. Approved running logs contribute a separate snapshot start/live duration where applicable. Calculate running time at one export timestamp, applying the same configured auto-pause cutoff as the app, without changing logs, tasks, or sessions.
-- Parent estimates and rollups must not inflate sprint totals. Count each source time log once and committed executable estimates once. Numeric hours remain numeric in Excel; timestamps use the app timezone, named in the workbook. Preserve overlap accounting: independently recorded concurrent timers are summed as in existing reports.
-- Render user-provided titles, descriptions and names as literal cell text, never spreadsheet formulas. Use readable headers, filters, frozen headings, wrapped long text, sensible column widths and safe filenames.
-
-## Access and user flow
-
-- Both Admin and Product Manager can download every project's sprint without project membership. Other roles and signed-out users cannot access the export endpoint, including direct requests.
-- Verify that project and sprint exist and that the sprint belongs to the requested project. Return a clear error for missing/mismatched records. Scope all reads to those work items and the project.
-- The button shows download progress, prevents repeat clicks while busy, handles expired sessions through existing client behavior, and reports failed downloads clearly. It remains available for empty, future and completed sprints.
-- Do not expose passwords, sessions, Assistant data or unrelated project records. Export must not require Assistant access and must not call mutation actors or timer-maintenance routines.
+Keep Download Excel on each project sprint for Admin and Product Manager only, including empty, future and completed sprints. Verify project/sprint identity at the existing authenticated endpoint. Continue using one read-only MongoDB snapshot scoped to the selected project's current sprint items. Historical logs outside the sprint calendar remain part of those items' recorded time. Pending/rejected and open timers do not inflate completed hours. Do not change work, timers, credentials or Assistant access.
 
 ## Validation and delivery
 
-Use TDD for workbook calculations and real XLSX round trips, endpoint authorization/scope/response headers, and PM/Admin-only button visibility and download behavior. Include empty sprints, subtasks and historic parent logs, several contributors, QA/rework, pending/rejected/manual entries, running and expired timers, missing users, reopened tasks and missing completion evidence. Run the full test suite, typecheck, lint and build, then independent review. Follow the established feature → dev → main release flow and verify production deployment, consistent with the user's instruction to deliver this PM workflow on the live URL.
+Use TDD with real XLSX round trips for exact headers/data alignment, date cells, numeric hours, hierarchy, additive totals, actual developer attribution and empty sprints. Preserve authorization and snapshot tests, run full tests/typecheck/lint/build, obtain independent review, then use the established feature → dev → main live release flow.

@@ -47,6 +47,12 @@ it("rejects malformed IDs before querying MongoDB", async () => {
   await expect(loadSprintExport(pm, "bad", String(sprint))).rejects.toMatchObject({ status: 400 });
   expect(m.connect).not.toHaveBeenCalled();
 });
+it("includes the project's calendar start and deadline for the tracking table", async () => {
+  const startDate = new Date("2026-11-01T00:00:00Z"), deadline = new Date("2026-12-31T00:00:00Z");
+  m.project.mockReturnValue(query({ _id: project, code: "APP", name: "App", status: "active", startDate, deadline }));
+  expect((await loadSprintExport(pm, String(project), String(sprint))).project).toMatchObject({ startDate, deadline });
+  expect(m.project).toHaveBeenCalledWith(String(project), { name: 1, code: 1, status: 1, startDate: 1, deadline: 1 });
+});
 it("reads all report records and settings through one read-only snapshot session", async () => {
   await loadSprintExport(pm, String(project), String(sprint));
   expect(m.transaction).toHaveBeenCalledWith(expect.any(Function), { readConcern: { level: "snapshot" }, readPreference: "primary" });
