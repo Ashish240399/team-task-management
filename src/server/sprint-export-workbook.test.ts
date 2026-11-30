@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { expect, it, vi } from "vitest";
 import ExcelJS from "exceljs";
+import JSZip from "jszip";
+import { SaxesParser } from "saxes";
 import { buildSprintWorkbook, sprintExportFilename } from "./sprint-export-workbook";
 import type { SprintHoursInput } from "@/lib/domain/sprint-hours";
 vi.mock("server-only", () => ({}));
@@ -15,6 +17,44 @@ const input = (): SprintHoursInput => ({
   logs: [{ id: "l", itemId: "t", userId: "dev", kind: "dev", source: "manual", approvalStatus: "approved", workDate: "2026-11-30", startedAt: new Date("2026-11-30T06:00:00Z"), endedAt: new Date("2026-11-30T07:30:00Z"), durationMin: 90 }], submissions: [], events: [],
 });
 async function workbook(data = input()) { const book = new ExcelJS.Workbook(); await book.xlsx.load(await buildSprintWorkbook(data) as unknown as ExcelJS.Buffer); return book; }
+
+it.each([false, true])("writes schema-ordered sheet properties for Excel (empty sprint: %s)", async empty => {
+  const data = input();
+  if (empty) { data.items = []; data.logs = []; }
+  const zip = await JSZip.loadAsync(await buildSprintWorkbook(data));
+  const xml = await zip.file("xl/worksheets/sheet1.xml")!.async("string");
+  const children: string[] = [];
+  const stack: string[] = [];
+  const parser = new SaxesParser();
+  parser.on("opentag", tag => {
+    if (stack.at(-1) === "sheetPr") children.push(tag.name);
+    stack.push(tag.name);
+  });
+  parser.on("closetag", () => { stack.pop(); });
+  parser.write(xml).close();
+  // ISO/IEC 29500 CT_SheetPr requires tabColor, outlinePr, pageSetUpPr, in that order.
+  const schemaOrder = ["tabColor", "outlinePr", "pageSetUpPr"];
+  expect(children).toEqual(schemaOrder.filter(name => children.includes(name)));
+});
+
+it("writes schema-ordered worksheet elements when subtasks leave a parent estimate blank", async () => {
+  const data = input();
+  data.items.push({ ...data.items[0], id: "child", parentId: "t", title: "Subtask" });
+  const zip = await JSZip.loadAsync(await buildSprintWorkbook(data));
+  const xml = await zip.file("xl/worksheets/sheet1.xml")!.async("string");
+  const children: string[] = [];
+  const stack: string[] = [];
+  const parser = new SaxesParser();
+  parser.on("opentag", tag => {
+    if (stack.at(-1) === "worksheet") children.push(tag.name);
+    stack.push(tag.name);
+  });
+  parser.on("closetag", () => { stack.pop(); });
+  parser.write(xml).close();
+  // CT_Worksheet places legacyDrawing (cell notes) before tableParts.
+  const schemaOrder = ["sheetPr", "dimension", "sheetViews", "sheetFormatPr", "cols", "sheetData", "autoFilter", "pageMargins", "pageSetup", "legacyDrawing", "tableParts"];
+  expect(children).toEqual(schemaOrder.filter(name => children.includes(name)));
+});
 
 it("exports one table with the requested columns, project/sprint dates and numeric hours", async () => {
   const book = await workbook();

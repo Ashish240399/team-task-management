@@ -11,7 +11,9 @@ export function sprintExportFilename(projectCode: string, sprintName: string) {
 export async function buildSprintWorkbook(input: SprintHoursInput): Promise<Buffer> {
   const report = buildSprintHoursReport(input);
   const book = new ExcelJS.Workbook(); book.creator = "TeamTrack"; book.created = input.exportedAt;
-  const sheet = book.addWorksheet("Sprint Tasks", { views: [{ state: "frozen", ySplit: 1 }], properties: { outlineProperties: { summaryBelow: false, summaryRight: false } }, pageSetup: { orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
+  // ExcelJS 4 writes pageSetUpPr before outlinePr when fitToPage is enabled,
+  // violating CT_SheetPr's sequence and making Excel request workbook repair.
+  const sheet = book.addWorksheet("Sprint Tasks", { views: [{ state: "frozen", ySplit: 1 }], properties: { outlineProperties: { summaryBelow: false, summaryRight: false } }, pageSetup: { orientation: "landscape" } });
   const headers = ["Project Name", "Project Start Date", "Project End Date", "Sprint", "Sprint Start Date", "Sprint End Date", "Tasks", "Developer worked on", "Estimated time(hr)", "Completed time(hr)", "Status of the Task"];
   const day = (value?: string | Date | null) => {
     if (!value) return null;
@@ -51,7 +53,8 @@ export async function buildSprintWorkbook(input: SprintHoursInput): Promise<Buff
     row.eachCell(cell => { cell.font = { name: "Aptos", size: 10, bold: depth === 0 && report.items.some(child => child.parentId === item.id) }; cell.alignment = { vertical: "top", wrapText: true }; });
     for (const column of [2, 3, 5, 6]) row.getCell(column).numFmt = "dd mmm yyyy";
     for (const column of [9, 10]) row.getCell(column).numFmt = "0.00";
-    if (row.getCell(9).value === null) row.getCell(9).note = "See the subtask estimates below; the parent estimate is not counted twice.";
+    // Avoid cell notes: ExcelJS 4 emits their legacyDrawing after tableParts,
+    // which violates CT_Worksheet's sequence when this sheet contains a table.
   });
   return Buffer.from(await book.xlsx.writeBuffer());
 }
