@@ -140,12 +140,15 @@ describe("executable Admin operation registry", () => {
   });
   it("covers every authenticated exported action and listed capability", () => {
     const directory = resolve(process.cwd(), "src/app/actions");
-    const actionIds = readdirSync(directory).filter(name => name.endsWith(".ts")).flatMap(name => [...readFileSync(resolve(directory, name), "utf8").matchAll(/export async function (\w+)/g)].map(match => match[1])).filter(id => id !== "loginAction");
+    // Presence confirmation is deliberately excluded: an assistant cannot attest that someone is working.
+    const humanOnly = new Set(["loginAction", "confirmTimerAction"]);
+    const actionIds = readdirSync(directory).filter(name => name.endsWith(".ts")).flatMap(name => [...readFileSync(resolve(directory, name), "utf8").matchAll(/export async function (\w+)/g)].map(match => match[1])).filter(id => !humanOnly.has(id));
     for (const id of [...actionIds, ...capabilities.map(capability => capability.id)]) {
       const adapter = operation(id);
       expect(typeof adapter.execute === "function" || adapter.mode === "browser", id).toBe(true);
     }
     expect(findAdminOperation("loginAction")).toBeUndefined();
+    expect(findAdminOperation("confirmTimerAction")).toBeUndefined();
     expect(findAdminOperation("inventedAction")).toBeUndefined();
   });
 

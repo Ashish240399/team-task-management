@@ -7,9 +7,9 @@ import type { RunningTimer } from "@/server/queries";
 import { TimerBar } from "./timer-bar";
 import { WorkProvider } from "./work-provider";
 
-const actions = vi.hoisted(() => ({ pause: vi.fn(), detail: vi.fn(), complete: vi.fn(), push: vi.fn() }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: actions.push }) }));
-vi.mock("@/app/actions/work", () => ({ pauseTimerAction: actions.pause, getItemDetailAction: actions.detail, completeAction: actions.complete }));
+const actions = vi.hoisted(() => ({ pause: vi.fn(), detail: vi.fn(), complete: vi.fn(), push: vi.fn(), confirm: vi.fn(), poll: vi.fn(), refresh: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: actions.push, refresh: actions.refresh }) }));
+vi.mock("@/app/actions/work", () => ({ pauseTimerAction: actions.pause, getItemDetailAction: actions.detail, completeAction: actions.complete, confirmTimerAction: actions.confirm, getRunningTimerAction: actions.poll }));
 
 const validation: NonNullable<RunningTimer> = {
   itemId: "task-a", title: "Validation", projectId: "app", projectCode: "APP",
@@ -41,6 +41,62 @@ it("shows elapsed time independently for each active timer", () => {
   act(() => { vi.advanceTimersByTime(5000); });
   expect(first.getByText("30:10")).toBeInTheDocument();
   expect(second.getByText("0:10")).toBeInTheDocument();
+});
+
+it("opens a popup and confirms only the task asking whether the developer is still working", async () => {
+  actions.confirm.mockResolvedValue({ ok: true });
+  render(timerBar([{ ...validation, confirmationDeadline: "2026-11-24T23:00:00Z" }, exportReport]));
+  const user = userEvent.setup();
+  const popup = within(screen.getByRole("dialog", { name: "Are you still working on Validation?" }));
+  await user.click(popup.getByRole("button", { name: "Yes, keep working" }));
+  expect(actions.confirm).toHaveBeenCalledExactlyOnceWith("task-a");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "Export report" })).toBeInTheDocument();
+});
+
+it("shows a background reminder and removes an expired timer without reloading the page", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-11-24T22:00:00Z"));
+  actions.poll.mockResolvedValueOnce({ ok: true, data: [{ ...validation, confirmationDeadline: "2026-11-24T23:00:00Z" }] }).mockResolvedValueOnce({ ok: true, data: [] });
+  render(timerBar([validation]));
+  await act(async () => { await vi.advanceTimersByTimeAsync(45_000); });
+  expect(screen.getByRole("dialog", { name: "Are you still working on Validation?" })).toBeInTheDocument();
+  await act(async () => { await vi.advanceTimersByTimeAsync(45_000); });
+  expect(screen.queryByLabelText("Running timers")).not.toBeInTheDocument();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+it("lets the developer say No and then asks about the next pending task", async () => {
+  actions.confirm.mockResolvedValue({ ok: true });
+  render(timerBar([{ ...validation, confirmationDeadline: "2026-11-24T23:00:00Z" }, { ...exportReport, confirmationDeadline: "2026-11-24T23:00:00Z" }]));
+  const user = userEvent.setup();
+  await user.click(within(screen.getByRole("dialog", { name: "Are you still working on Validation?" })).getByRole("button", { name: "No, pause at 10 PM" }));
+  expect(actions.confirm).toHaveBeenCalledExactlyOnceWith("task-a", false);
+  expect(screen.getByRole("dialog", { name: "Are you still working on Export report?" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Are you still working on Export report?" })).toHaveFocus();
+  await user.click(screen.getByRole("button", { name: "Yes, keep working" }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Validation" })).not.toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "Export report" })).toBeInTheDocument();
+});
+
+it("does not dismiss the check-in with Escape or treat a failed response as confirmation", async () => {
+  actions.confirm.mockResolvedValue({ ok: false, error: "Connection lost" });
+  render(timerBar([{ ...validation, confirmationDeadline: "2026-11-24T23:00:00Z" }]));
+  const user = userEvent.setup();
+  await user.keyboard("{Escape}");
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Yes, keep working" }));
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+});
+
+it("focuses the check-in question so typing Enter cannot accidentally pause a timer", async () => {
+  actions.confirm.mockResolvedValue({ ok: true });
+  render(timerBar([{ ...validation, confirmationDeadline: "2026-11-24T23:00:00Z" }]));
+  expect(screen.getByRole("heading", { name: "Are you still working on Validation?" })).toHaveFocus();
+  await userEvent.setup().keyboard("{Enter}");
+  expect(actions.confirm).not.toHaveBeenCalled();
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
 });
 
 it("pauses the selected timer and leaves the other timer visible", async () => {

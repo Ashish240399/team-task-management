@@ -53,7 +53,7 @@ beforeEach(() => {
   m.items.mockImplementation((filter: { _id?: { $in: Types.ObjectId[] } }) => query([first, second].filter(item => filter._id?.$in.some(id => id.equals(item._id)))));
 });
 
-function mockLogs(running: (typeof firstTimer)[], todayRows: (typeof firstTimer | typeof closed)[] = [...running, closed]) {
+function mockLogs(running: (typeof firstTimer & { confirmationRequestedAt?: Date; confirmedAt?: Date })[], todayRows: (typeof firstTimer | typeof closed)[] = [...running, closed]) {
   m.logs.mockImplementation((filter: { source?: string; workDate?: string; startedAt?: { $gte: Date } }) => {
     if (filter.source === "timer") return query(running.filter(row => !filter.startedAt || row.startedAt >= filter.startedAt.$gte));
     return query(filter.workDate ? todayRows : []);
@@ -72,6 +72,31 @@ it("shows each concurrent task and includes both segments in the person's live t
       { itemId: String(second._id), projectId: String(projectId), title: "Checkout", kind: "qa", startedAt: "2026-11-26T10:45:00.000Z" },
     ],
   })]);
+});
+
+it.each([
+  ["2026-11-26T15:29:59Z", "break"],
+  ["2026-11-26T15:30:00Z", "offline"],
+  ["2026-11-26T17:30:00Z", "offline"],
+])("shows an inactive developer at %s as %s without changing logged time", async (at, state) => {
+  vi.setSystemTime(new Date(at));
+  m.settings.mockResolvedValue({ timezone: "Asia/Kolkata", autoPauseHours: 8 });
+  mockLogs([], [closed]);
+  expect((await adminDashboard(admin)).people).toMatchObject([{ state, todayMin: 20, current: [] }]);
+});
+
+it("keeps a developer working after 9 PM when their timer is active", async () => {
+  vi.setSystemTime(new Date("2026-11-26T16:00:00Z"));
+  m.settings.mockResolvedValue({ timezone: "Asia/Kolkata", autoPauseHours: 8 });
+  mockLogs([{ ...firstTimer, startedAt: new Date("2026-11-26T15:00:00Z") }], []);
+  expect((await adminDashboard(admin)).people).toMatchObject([{ state: "working", todayMin: 60 }]);
+});
+
+it("excludes the unanswered hour from the dashboard before maintenance persists the pause", async () => {
+  vi.setSystemTime(new Date("2026-11-26T17:30:00Z"));
+  m.settings.mockResolvedValue({ timezone: "Asia/Kolkata", autoPauseHours: 8 });
+  mockLogs([{ ...firstTimer, startedAt: new Date("2026-11-26T14:30:00Z"), confirmationRequestedAt: new Date("2026-11-26T16:30:00Z") }], []);
+  expect((await adminDashboard(admin)).people).toMatchObject([{ state: "offline", todayMin: 120, current: [] }]);
 });
 
 it("queries all projects for Product Managers instead of applying membership", async () => {

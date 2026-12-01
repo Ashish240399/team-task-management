@@ -172,6 +172,8 @@ const timeLogSchema = new Schema(
     durationMin: { type: Number, default: 0 },
     workDate: { type: String, required: true },
     pauseReason: { type: String, default: null },
+    confirmationRequestedAt: { type: Date, default: null },
+    confirmedAt: { type: Date, default: null },
     submissionNumber: { type: Number, default: null },
     reason: String,
     autoPaused: { type: Boolean, default: false },
