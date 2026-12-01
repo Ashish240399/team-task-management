@@ -11,6 +11,7 @@ const db = vi.hoisted(() => ({
 }));
 
 type Log = {
+  _id: Types.ObjectId;
   userId: string | Types.ObjectId;
   workItemId: Types.ObjectId;
   projectId: Types.ObjectId;
@@ -22,6 +23,8 @@ type Log = {
   endedAt: Date | null;
   durationMin: number;
   workDate: string;
+  confirmedAt?: Date | null;
+  confirmationRequestedAt?: Date | null;
   save: () => Promise<void>;
   toObject: () => Record<string, unknown>;
 };
@@ -34,12 +37,13 @@ function findLogs(filter: Record<string, unknown>) {
   return db.logs.filter(log => Object.entries(filter).every(([key, value]) => {
     const field = log[key as keyof Log];
     if (value && typeof value === "object" && "$ne" in value) return field !== value.$ne;
-    return value === null ? field === null : String(field) === String(value);
+    return value === null ? field == null : String(field) === String(value);
   }));
 }
 
 function addLog(data: Partial<Log> & Pick<Log, "workItemId" | "projectId" | "userId">) {
   const log: Log = {
+    _id: new Types.ObjectId(),
     kind: "dev", source: "timer", approvalStatus: "approved", submissionNumber: 1,
     durationMin: 0, workDate: "2026-11-24", startedAt: new Date(), endedAt: null,
     ...data,
@@ -69,6 +73,12 @@ vi.mock("./models", () => ({
   Settings: { findOne: () => query({ timezone: "UTC", autoPauseHours: 10 }) },
   WorkItem: { findById: (id: unknown) => query(db.items.get(String(id))), exists: async () => null },
   TimeLog: {
+    findOneAndUpdate: async (filter: Record<string, unknown>, update: { $set: Record<string, unknown> }) => {
+      const log = findLogs(filter)[0];
+      if (!log) return null;
+      Object.assign(log, update.$set);
+      return log;
+    },
     findOne: (filter: Record<string, unknown>) => query(findLogs(filter)[0] ?? null),
     find: (filter: Record<string, unknown>) => query(findLogs(filter)),
     exists: async (filter: Record<string, unknown>) => findLogs(filter).length > 0,
@@ -81,8 +91,9 @@ vi.mock("./models", () => ({
   User: { find: () => query([]), findById: (id: string) => query({ ...[dev, admin, qa].find(user => user.id === id), isActive: true }) },
 }));
 
-import { pauseTimerAction } from "@/app/actions/work";
-import { assertActiveQaTimer, completeWork, finishTesting, getRunningLogs, pauseTimer, raiseDependency, startQa, startTimer } from "./work";
+import { confirmTimerAction, pauseTimerAction } from "@/app/actions/work";
+import { assertActiveQaTimer, completeWork, confirmTimer, finishTesting, getRunningLogs, pauseTimer, raiseDependency, startQa, startTimer } from "./work";
+import { notify } from "./audit";
 import { Submission } from "./models";
 
 const dev: CurrentUser = { id: String(new Types.ObjectId()), name: "Dev", username: "dev", roles: ["member"], isAdmin: false, isQa: false, capacityHoursPerDay: 8 };
@@ -107,6 +118,7 @@ function task(title: string, status = "todo", submissionCount = 0, assigneeId: T
 const activeIds = () => db.logs.filter(log => log.endedAt === null).map(log => String(log.workItemId));
 
 beforeEach(() => {
+  vi.clearAllMocks();
   vi.useFakeTimers();
   vi.setSystemTime(now);
   vi.stubEnv("APP_TIMEZONE", "UTC");
@@ -116,6 +128,128 @@ beforeEach(() => {
   db.project = { _id: projectId, status: "active", startDate: new Date("2026-11-01"), memberIds: [new Types.ObjectId(dev.id), new Types.ObjectId(qa.id), new Types.ObjectId(admin.id)] };
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); });
+
+describe("evening timer maintenance", () => {
+  function eveningTask(kind = "dev") {
+    vi.stubEnv("APP_TIMEZONE", "Asia/Kolkata");
+    vi.setSystemTime(new Date("2026-11-24T16:30:00Z"));
+    const item = task("Late task", kind === "qa" ? "in_qa" : "in_progress");
+    const log = addLog({ userId: dev.id, workItemId: item._id, projectId, kind, startedAt: new Date("2026-11-24T14:30:00Z") });
+    return { item, log };
+  }
+
+  it("sends one notification per unattended task without a page visit being treated as confirmation", async () => {
+    const { item, log } = eveningTask();
+    await getRunningLogs(dev.id);
+    await getRunningLogs(dev.id);
+    expect(log.confirmationRequestedAt).toEqual(new Date("2026-11-24T16:30:00Z"));
+    expect(notify).toHaveBeenCalledExactlyOnceWith([dev.id], expect.objectContaining({ type: "timer_confirmation", href: `/items/${item.id}` }));
+    expect(log.endedAt).toBeNull();
+  });
+
+  it("retries the reminder if looking up the task fails after claiming it", async () => {
+    const { log } = eveningTask();
+    const { WorkItem } = await import("./models");
+    const lookup = vi.spyOn(WorkItem, "findById").mockImplementationOnce(() => { throw new Error("temporary database outage"); });
+    try {
+      await expect(getRunningLogs(dev.id)).rejects.toThrow("temporary database outage");
+      expect(log.confirmationRequestedAt).toBeNull();
+      await getRunningLogs(dev.id);
+      expect(notify).toHaveBeenCalledExactlyOnceWith([dev.id], expect.objectContaining({ type: "timer_confirmation" }));
+    } finally { lookup.mockRestore(); }
+  });
+
+  it.each(["dev", "rework", "qa"])("stops unanswered %s time at 10 PM and marks it for review", async kind => {
+    const { item, log } = eveningTask(kind);
+    await getRunningLogs(dev.id);
+    vi.setSystemTime(new Date("2026-11-24T17:30:00Z"));
+    expect(await getRunningLogs(dev.id)).toEqual([]);
+    expect(log).toMatchObject({ endedAt: new Date("2026-11-24T16:30:00Z"), durationMin: 120, autoPaused: true, needsReview: true });
+    expect(item.status).toBe(kind === "qa" ? "in_qa" : "paused");
+    await getRunningLogs(dev.id);
+    expect(db.logs).toHaveLength(1);
+  });
+
+  it("keeps confirmed work running with the response window included", async () => {
+    const { item, log } = eveningTask();
+    await getRunningLogs(dev.id);
+    vi.setSystemTime(new Date("2026-11-24T17:00:00Z"));
+    await expect(confirmTimerAction(item.id)).resolves.toMatchObject({ ok: true });
+    vi.setSystemTime(new Date("2026-11-24T18:00:00Z"));
+    expect(await getRunningLogs(dev.id)).toEqual([log]);
+    await pauseTimer(dev, "End of day", item.id);
+    expect(log).toMatchObject({ durationMin: 210, autoPaused: false, confirmationRequestedAt: null });
+  });
+
+  it("rejects confirmation at the deadline and requires an explicit resume", async () => {
+    const { item, log } = eveningTask();
+    await getRunningLogs(dev.id);
+    vi.setSystemTime(new Date("2026-11-24T17:30:00Z"));
+    await expect(confirmTimer(dev, item.id)).rejects.toThrow(/resume/i);
+    expect(log.durationMin).toBe(120);
+    await startTimer(dev, item.id);
+    expect(activeIds()).toEqual([item.id]);
+    expect(db.logs[1].startedAt).toEqual(new Date("2026-11-24T17:30:00Z"));
+    expect(log.durationMin).toBe(120);
+  });
+
+  it("rolls back to 10 PM immediately when the developer says they are not working", async () => {
+    const { item, log } = eveningTask();
+    await getRunningLogs(dev.id);
+    vi.setSystemTime(new Date("2026-11-24T17:00:00Z"));
+    await expect(confirmTimerAction(item.id, false)).resolves.toMatchObject({ ok: true });
+    expect(log).toMatchObject({ endedAt: new Date("2026-11-24T16:30:00Z"), durationMin: 120, needsReview: true });
+    expect(item.status).toBe("paused");
+    expect(activeIds()).toEqual([]);
+  });
+
+  it("cannot confirm another developer's timer", async () => {
+    const { item, log } = eveningTask();
+    await getRunningLogs(dev.id);
+    await expect(confirmTimer(qa, item.id)).rejects.toThrow();
+    expect(log.confirmedAt).toBeFalsy();
+    expect(log.confirmationRequestedAt).toEqual(new Date("2026-11-24T16:30:00Z"));
+  });
+
+  it("confirms only the selected task while the other timer expires", async () => {
+    const { item, log } = eveningTask();
+    const other = task("Other", "in_progress");
+    const otherLog = addLog({ userId: dev.id, workItemId: other._id, projectId, startedAt: log.startedAt });
+    await getRunningLogs(dev.id);
+    vi.setSystemTime(new Date("2026-11-24T17:00:00Z"));
+    await confirmTimer(dev, item.id);
+    vi.setSystemTime(new Date("2026-11-24T17:30:00Z"));
+    expect(await getRunningLogs(dev.id)).toEqual([log]);
+    expect(otherLog.durationMin).toBe(120);
+  });
+
+  it("deduplicates concurrent reminder claims from detached database snapshots", async () => {
+    const { log } = eveningTask();
+    const { TimeLog } = await import("./models");
+    const read = vi.spyOn(TimeLog, "find").mockImplementation(() => query([{ ...log }]) as never);
+    try {
+      const [first, second] = await Promise.all([getRunningLogs(dev.id), getRunningLogs(dev.id)]);
+      expect(first[0].confirmationRequestedAt).toEqual(new Date("2026-11-24T16:30:00Z"));
+      expect(second[0].confirmationRequestedAt).toEqual(new Date("2026-11-24T16:30:00Z"));
+      expect(notify).toHaveBeenCalledExactlyOnceWith([dev.id], expect.objectContaining({ type: "timer_confirmation" }));
+    } finally { read.mockRestore(); }
+  });
+
+  it("does not overwrite a timely confirmation when cleanup has an older snapshot", async () => {
+    const { log } = eveningTask();
+    await getRunningLogs(dev.id);
+    const stale = { ...log };
+    vi.setSystemTime(new Date("2026-11-24T17:00:00Z"));
+    await confirmTimer(dev, String(log.workItemId));
+    vi.setSystemTime(new Date("2026-11-24T17:30:00Z"));
+    const { TimeLog } = await import("./models");
+    const read = vi.spyOn(TimeLog, "find").mockImplementation(() => query([stale]) as never);
+    try {
+      expect(await getRunningLogs(dev.id)).toEqual([log]);
+      expect(log).toMatchObject({ endedAt: null, confirmedAt: new Date("2026-11-24T17:00:00Z"), confirmationRequestedAt: null });
+    } finally { read.mockRestore(); }
+  });
+});
 
 describe("independent task timers", () => {
   it.each([false, true])("starts both tasks even with legacy switch confirmation set to %s", async confirmSwitch => {

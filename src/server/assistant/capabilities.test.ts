@@ -6,7 +6,8 @@ import { capabilities, handoffFor } from "./capabilities";
 
 describe("Admin operation coverage", () => {
   it("explicitly registers every authenticated action boundary", () => {
-    const excluded = new Set(["loginAction", "getItemDetailAction", "getRunningTimerAction", "unreadCountAction", "sprintChoicesAction"]);
+    // Confirming physical presence must remain a deliberate human action.
+    const excluded = new Set(["loginAction", "getItemDetailAction", "getRunningTimerAction", "unreadCountAction", "sprintChoicesAction", "confirmTimerAction"]);
     const registered = new Set(capabilities.map(c => c.id));
     for (const file of readdirSync("src/app/actions").filter(f => f.endsWith(".ts"))) {
       for (const match of readFileSync(`src/app/actions/${file}`, "utf8").matchAll(/export async function (\w+)/g)) {

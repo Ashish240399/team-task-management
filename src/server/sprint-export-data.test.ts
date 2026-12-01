@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Types } from "mongoose";
 import type { CurrentUser } from "./auth";
 const m = vi.hoisted(() => ({ connect: vi.fn(), project: vi.fn(), sprint: vi.fn(), items: vi.fn(), logs: vi.fn(), submissions: vi.fn(), events: vi.fn(), people: vi.fn(), settings: vi.fn(), transaction: vi.fn(), session: { id: "snapshot" }, sessions: [] as unknown[] }));
@@ -9,9 +9,11 @@ vi.mock("./db", () => ({ connectDb: m.connect }));
 vi.mock("./work", () => ({ getSettings: async () => ({ timezone: "Asia/Kolkata", autoPauseHours: 10 }) }));
 vi.mock("./models", () => ({ Project: { findById: m.project }, Sprint: { findOne: m.sprint }, WorkItem: { find: m.items }, TimeLog: { find: m.logs }, Submission: { find: m.submissions }, AuditLog: { find: m.events }, User: { find: m.people }, Settings: { findOne: m.settings } }));
 import { loadSprintExport } from "./sprint-export-data";
+import { buildSprintHoursReport } from "@/lib/domain/sprint-hours";
 const project = new Types.ObjectId(), sprint = new Types.ObjectId(), item = new Types.ObjectId(), owner = new Types.ObjectId();
 const pm = { id: String(new Types.ObjectId()), roles: ["product_manager"], isAdmin: false, isQa: false } as CurrentUser;
 const query = <T,>(value: T) => ({ lean: async () => value, sort: () => query(value), session: (session: unknown) => { m.sessions.push(session); return query(value); } });
+afterEach(() => vi.useRealTimers());
 beforeEach(() => {
   vi.clearAllMocks();
   m.sessions = []; m.transaction.mockImplementation(async fn => fn(m.session)); m.settings.mockReturnValue(query({ timezone: "Asia/Kolkata", autoPauseHours: 10 }));
@@ -58,6 +60,14 @@ it("reads all report records and settings through one read-only snapshot session
   expect(m.transaction).toHaveBeenCalledWith(expect.any(Function), { readConcern: { level: "snapshot" }, readPreference: "primary" });
   expect(m.sessions).toHaveLength(8);
   expect(m.sessions.every(session => session === m.session)).toBe(true);
+});
+
+it("carries unanswered reminders from the database through to the exported totals", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-11-30T17:30:00Z"));
+  m.logs.mockReturnValue(query([{ _id: new Types.ObjectId(), workItemId: item, userId: owner, kind: "dev", source: "timer", approvalStatus: "approved", workDate: "2026-11-30", startedAt: new Date("2026-11-30T14:30:00Z"), endedAt: null, durationMin: 0, confirmationRequestedAt: new Date("2026-11-30T16:30:00Z"), confirmedAt: null }]));
+  const report = buildSprintHoursReport(await loadSprintExport(pm, String(project), String(sprint)));
+  expect(report.logs[0]).toMatchObject({ runningHours: 2, effectiveEnd: new Date("2026-11-30T16:30:00Z"), timerState: "Cutoff reached" });
 });
 it("preserves historical workers, QA delivery records and completion evidence without exporting extra user fields", async () => {
   const qa = new Types.ObjectId(), at = new Date("2026-11-30T10:00:00Z");
