@@ -10,7 +10,7 @@ import { Project } from "@/server/models";
 import { ApiFailure, ApiFailureReceipt, ensureApiFailureCollections } from "@/server/api-failures/models";
 import { recordApiFailure } from "@/server/api-failures/store";
 import { GET as list } from "./route";
-import { GET as detail } from "./[failureId]/route";
+import { GET as detail, PATCH as complete } from "./[failureId]/route";
 
 const dev = new Types.ObjectId().toHexString();
 const users = {
@@ -138,5 +138,77 @@ describe("detail", () => {
     expect((await getDetail(id)).status).toBe(404);
     expect((await getDetail(new Types.ObjectId().toHexString())).status).toBe(404);
     expect((await getDetail("nope")).status).toBe(404);
+  });
+});
+
+describe("mark completed", () => {
+  const ORIGIN = "https://teamtrack.test";
+  const patch = (failureId: string, headers: Record<string, string> = { origin: ORIGIN }, target = projectId) =>
+    complete(new Request(`${ORIGIN}/api/projects/${target}/api-failures/${failureId}`, { method: "PATCH", headers }), { params: Promise.resolve({ projectId: target, failureId }) });
+
+  it("completes an open failure for admins and assigned developers and moves it to Completed", async () => {
+    for (const user of [users.admin, users.developer]) {
+      session.user = user;
+      const id = await seed();
+      const before = Date.now();
+      const response = await patch(id);
+      expect(response.status).toBe(200);
+      privateNoStore(response);
+      const body = await response.json();
+      expect(Object.keys(body).sort()).toEqual(["completedAt", "expiresAt"]);
+      expect(new Date(body.completedAt).getTime()).toBeGreaterThanOrEqual(before);
+      expect(new Date(body.expiresAt).getTime() - new Date(body.completedAt).getTime()).toBe(3 * 24 * 3600_000);
+      expect((await (await getList()).json()).items.map((i: { id: string }) => i.id)).not.toContain(id);
+      expect((await (await getList("?status=completed")).json()).items.map((i: { id: string }) => i.id)).toContain(id);
+      expect((await ApiFailure.findById(id).lean())!.completedById!.toString()).toBe(user.id);
+    }
+  });
+
+  it("returns the first completion when completed again", async () => {
+    const id = await seed();
+    const first = await (await patch(id)).json();
+    session.user = users.admin;
+    expect(await (await patch(id)).json()).toEqual(first);
+  });
+
+  it("answers 401 without a session, even with an ingest bearer key", async () => {
+    session.user = null;
+    const id = await seed();
+    expect((await patch(id, { origin: ORIGIN, authorization: `Bearer ${"k".repeat(43)}` })).status).toBe(401);
+    expect((await ApiFailure.findById(id).lean())!.completedAt).toBeNull();
+  });
+
+  it("answers 403 for a missing or cross-site origin before touching the failure", async () => {
+    const id = await seed();
+    for (const headers of [{}, { origin: "https://evil.test" }, { origin: ORIGIN, "sec-fetch-site": "cross-site" }]) {
+      const response = await patch(id, headers as Record<string, string>);
+      expect(response.status).toBe(403);
+      privateNoStore(response);
+    }
+    expect((await ApiFailure.findById(id).lean())!.completedAt).toBeNull();
+  });
+
+  it("answers 404 to users who cannot read the project's failures, including after membership is revoked", async () => {
+    const id = await seed();
+    for (const user of [users.outsider, users.qaOnly, users.productManager]) {
+      session.user = user;
+      expect((await patch(id)).status).toBe(404);
+    }
+    session.user = users.developer;
+    await Project.updateOne({ _id: projectId }, { memberIds: [] });
+    expect((await patch(id)).status).toBe(404);
+    expect((await ApiFailure.findById(id).lean())!.completedAt).toBeNull();
+  });
+
+  it("answers 404 for a cross-project, missing, malformed or expired failure", async () => {
+    const theirs = await seed(otherProjectId);
+    expect((await patch(theirs)).status).toBe(404);
+    expect((await ApiFailure.findById(theirs).lean())!.completedAt).toBeNull();
+    expect((await patch(new Types.ObjectId().toHexString())).status).toBe(404);
+    expect((await patch("nope")).status).toBe(404);
+    const expired = await seed();
+    await ApiFailure.updateOne({ _id: expired }, { expiresAt: new Date(Date.now() - 1000) });
+    expect((await patch(expired)).status).toBe(404);
+    expect((await ApiFailure.findById(expired).lean())!.completedAt).toBeNull();
   });
 });
