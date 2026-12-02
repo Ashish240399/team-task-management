@@ -4,6 +4,7 @@ import { ImportValidationError } from "@/lib/task-import";
 import { sessionUnauthorized } from "@/lib/session-response";
 import { UserError } from "@/server/auth";
 import { AssistantError } from "@/server/assistant/policy";
+import { isSameOriginRequest } from "@/server/http/same-origin";
 import { ImportError } from "./service";
 export const importHeaders = { "cache-control": "no-store", pragma: "no-cache", "x-content-type-options": "nosniff" };
 export const importJson = (body: unknown, status = 200) => Response.json(body, { status, headers: importHeaders });
@@ -19,10 +20,7 @@ export async function importResponse(work: () => Promise<Response>) {
   }
 }
 export function assertImportOrigin(request: Request) {
-  const url = new URL(request.url);
-  // Next can construct an internal localhost URL; Host retains the browser-facing authority.
-  const expected = new URL(`${url.protocol}//${request.headers.get("host") ?? url.host}`).origin;
-  if (request.headers.get("origin") !== expected || request.headers.get("sec-fetch-site") === "cross-site") throw new ImportError("Only same-origin import requests are allowed.", 403);
+  if (!isSameOriginRequest(request)) throw new ImportError("Only same-origin import requests are allowed.", 403);
 }
 export async function readImportBody(request: Request, maxBytes: number) {
   const length = request.headers.get("content-length");
