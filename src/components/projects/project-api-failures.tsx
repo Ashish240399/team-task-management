@@ -14,9 +14,10 @@ const ALL = "all";
 const duration = (ms: number) => `${ms.toLocaleString("en-IN")} ms`;
 const statusTone = (code: number) => (code >= 500 ? "destructive" : "outline");
 
-type ListState = { phase: "loading" | "ready" | "error"; items: FailureSummary[]; environments: string[]; nextCursor: string | null; loadingMore: boolean };
+type ListState = { phase: "loading" | "ready" | "error"; items: FailureSummary[]; environments: string[]; nextCursor: string | null; loadingMore: boolean; moreFailed?: boolean };
 type DetailState = { phase: "loading" } | { phase: "ready"; failure: FailureDetail; completing: boolean; completeError: string | null } | { phase: "error"; message: string };
 const GONE = "This failure is no longer available.";
+class Blocked extends Error {}
 
 /** The project's API Failures tab: reported 4xx/5xx requests, newest first, with details on demand. */
 export function ProjectApiFailures({ projectId }: { projectId: string }) {
@@ -38,7 +39,7 @@ export function ProjectApiFailures({ projectId }: { projectId: string }) {
 
   const load = useCallback(async (cursor: string | null) => {
     const request = ++listRequest.current;
-    setList((current) => cursor ? { ...current, loadingMore: true } : { phase: "loading", items: [], environments: current.environments, nextCursor: null, loadingMore: false });
+    setList((current) => cursor ? { ...current, loadingMore: true, moreFailed: false } : { phase: "loading", items: [], environments: current.environments, nextCursor: null, loadingMore: false });
     try {
       const response = await authenticatedFetch(listUrl(cursor), { cache: "no-store" });
       if (!response.ok) throw new Error(String(response.status));
@@ -47,7 +48,7 @@ export function ProjectApiFailures({ projectId }: { projectId: string }) {
       setList((current) => ({ phase: "ready", items: cursor ? [...current.items, ...page.items] : page.items, environments: page.environments, nextCursor: page.nextCursor, loadingMore: false }));
     } catch {
       if (request !== listRequest.current) return;
-      setList((current) => cursor ? { ...current, loadingMore: false } : { ...current, phase: "error", loadingMore: false });
+      setList((current) => cursor ? { ...current, loadingMore: false, moreFailed: true } : { ...current, phase: "error", loadingMore: false });
     }
   }, [listUrl]);
 
@@ -56,6 +57,8 @@ export function ProjectApiFailures({ projectId }: { projectId: string }) {
   const latestLoad = useRef(load);
   useEffect(() => { latestLoad.current = load; }, [load]);
   const refreshList = () => void latestLoad.current(null);
+  const latestStatus = useRef(status);
+  useEffect(() => { latestStatus.current = status; }, [status]);
 
   const open = async (failure: FailureSummary) => {
     const request = ++detailRequest.current;
@@ -86,12 +89,16 @@ export function ProjectApiFailures({ projectId }: { projectId: string }) {
         refreshList();
         return;
       }
+      if (response.status === 403) throw new Blocked();
       if (!response.ok) throw new Error(String(response.status));
       const done = (await response.json()) as { completedAt: string; expiresAt: string };
       if (current()) setDetail({ phase: "ready", failure: { ...failure, ...done }, completing: false, completeError: null });
-      refreshList();
-    } catch {
-      if (current()) setDetail({ phase: "ready", failure, completing: false, completeError: "Could not mark this failure completed. Try again." });
+      // Keep loaded pages: drop the row locally; reload only if the Completed view is showing now.
+      setList((list) => ({ ...list, items: list.items.filter((item) => item.id !== failure.id) }));
+      if (latestStatus.current === "completed") refreshList();
+    } catch (error) {
+      const message = error instanceof Blocked ? "TeamTrack blocked this request. Reload the page and try again." : "Could not mark this failure completed. Try again.";
+      if (current()) setDetail({ phase: "ready", failure, completing: false, completeError: message });
     }
   };
   const close = () => { detailRequest.current += 1; setSelected(null); setDetail(null); };
@@ -111,19 +118,22 @@ export function ProjectApiFailures({ projectId }: { projectId: string }) {
           <SelectTrigger id="api-failure-environment" aria-label="Environment" className="h-9 w-full sm:w-56"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value={ALL}>All environments</SelectItem>
-            {list.environments.map((env) => <SelectItem key={env} value={env}>{env}</SelectItem>)}
+            {/* Keep the selected environment listed even after all of its failures expire. */}
+            {[...new Set([...list.environments, ...(environment === ALL ? [] : [environment])])].sort().map((env) => <SelectItem key={env} value={env}>{env}</SelectItem>)}
           </SelectContent>
         </Select>
       </div>
 
-      {list.phase === "loading" && <p className="text-sm text-muted-foreground">Loading API failures…</p>}
-      {list.phase === "error" && (
-        <div className="flex items-center gap-3 rounded-lg border border-destructive/40 p-3 text-sm">
-          <span>Could not load API failures.</span>
-          <Button size="sm" variant="outline" onClick={() => void load(null)}>Retry</Button>
-        </div>
-      )}
-      {list.phase === "ready" && list.items.length === 0 && <Empty title={`No ${status} API failures.`} hint="Failures reported by this project's backends appear here." />}
+      <div role="status" aria-live="polite" className="empty:hidden">
+        {list.phase === "loading" && <p className="text-sm text-muted-foreground">Loading API failures…</p>}
+        {list.phase === "error" && (
+          <div className="flex items-center gap-3 rounded-lg border border-destructive/40 p-3 text-sm">
+            <span>Could not load API failures.</span>
+            <Button size="sm" variant="outline" onClick={() => void load(null)}>Retry</Button>
+          </div>
+        )}
+        {list.phase === "ready" && list.items.length === 0 && <Empty title={`No ${status} API failures.`} hint="Failures reported by this project's backends appear here." />}
+      </div>
       {list.items.length > 0 && list.phase !== "loading" && (
         <ul className="divide-y rounded-xl border">
           {list.items.map((failure) => (
@@ -145,7 +155,10 @@ export function ProjectApiFailures({ projectId }: { projectId: string }) {
         </ul>
       )}
       {list.phase === "ready" && list.nextCursor && (
-        <Button variant="outline" disabled={list.loadingMore} onClick={() => void load(list.nextCursor)}>{list.loadingMore ? "Loading…" : "Load more"}</Button>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button variant="outline" disabled={list.loadingMore} onClick={() => void load(list.nextCursor)}>{list.loadingMore ? "Loading…" : "Load more"}</Button>
+          {list.moreFailed && <p role="alert" className="text-sm text-destructive">Could not load more failures.</p>}
+        </div>
       )}
 
       <Dialog open={selected !== null} onOpenChange={(next) => { if (!next) close(); }}>

@@ -121,7 +121,7 @@ it("shows Body unavailable for omitted bodies and no request ID row when none wa
   expect(within(dialog).queryByText("Request ID")).not.toBeInTheDocument();
 });
 
-it("shows only the most recently selected failure and clears details on close", async () => {
+it("shows only the most recently selected failure when an earlier detail response arrives late", async () => {
   const slowA = deferred();
   routes[LIST] = () => ok(page([row("a", { route: "/a" }), row("b", { route: "/b" })]));
   routes["/api/projects/p/api-failures/a"] = () => slowA.promise;
@@ -164,7 +164,7 @@ describe("Mark completed", () => {
     return screen.findByRole("dialog");
   };
 
-  it("completes an open failure, refreshes the list and shows the new deletion time", async () => {
+  it("completes an open failure, removes it from Open and shows the new deletion time", async () => {
     let listCalls = 0;
     routes[LIST] = () => ok(page(listCalls++ === 0 ? [row("a")] : []));
     routes[DETAIL] = () => ok(row("a"));
@@ -182,9 +182,59 @@ describe("Mark completed", () => {
     expect(await within(dialog).findByText("Deleted after 5 Dec 17:30")).toBeInTheDocument();
     expect(within(dialog).getByText("2 Dec 17:30")).toBeInTheDocument(); // Completed time, IST
     expect(within(dialog).queryByRole("button", { name: /Mark completed|Marking/ })).not.toBeInTheDocument();
-    await waitFor(() => expect(listCalls).toBe(2));
     await userEvent.keyboard("{Escape}");
     expect(await screen.findByText("No open API failures.")).toBeInTheDocument();
+    expect(listCalls).toBe(1);
+    routes["/api/projects/p/api-failures?status=completed"] = () => ok(page([row("a", completion)]));
+    await userEvent.click(screen.getByRole("button", { name: "Completed" }));
+    expect(await screen.findByRole("button", { name: /Open details/ })).toBeInTheDocument();
+  });
+
+  it("keeps Load more results when a failure from a later page is completed", async () => {
+    routes[LIST] = () => ok(page([row("a", { route: "/first" })], "c1"));
+    routes[`${LIST}&cursor=c1`] = () => ok(page([row("b", { route: "/second" }), row("c", { route: "/third" })]));
+    routes["/api/projects/p/api-failures/b"] = () => ok(row("b", { route: "/second" }));
+    routes["PATCH /api/projects/p/api-failures/b"] = () => ok(completion);
+    render(<ProjectApiFailures projectId="p" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Load more" }));
+    await userEvent.click(await screen.findByRole("button", { name: /\/second/ }));
+    await userEvent.click(await within(await screen.findByRole("dialog")).findByRole("button", { name: "Mark completed" }));
+    await within(screen.getByRole("dialog")).findByText("Deleted after 5 Dec 17:30");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getAllByRole("button", { name: /Open details/ }).map((b) => b.getAttribute("aria-label"))).toEqual([expect.stringContaining("/first"), expect.stringContaining("/third")]);
+    expect(m.fetch.mock.calls.filter(([url]) => url === LIST)).toHaveLength(1);
+  });
+
+  it("explains a blocked completion instead of offering a retry that cannot work", async () => {
+    routes[LIST] = () => ok(page([row("a")]));
+    routes[DETAIL] = () => ok(row("a"));
+    routes[`PATCH ${DETAIL}`] = () => new Response("{}", { status: 403 });
+    render(<ProjectApiFailures projectId="p" />);
+    const dialog = await openDetail();
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Mark completed" }));
+    expect(await within(dialog).findByText("TeamTrack blocked this request. Reload the page and try again.")).toBeInTheDocument();
+    expect(within(dialog).queryByText(/Could not mark this failure completed/)).not.toBeInTheDocument();
+  });
+
+  it("ignores a completion that finishes after another failure was opened", async () => {
+    routes[LIST] = () => ok(page([row("a", { route: "/a" }), row("b", { route: "/b" })]));
+    routes[DETAIL] = () => ok(row("a", { route: "/a" }));
+    routes["/api/projects/p/api-failures/b"] = () => ok({ ...row("b", { route: "/b" }), requestId: "req_b" });
+    const held = deferred();
+    routes[`PATCH ${DETAIL}`] = () => held.promise;
+    render(<ProjectApiFailures projectId="p" />);
+    await userEvent.click(await screen.findByRole("button", { name: /\/a,/ }));
+    await userEvent.click(await within(await screen.findByRole("dialog")).findByRole("button", { name: "Mark completed" }));
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await userEvent.click(screen.getByRole("button", { name: /\/b,/ }));
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText("req_b");
+    await act(async () => held.resolve(ok(completion)));
+    expect(within(dialog).getByText("req_b")).toBeInTheDocument();
+    expect(within(dialog).queryByText(/Deleted after 5 Dec/)).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Mark completed" })).toBeEnabled();
   });
 
   it("keeps the failure open with a retryable error when completion fails", async () => {
@@ -256,4 +306,70 @@ it("refreshes the list for the current filter when a completion finishes after t
   expect(screen.getByText("POST /done-row")).toBeInTheDocument();
   expect(screen.queryByText("POST /open-row")).not.toBeInTheDocument();
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+it("ignores a detail whose body finishes downloading after another failure was opened", async () => {
+  const slowJson = deferred();
+  routes[LIST] = () => ok(page([row("a", { route: "/a" }), row("b", { route: "/b" })]));
+  routes["/api/projects/p/api-failures/a"] = () => ({ ok: true, status: 200, json: () => slowJson.promise.then((r) => r.json()) }) as unknown as Response;
+  routes["/api/projects/p/api-failures/b"] = () => ok({ ...row("b", { route: "/b" }), requestId: "req_b" });
+  render(<ProjectApiFailures projectId="p" />);
+  await userEvent.click(await screen.findByRole("button", { name: /\/a,/ }));
+  await screen.findByRole("dialog");
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  await userEvent.click(screen.getByRole("button", { name: /\/b,/ }));
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByText("req_b");
+  await act(async () => slowJson.resolve(ok({ ...row("a", { route: "/a" }), requestId: "req_a" })));
+  expect(within(dialog).queryByText("req_a")).not.toBeInTheDocument();
+});
+
+it("drops a Load more page that arrives after the filter changed", async () => {
+  const slowPage = deferred();
+  routes[LIST] = () => ok(page([row("a", { route: "/open-1" })], "c1"));
+  routes[`${LIST}&cursor=c1`] = () => slowPage.promise;
+  routes["/api/projects/p/api-failures?status=completed"] = () => ok(page([row("d", { route: "/done", completedAt: "2026-12-02T11:00:00.000Z" })]));
+  render(<ProjectApiFailures projectId="p" />);
+  await userEvent.click(await screen.findByRole("button", { name: "Load more" }));
+  await userEvent.click(screen.getByRole("button", { name: "Completed" }));
+  await screen.findByText("POST /done");
+  await act(async () => slowPage.resolve(ok(page([row("b", { route: "/open-2" })]))));
+  expect(screen.queryByText("POST /open-2")).not.toBeInTheDocument();
+  expect(screen.getAllByRole("button", { name: /Open details/ })).toHaveLength(1);
+});
+
+it("explains a failed Load more and lets the user try again", async () => {
+  routes[LIST] = () => ok(page([row("a")], "c1"));
+  routes[`${LIST}&cursor=c1`] = () => new Response("{}", { status: 500 });
+  render(<ProjectApiFailures projectId="p" />);
+  await userEvent.click(await screen.findByRole("button", { name: "Load more" }));
+  expect(await screen.findByText("Could not load more failures.")).toBeInTheDocument();
+  routes[`${LIST}&cursor=c1`] = () => ok(page([row("b", { route: "/b" })]));
+  await userEvent.click(screen.getByRole("button", { name: "Load more" }));
+  await waitFor(() => expect(screen.getAllByRole("button", { name: /Open details/ })).toHaveLength(2));
+  expect(screen.queryByText("Could not load more failures.")).not.toBeInTheDocument();
+});
+
+it("announces loading, empty and error states to screen readers", async () => {
+  const held = deferred();
+  routes[LIST] = () => held.promise;
+  render(<ProjectApiFailures projectId="p" />);
+  const status = screen.getByRole("status");
+  expect(status).toHaveTextContent("Loading API failures…");
+  await act(async () => held.resolve(ok(page([]))));
+  expect(screen.getByRole("status")).toHaveTextContent("No open API failures.");
+  routes["/api/projects/p/api-failures?status=completed"] = () => new Response("{}", { status: 500 });
+  await userEvent.click(screen.getByRole("button", { name: "Completed" }));
+  await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Could not load API failures."));
+});
+
+it("keeps showing the selected environment after its failures disappear", async () => {
+  routes[LIST] = () => ok(page([row("a")]));
+  routes["/api/projects/p/api-failures?status=open&environment=production"] = () => ok(page([], null, ["staging"]));
+  render(<ProjectApiFailures projectId="p" />);
+  await userEvent.click(await screen.findByRole("combobox", { name: "Environment" }));
+  await userEvent.click(screen.getByRole("option", { name: "production" }));
+  await screen.findByText("No open API failures.");
+  expect(screen.getByRole("combobox", { name: "Environment" })).toHaveTextContent("production");
 });
