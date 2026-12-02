@@ -5,6 +5,8 @@ import { canDevelop, isAdmin } from "@/lib/domain/permissions";
 export const OPEN_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 /** How far ahead of the server clock an event's `occurredAt` may be. */
 export const MAX_FUTURE_SKEW_MS = 5 * 60 * 1000;
+/** A configured environment identifier such as `staging` or `production`. */
+export const ENVIRONMENT_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/;
 /** Largest accepted event, as UTF-8 bytes on the wire. */
 export const EVENT_MAX_BYTES = 64 * 1024;
 /** Largest accepted request or response body, as serialized UTF-8 JSON. */

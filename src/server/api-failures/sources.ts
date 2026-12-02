@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { ENVIRONMENT_PATTERN } from "@/lib/api-failures";
 import type { FailureScope } from "./store";
 
 /** Ingestion is disabled or misconfigured; the route answers 503 without revealing which. */
@@ -11,7 +12,7 @@ export class FailureSourcesUnavailableError extends Error {
 const sourcesSchema = z.array(z.strictObject({
   keyHash: z.string().regex(/^[0-9a-f]{64}$/),
   projectId: z.string().regex(/^[0-9a-f]{24}$/),
-  environment: z.string().regex(/^[a-z0-9][a-z0-9-]{0,31}$/),
+  environment: z.string().regex(ENVIRONMENT_PATTERN),
 })).min(1);
 
 // The guide generates 32 random bytes as base64url, which is always 43 characters.
