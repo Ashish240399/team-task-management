@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 const m = vi.hoisted(() => ({ fetch: vi.fn() }));
@@ -17,8 +17,8 @@ let routes: Record<string, () => Promise<Response> | Response>;
 beforeEach(() => {
   vi.clearAllMocks();
   routes = {};
-  m.fetch.mockImplementation(async (url: string) => {
-    const handler = routes[url];
+  m.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+    const handler = init?.method && init.method !== "GET" ? routes[`${init.method} ${url}`] : routes[url];
     if (!handler) throw new Error(`unexpected fetch ${url}`);
     return handler();
   });
@@ -146,4 +146,93 @@ it("reports a failed detail read inside the dialog", async () => {
   render(<ProjectApiFailures projectId="p" />);
   await userEvent.click(await screen.findByRole("button", { name: /Open details/ }));
   expect(await within(await screen.findByRole("dialog")).findByText("This failure is no longer available.")).toBeInTheDocument();
+});
+
+it("names each row with its environment and time so similar rows stay distinguishable", async () => {
+  routes[LIST] = () => ok(page([row("a"), row("b", { environment: "production", occurredAt: "2026-12-02T11:40:12.345Z" })]));
+  render(<ProjectApiFailures projectId="p" />);
+  const [a, b] = await screen.findAllByRole("button", { name: /Open details/ });
+  expect(a).toHaveAccessibleName("Open details for POST /api/orders/:id/confirm, status 502, staging, 2 Dec 16:10");
+  expect(b).toHaveAccessibleName("Open details for POST /api/orders/:id/confirm, status 502, production, 2 Dec 17:10");
+});
+
+describe("Mark completed", () => {
+  const DETAIL = "/api/projects/p/api-failures/a";
+  const completion = { completedAt: "2026-12-02T12:00:00.000Z", expiresAt: "2026-12-05T12:00:00.000Z" };
+  const openDetail = async () => {
+    await userEvent.click(await screen.findByRole("button", { name: /Open details/ }));
+    return screen.findByRole("dialog");
+  };
+
+  it("completes an open failure, refreshes the list and shows the new deletion time", async () => {
+    let listCalls = 0;
+    routes[LIST] = () => ok(page(listCalls++ === 0 ? [row("a")] : []));
+    routes[DETAIL] = () => ok(row("a"));
+    const held = deferred();
+    routes[`PATCH ${DETAIL}`] = () => held.promise;
+    render(<ProjectApiFailures projectId="p" />);
+    const dialog = await openDetail();
+    const button = await within(dialog).findByRole("button", { name: "Mark completed" });
+    await userEvent.click(button);
+    expect(m.fetch).toHaveBeenCalledWith(DETAIL, expect.objectContaining({ method: "PATCH" }));
+    expect(within(dialog).getByRole("button", { name: "Marking…" })).toBeDisabled();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Marking…" }));
+    expect(m.fetch.mock.calls.filter(([, init]) => init?.method === "PATCH")).toHaveLength(1);
+    await act(async () => held.resolve(ok(completion)));
+    expect(await within(dialog).findByText("Deleted after 5 Dec 17:30")).toBeInTheDocument();
+    expect(within(dialog).getByText("2 Dec 17:30")).toBeInTheDocument(); // Completed time, IST
+    expect(within(dialog).queryByRole("button", { name: /Mark completed|Marking/ })).not.toBeInTheDocument();
+    await waitFor(() => expect(listCalls).toBe(2));
+    await userEvent.keyboard("{Escape}");
+    expect(await screen.findByText("No open API failures.")).toBeInTheDocument();
+  });
+
+  it("keeps the failure open with a retryable error when completion fails", async () => {
+    let listCalls = 0;
+    routes[LIST] = () => { listCalls += 1; return ok(page([row("a")])); };
+    routes[DETAIL] = () => ok(row("a"));
+    routes[`PATCH ${DETAIL}`] = () => new Response("{}", { status: 500 });
+    render(<ProjectApiFailures projectId="p" />);
+    const dialog = await openDetail();
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Mark completed" }));
+    expect(await within(dialog).findByText("Could not mark this failure completed. Try again.")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Mark completed" })).toBeEnabled();
+    expect(within(dialog).queryByText(/Deleted after 5 Dec/)).not.toBeInTheDocument();
+    expect(listCalls).toBe(1);
+    routes[`PATCH ${DETAIL}`] = () => ok(completion);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Mark completed" }));
+    expect(await within(dialog).findByText("Deleted after 5 Dec 17:30")).toBeInTheDocument();
+  });
+
+  it("refreshes the list when the failure has disappeared before completion", async () => {
+    let listCalls = 0;
+    routes[LIST] = () => { listCalls += 1; return ok(page(listCalls === 1 ? [row("a")] : [])); };
+    routes[DETAIL] = () => ok(row("a"));
+    routes[`PATCH ${DETAIL}`] = () => new Response("{}", { status: 404 });
+    render(<ProjectApiFailures projectId="p" />);
+    const dialog = await openDetail();
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Mark completed" }));
+    expect(await within(dialog).findByText("This failure is no longer available.")).toBeInTheDocument();
+    await waitFor(() => expect(listCalls).toBe(2));
+  });
+
+  it("refreshes the list when opening a row that no longer exists", async () => {
+    let listCalls = 0;
+    routes[LIST] = () => { listCalls += 1; return ok(page(listCalls === 1 ? [row("a")] : [])); };
+    routes[DETAIL] = () => new Response("{}", { status: 404 });
+    render(<ProjectApiFailures projectId="p" />);
+    await openDetail();
+    await waitFor(() => expect(listCalls).toBe(2));
+  });
+
+  it("offers no completion for an already completed failure", async () => {
+    routes["/api/projects/p/api-failures?status=completed"] = () => ok(page([row("a", completion)]));
+    routes[LIST] = () => ok(page([]));
+    routes[DETAIL] = () => ok(row("a", completion));
+    render(<ProjectApiFailures projectId="p" />);
+    await userEvent.click(screen.getByRole("button", { name: "Completed" }));
+    const dialog = await openDetail();
+    expect(await within(dialog).findByText("Deleted after 5 Dec 17:30")).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Mark completed" })).not.toBeInTheDocument();
+  });
 });

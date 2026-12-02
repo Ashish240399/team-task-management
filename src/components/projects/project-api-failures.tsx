@@ -15,7 +15,8 @@ const duration = (ms: number) => `${ms.toLocaleString("en-IN")} ms`;
 const statusTone = (code: number) => (code >= 500 ? "destructive" : "outline");
 
 type ListState = { phase: "loading" | "ready" | "error"; items: FailureSummary[]; environments: string[]; nextCursor: string | null; loadingMore: boolean };
-type DetailState = { phase: "loading" } | { phase: "ready"; failure: FailureDetail } | { phase: "error"; message: string };
+type DetailState = { phase: "loading" } | { phase: "ready"; failure: FailureDetail; completing: boolean; completeError: string | null } | { phase: "error"; message: string };
+const GONE = "This failure is no longer available.";
 
 /** The project's API Failures tab: reported 4xx/5xx requests, newest first, with details on demand. */
 export function ProjectApiFailures({ projectId }: { projectId: string }) {
@@ -60,13 +61,33 @@ export function ProjectApiFailures({ projectId }: { projectId: string }) {
       const response = await authenticatedFetch(`/api/projects/${projectId}/api-failures/${failure.id}`, { cache: "no-store" });
       if (request !== detailRequest.current) return;
       if (!response.ok) {
-        setDetail({ phase: "error", message: response.status === 404 ? "This failure is no longer available." : "Could not load this failure." });
+        setDetail({ phase: "error", message: response.status === 404 ? GONE : "Could not load this failure." });
+        if (response.status === 404) void load(null); // the row is stale
         return;
       }
       const body = (await response.json()) as FailureDetail;
-      if (request === detailRequest.current) setDetail({ phase: "ready", failure: body });
+      if (request === detailRequest.current) setDetail({ phase: "ready", failure: body, completing: false, completeError: null });
     } catch {
       if (request === detailRequest.current) setDetail({ phase: "error", message: "Could not load this failure." });
+    }
+  };
+  const markCompleted = async (failure: FailureDetail) => {
+    const request = detailRequest.current;
+    const current = () => request === detailRequest.current;
+    setDetail({ phase: "ready", failure, completing: true, completeError: null });
+    try {
+      const response = await authenticatedFetch(`/api/projects/${projectId}/api-failures/${failure.id}`, { method: "PATCH", cache: "no-store" });
+      if (response.status === 404) {
+        if (current()) setDetail({ phase: "error", message: GONE });
+        void load(null);
+        return;
+      }
+      if (!response.ok) throw new Error(String(response.status));
+      const done = (await response.json()) as { completedAt: string; expiresAt: string };
+      if (current()) setDetail({ phase: "ready", failure: { ...failure, ...done }, completing: false, completeError: null });
+      void load(null);
+    } catch {
+      if (current()) setDetail({ phase: "ready", failure, completing: false, completeError: "Could not mark this failure completed. Try again." });
     }
   };
   const close = () => { detailRequest.current += 1; setSelected(null); setDetail(null); };
@@ -105,7 +126,7 @@ export function ProjectApiFailures({ projectId }: { projectId: string }) {
             <li key={failure.id}>
               <button
                 type="button"
-                aria-label={`Open details for ${failure.method} ${failure.route}, status ${failure.statusCode}`}
+                aria-label={`Open details for ${failure.method} ${failure.route}, status ${failure.statusCode}, ${failure.environment}, ${fmtDateTime(failure.occurredAt)}`}
                 onClick={() => void open(failure)}
                 className="grid w-full grid-cols-[auto_1fr_auto] items-center gap-x-3 gap-y-1 px-3 py-2.5 text-left text-sm hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-none sm:grid-cols-[7rem_1fr_4rem_8rem_5rem]"
               >
@@ -133,7 +154,17 @@ export function ProjectApiFailures({ projectId }: { projectId: string }) {
               </DialogHeader>
               {detail?.phase === "loading" && <p className="text-sm text-muted-foreground">Loading details…</p>}
               {detail?.phase === "error" && <p className="text-sm text-destructive">{detail.message}</p>}
-              {detail?.phase === "ready" && <FailureDetails failure={detail.failure} />}
+              {detail?.phase === "ready" && (
+                <>
+                  <FailureDetails failure={detail.failure} />
+                  {!detail.failure.completedAt && (
+                    <div className="flex flex-wrap items-center gap-3 border-t pt-4">
+                      <Button disabled={detail.completing} onClick={() => void markCompleted(detail.failure)}>{detail.completing ? "Marking…" : "Mark completed"}</Button>
+                      {detail.completeError && <p role="alert" className="text-sm text-destructive">{detail.completeError}</p>}
+                    </div>
+                  )}
+                </>
+              )}
             </>
           )}
         </DialogContent>
