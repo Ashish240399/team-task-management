@@ -1,0 +1,69 @@
+import { z } from "zod";
+
+/** Open failures, and every delivery receipt, live this long after `occurredAt`. */
+export const OPEN_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+/** How far ahead of the server clock an event's `occurredAt` may be. */
+export const MAX_FUTURE_SKEW_MS = 5 * 60 * 1000;
+
+/** True while TeamTrack still accepts an event that occurred at `occurredAt` (docs/api-error-reporting.md §2). */
+export function isWithinIntakeWindow(occurredAt: Date, now: Date): boolean {
+  const t = occurredAt.getTime();
+  return t > now.getTime() - OPEN_TTL_MS && t <= now.getTime() + MAX_FUTURE_SKEW_MS;
+}
+
+// Compared after lowercasing and removing everything but letters and digits.
+const DENIED_KEYS = new Set(["authorization", "cookie", "setcookie", "password", "passwd", "token", "accesstoken", "refreshtoken", "apikey", "clientsecret", "secret", "cardnumber", "cvv"]);
+const RESERVED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+function isAllowedKey(key: string) {
+  if (RESERVED_KEYS.has(key) || key.startsWith("$") || key.includes(".")) return false;
+  return !DENIED_KEYS.has(key.toLowerCase().replace(/[^a-z0-9]/g, ""));
+}
+
+/** Walks iteratively: a 64 KiB event can nest tens of thousands of levels deep. */
+function isSafeBody(value: unknown): boolean {
+  if (value !== null && typeof value !== "object") return false;
+  const pending: unknown[] = [value];
+  while (pending.length) {
+    const next = pending.pop();
+    if (next === null || typeof next !== "object") continue;
+    if (Array.isArray(next)) { for (const item of next) pending.push(item); continue; }
+    for (const [key, child] of Object.entries(next)) {
+      if (!isAllowedKey(key)) return false;
+      pending.push(child);
+    }
+  }
+  return true;
+}
+
+export type JsonBody = Record<string, unknown> | unknown[] | null;
+const body = z.custom<JsonBody>(isSafeBody, { message: "Body must be a redacted JSON object, array or null." }).optional();
+
+const UTC_MILLIS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+const occurredAt = z.string().refine((value) => {
+  if (!UTC_MILLIS.test(value)) return false;
+  const date = new Date(value);
+  return !Number.isNaN(date.getTime()) && date.toISOString() === value;
+}, "occurredAt must be a UTC instant in YYYY-MM-DDTHH:mm:ss.sssZ form.");
+
+const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+// One leading slash, then printable ASCII without `?`, `#` or `\` (space and controls are outside !-~).
+const ROUTE = /^\/(?!\/)[!-~]*$/;
+
+export const apiFailureEventSchema = z.strictObject({
+  eventId: z.string().regex(UUID_V4).transform((id) => id.toLowerCase()),
+  requestId: z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/).optional(),
+  occurredAt,
+  durationMs: z.number().int().nonnegative(),
+  request: z.strictObject({
+    method: z.string().regex(/^[A-Z]{1,16}$/),
+    route: z.string().max(256).regex(ROUTE).refine((route) => !/[?#\\]/.test(route)),
+    body,
+  }),
+  response: z.strictObject({
+    statusCode: z.number().int().min(400).max(599),
+    body,
+  }),
+});
+
+export type ApiFailureEvent = z.infer<typeof apiFailureEventSchema>;
