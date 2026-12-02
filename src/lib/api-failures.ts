@@ -4,6 +4,10 @@ import { z } from "zod";
 export const OPEN_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 /** How far ahead of the server clock an event's `occurredAt` may be. */
 export const MAX_FUTURE_SKEW_MS = 5 * 60 * 1000;
+/** Largest accepted event, as UTF-8 bytes on the wire. */
+export const EVENT_MAX_BYTES = 64 * 1024;
+/** Largest accepted request or response body, as serialized UTF-8 JSON. */
+export const BODY_MAX_BYTES = 16 * 1024;
 
 /** True while TeamTrack still accepts an event that occurred at `occurredAt` (docs/api-error-reporting.md §2). */
 export function isWithinIntakeWindow(occurredAt: Date, now: Date): boolean {
