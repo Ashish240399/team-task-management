@@ -174,3 +174,17 @@ describe("body nesting depth", () => {
     expect(withBody({ a: { b: nested(BODY_MAX_DEPTH - 1) } }).success).toBe(false);
   });
 });
+
+describe("text and number edge cases", () => {
+  const base = () => ({ eventId: "b516a4d4-27f2-4da2-9dfb-981df40bc125", occurredAt: "2026-12-02T10:40:12.345Z", durationMs: 1, request: { method: "GET", route: "/x" }, response: { statusCode: 500 } });
+  it("rejects lone UTF-16 surrogates in body values and keys instead of storing a replacement character", () => {
+    for (const json of ['{"note":"\\ud800"}', '{"note":"a\\udc00b"}', '[["\\udbff"]]', '{"\\ud800":1}']) {
+      expect(apiFailureEventSchema.safeParse({ ...base(), request: { method: "GET", route: "/x", body: JSON.parse(json) } }).success, json).toBe(false);
+    }
+    expect(apiFailureEventSchema.safeParse({ ...base(), request: { method: "GET", route: "/x", body: JSON.parse('{"emoji":"\\ud83d\\ude00"}') } }).success).toBe(true);
+  });
+  it("stores a negative-zero duration as 0", () => {
+    const parsed = apiFailureEventSchema.parse({ ...base(), durationMs: -0 });
+    expect(Object.is(parsed.durationMs, 0)).toBe(true);
+  });
+});

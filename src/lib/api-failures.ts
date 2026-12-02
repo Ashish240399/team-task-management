@@ -3,6 +3,11 @@ import { canDevelop, isAdmin } from "@/lib/domain/permissions";
 
 /** Open failures, and every delivery receipt, live this long after `occurredAt`. */
 export const OPEN_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+/**
+ * Receipts outlive the intake window by this much, so the TTL sweep cannot remove one while a delivery
+ * that passed the window check just before the 14-day deadline is still being stored.
+ */
+export const RECEIPT_GRACE_MS = 60 * 60 * 1000;
 /** A completed failure lives this long after its first completion, even past its original deadline. */
 export const COMPLETED_TTL_MS = 3 * 24 * 60 * 60 * 1000;
 /** How far ahead of the server clock an event's `occurredAt` may be. */
@@ -42,11 +47,13 @@ function isSafeBody(value: unknown): boolean {
   const pending: [unknown, number][] = [[value, 1]];
   while (pending.length) {
     const [next, depth] = pending.pop()!;
+    // Lone surrogates are valid JSON escapes but would be stored as U+FFFD, silently changing the data.
+    if (typeof next === "string") { if (!next.isWellFormed()) return false; continue; }
     if (next === null || typeof next !== "object") continue;
     if (depth > BODY_MAX_DEPTH) return false;
     if (Array.isArray(next)) { for (const item of next) pending.push([item, depth + 1]); continue; }
     for (const [key, child] of Object.entries(next)) {
-      if (!isAllowedKey(key)) return false;
+      if (!isAllowedKey(key) || !key.isWellFormed()) return false;
       pending.push([child, depth + 1]);
     }
   }
@@ -71,7 +78,7 @@ export const apiFailureEventSchema = z.strictObject({
   eventId: z.string().regex(UUID_V4).transform((id) => id.toLowerCase()),
   requestId: z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/).optional(),
   occurredAt,
-  durationMs: z.number().int().nonnegative(),
+  durationMs: z.number().int().nonnegative().transform((ms) => ms + 0), // -0 + 0 is 0
   request: z.strictObject({
     method: z.string().regex(/^[A-Z]{1,16}$/),
     route: z.string().max(256).regex(ROUTE).refine((route) => !/[?#\\]/.test(route)),

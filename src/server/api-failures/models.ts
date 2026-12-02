@@ -27,7 +27,7 @@ failureSchema.index({ projectId: 1, occurredAt: -1, _id: -1 });
 failureSchema.index({ projectId: 1, environment: 1, occurredAt: -1, _id: -1 });
 
 /**
- * Proof that an event was accepted, kept for the whole 14-day intake window so a late retry
+ * Proof that an event was accepted, kept for the 14-day intake window plus RECEIPT_GRACE_MS so a late retry
  * cannot recreate a failure that was completed and deleted. Holds IDs and expiry only — never content.
  */
 const receiptSchema = new Schema({

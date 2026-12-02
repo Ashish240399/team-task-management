@@ -15,7 +15,7 @@ An administrator or a developer assigned to the project can read its failure rec
 | Open | 14 days after the failure’s `occurredAt` timestamp. |
 | Completed | 3 days after the first **Mark completed** action. If a developer completes a failure on day 13, it expires on day 16. |
 
-TeamTrack hides expired records immediately and MongoDB removes them in the background. Clicking **Mark completed** again preserves the original deletion deadline. TeamTrack keeps a small delivery receipt containing IDs and an expiry until the original 14-day intake window closes, so a delayed retry cannot recreate a deleted failure. The receipt contains zero request or response content. Both collections are excluded from TeamTrack’s JSON backup. [MongoDB TTL indexes](https://www.mongodb.com/docs/manual/core/index-ttl/)
+TeamTrack hides expired records immediately and MongoDB removes them in the background. Clicking **Mark completed** again preserves the original deletion deadline. TeamTrack keeps a small delivery receipt containing IDs and an expiry until one hour after the original 14-day intake window closes, so a delayed retry cannot recreate a deleted failure. The receipt contains zero request or response content. Both collections are excluded from TeamTrack’s JSON backup. [MongoDB TTL indexes](https://www.mongodb.com/docs/manual/core/index-ttl/)
 
 ## 1. Create a reporting key
 

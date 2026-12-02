@@ -1,6 +1,6 @@
 import "server-only";
 import { Types } from "mongoose";
-import { COMPLETED_TTL_MS, isWithinIntakeWindow, OPEN_TTL_MS, type ApiFailureEvent, type FailureDetail, type FailureList, type FailureStatus, type FailureSummary, type JsonBody } from "@/lib/api-failures";
+import { COMPLETED_TTL_MS, isWithinIntakeWindow, OPEN_TTL_MS, RECEIPT_GRACE_MS, type ApiFailureEvent, type FailureDetail, type FailureList, type FailureStatus, type FailureSummary, type JsonBody } from "@/lib/api-failures";
 import { connectDb } from "@/server/db";
 import { withMutationTransaction } from "@/server/planning-transaction";
 import { ApiFailure, ApiFailureReceipt, ensureApiFailureCollections } from "./models";
@@ -36,7 +36,7 @@ export async function recordApiFailure(scope: FailureScope, event: ApiFailureEve
   const failureId = new Types.ObjectId();
   try {
     await withMutationTransaction(async () => {
-      await ApiFailureReceipt.create({ projectId, environment, eventId, failureId, expiresAt });
+      await ApiFailureReceipt.create({ projectId, environment, eventId, failureId, expiresAt: new Date(expiresAt.getTime() + RECEIPT_GRACE_MS) });
       await ApiFailure.create({
         _id: failureId, projectId, environment, eventId, requestId: event.requestId, occurredAt, durationMs: event.durationMs,
         request: event.request, response: event.response, completedAt: null, completedById: null, expiresAt,

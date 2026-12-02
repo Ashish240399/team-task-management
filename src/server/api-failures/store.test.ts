@@ -3,7 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 vi.mock("server-only", () => ({}));
 import { randomUUID } from "node:crypto";
 import { Types } from "mongoose";
-import { apiFailureEventSchema, COMPLETED_TTL_MS, OPEN_TTL_MS, type ApiFailureEvent } from "@/lib/api-failures";
+import { apiFailureEventSchema, COMPLETED_TTL_MS, OPEN_TTL_MS, RECEIPT_GRACE_MS, type ApiFailureEvent } from "@/lib/api-failures";
 import { startTestReplSet, type TestReplSet } from "@/server/test-utils/replset";
 import { ApiFailure, ApiFailureReceipt, ensureApiFailureCollections } from "./models";
 import { ApiFailureOutsideWindowError, completeApiFailure, discardApiFailure, purgeProjectApiFailures, getApiFailure, InvalidFailureCursorError, listApiFailures, recordApiFailure, type FailureScope } from "./store";
@@ -57,7 +57,9 @@ it("stores an open failure that expires 14 days after it occurred, plus a conten
   expect(receipts).toHaveLength(1);
   const { _id, ...receipt } = receipts[0];
   expect(_id).toBeDefined();
-  expect(receipt).toEqual({ projectId: new Types.ObjectId(scope.projectId), environment: "staging", eventId: e.eventId, failureId: new Types.ObjectId(result.id), expiresAt: new Date(occurred.getTime() + OPEN_TTL_MS) });
+  // The receipt outlives the 14-day intake window by RECEIPT_GRACE_MS so the TTL sweep cannot remove it mid-delivery.
+  expect(RECEIPT_GRACE_MS).toBe(60 * 60 * 1000);
+  expect(receipt).toEqual({ projectId: new Types.ObjectId(scope.projectId), environment: "staging", eventId: e.eventId, failureId: new Types.ObjectId(result.id), expiresAt: new Date(occurred.getTime() + OPEN_TTL_MS + RECEIPT_GRACE_MS) });
 });
 
 it("keeps empty objects and arrays in bodies", async () => {
@@ -310,5 +312,19 @@ describe("discarding one event", () => {
     expect(await ApiFailure.countDocuments()).toBe(3);
     expect(await ApiFailureReceipt.countDocuments()).toBe(3);
     expect(await ApiFailure.findById(unrelated.id).lean()).not.toBeNull();
+  });
+});
+
+describe("a delivery at the end of the intake window", () => {
+  it("still deduplicates when the TTL sweep runs right at the 14-day deadline", async () => {
+    const e = event();
+    const first = await recordApiFailure(scope, e, now);
+    const deadline = new Date(new Date(e.occurredAt).getTime() + OPEN_TTL_MS);
+    // Everything the TTL monitor may delete at the deadline: the open failure, and any receipt already expired.
+    await raw("api_failures").deleteMany({ expiresAt: { $lte: deadline } });
+    await raw("api_failure_receipts").deleteMany({ expiresAt: { $lte: deadline } });
+    const retry = await recordApiFailure(scope, e, new Date(deadline.getTime() - 1));
+    expect(retry).toEqual({ id: first.id, duplicate: true });
+    expect(await ApiFailure.countDocuments()).toBe(0);
   });
 });
