@@ -236,3 +236,24 @@ describe("Mark completed", () => {
     expect(within(dialog).queryByRole("button", { name: "Mark completed" })).not.toBeInTheDocument();
   });
 });
+
+it("refreshes the list for the current filter when a completion finishes after the filter changed", async () => {
+  routes[LIST] = () => ok(page([row("a", { route: "/open-row" })]));
+  routes["/api/projects/p/api-failures?status=completed"] = () => ok(page([row("done", { route: "/done-row", completedAt: "2026-12-02T11:00:00.000Z" })]));
+  routes["/api/projects/p/api-failures/a"] = () => ok(row("a", { route: "/open-row" }));
+  const held = deferred();
+  routes["PATCH /api/projects/p/api-failures/a"] = () => held.promise;
+  render(<ProjectApiFailures projectId="p" />);
+  await userEvent.click(await screen.findByRole("button", { name: /Open details/ }));
+  await userEvent.click(await within(await screen.findByRole("dialog")).findByRole("button", { name: "Mark completed" }));
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  await userEvent.click(screen.getByRole("button", { name: "Completed" }));
+  await screen.findByText("POST /done-row");
+  await act(async () => held.resolve(ok({ completedAt: "2026-12-02T12:00:00.000Z", expiresAt: "2026-12-05T12:00:00.000Z" })));
+  await waitFor(() => expect(m.fetch.mock.calls.filter(([url]) => url === "/api/projects/p/api-failures?status=completed").length).toBe(2));
+  expect(screen.getByRole("button", { name: "Completed" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByText("POST /done-row")).toBeInTheDocument();
+  expect(screen.queryByText("POST /open-row")).not.toBeInTheDocument();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});

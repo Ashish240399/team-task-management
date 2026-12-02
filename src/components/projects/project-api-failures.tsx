@@ -52,6 +52,10 @@ export function ProjectApiFailures({ projectId }: { projectId: string }) {
   }, [listUrl]);
 
   useEffect(() => { void load(null); }, [load]);
+  // Refreshes triggered after an await must use the filters current at that moment, not when they started.
+  const latestLoad = useRef(load);
+  useEffect(() => { latestLoad.current = load; }, [load]);
+  const refreshList = () => void latestLoad.current(null);
 
   const open = async (failure: FailureSummary) => {
     const request = ++detailRequest.current;
@@ -62,7 +66,7 @@ export function ProjectApiFailures({ projectId }: { projectId: string }) {
       if (request !== detailRequest.current) return;
       if (!response.ok) {
         setDetail({ phase: "error", message: response.status === 404 ? GONE : "Could not load this failure." });
-        if (response.status === 404) void load(null); // the row is stale
+        if (response.status === 404) refreshList(); // the row is stale
         return;
       }
       const body = (await response.json()) as FailureDetail;
@@ -79,13 +83,13 @@ export function ProjectApiFailures({ projectId }: { projectId: string }) {
       const response = await authenticatedFetch(`/api/projects/${projectId}/api-failures/${failure.id}`, { method: "PATCH", cache: "no-store" });
       if (response.status === 404) {
         if (current()) setDetail({ phase: "error", message: GONE });
-        void load(null);
+        refreshList();
         return;
       }
       if (!response.ok) throw new Error(String(response.status));
       const done = (await response.json()) as { completedAt: string; expiresAt: string };
       if (current()) setDetail({ phase: "ready", failure: { ...failure, ...done }, completing: false, completeError: null });
-      void load(null);
+      refreshList();
     } catch {
       if (current()) setDetail({ phase: "ready", failure, completing: false, completeError: "Could not mark this failure completed. Try again." });
     }
