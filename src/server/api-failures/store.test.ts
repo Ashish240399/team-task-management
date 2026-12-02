@@ -67,6 +67,12 @@ it("keeps empty objects and arrays in bodies", async () => {
   expect(failure!.response.body).toEqual([]);
 });
 
+it("stores every body the schema accepts, including unusual but legal keys", async () => {
+  const body = JSON.parse('{"":1,"_id":2,"a$":3,"_bsonType":4,"ключ":5,"emoji 🙂":[{"id":"x"}],"__v":6}');
+  const { id } = await recordApiFailure(scope, event({ request: { method: "POST", route: "/x", body } }), now);
+  expect((await raw("api_failures").findOne({ _id: new Types.ObjectId(id) }))!.request.body).toEqual(body);
+});
+
 it("turns concurrent deliveries of one event into one failure, one receipt and the same ID", async () => {
   const e = event();
   const results = await Promise.all(Array.from({ length: 8 }, () => recordApiFailure(scope, e, now)));

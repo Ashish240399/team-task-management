@@ -114,7 +114,7 @@ describe("apiFailureEventSchema", () => {
   });
 
   it("rejects persistence-reserved keys anywhere in a body", () => {
-    for (const body of ['{"__proto__":{"x":1}}', '{"a":{"constructor":1}}', '[{"prototype":1}]', '{"$where":"1"}', '{"a":[{"b.c":1}]}']) {
+    for (const body of ['{"__proto__":{"x":1}}', '{"a":{"constructor":1}}', '[{"prototype":1}]', '{"$where":"1"}', '{"a":[{"b.c":1}]}', '{"a\\u0000b":1}', '{"x":[{"_bsontype":"Code","code":"x"}]}']) {
       const event = guideExample() as Record<string, unknown> & Example;
       const json = JSON.stringify(event).replace('{"mode":"standard"}', body);
       expect(apiFailureEventSchema.safeParse(JSON.parse(json)).success, body).toBe(false);

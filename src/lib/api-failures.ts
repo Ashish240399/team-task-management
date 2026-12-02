@@ -13,10 +13,11 @@ export function isWithinIntakeWindow(occurredAt: Date, now: Date): boolean {
 
 // Compared after lowercasing and removing everything but letters and digits.
 const DENIED_KEYS = new Set(["authorization", "cookie", "setcookie", "password", "passwd", "token", "accesstoken", "refreshtoken", "apikey", "clientsecret", "secret", "cardnumber", "cvv"]);
-const RESERVED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+// `_bsontype` makes the BSON serializer treat an object as a BSON type; NUL cannot appear in a BSON key.
+const RESERVED_KEYS = new Set(["__proto__", "constructor", "prototype", "_bsontype"]);
 
 function isAllowedKey(key: string) {
-  if (RESERVED_KEYS.has(key) || key.startsWith("$") || key.includes(".")) return false;
+  if (RESERVED_KEYS.has(key) || key.startsWith("$") || key.includes(".") || key.includes("\u0000")) return false;
   return !DENIED_KEYS.has(key.toLowerCase().replace(/[^a-z0-9]/g, ""));
 }
 
