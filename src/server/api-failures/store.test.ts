@@ -6,7 +6,7 @@ import { Types } from "mongoose";
 import { apiFailureEventSchema, COMPLETED_TTL_MS, OPEN_TTL_MS, type ApiFailureEvent } from "@/lib/api-failures";
 import { startTestReplSet, type TestReplSet } from "@/server/test-utils/replset";
 import { ApiFailure, ApiFailureReceipt, ensureApiFailureCollections } from "./models";
-import { ApiFailureOutsideWindowError, completeApiFailure, purgeProjectApiFailures, getApiFailure, InvalidFailureCursorError, listApiFailures, recordApiFailure, type FailureScope } from "./store";
+import { ApiFailureOutsideWindowError, completeApiFailure, discardApiFailure, purgeProjectApiFailures, getApiFailure, InvalidFailureCursorError, listApiFailures, recordApiFailure, type FailureScope } from "./store";
 
 let replSet: TestReplSet;
 beforeAll(async () => { replSet = await startTestReplSet(); await ensureApiFailureCollections(); }, 180_000);
@@ -294,5 +294,21 @@ describe("purging a deleted project's failures", () => {
     expect(error).toHaveBeenCalledOnce();
     expect(JSON.stringify(error.mock.calls)).not.toContain("UPSTREAM_UNAVAILABLE");
     expect(JSON.stringify(error.mock.calls)).toContain(scope.projectId);
+  });
+});
+
+describe("discarding one event", () => {
+  it("removes only that event's failure and receipt in that project and environment", async () => {
+    const e = event();
+    const target = await recordApiFailure(scope, e, now);
+    await recordApiFailure({ ...scope, environment: "production" }, e, now);
+    await recordApiFailure({ ...scope, projectId: "507f1f77bcf86cd799439012" }, e, now);
+    const unrelated = await recordApiFailure(scope, event(), now);
+    await discardApiFailure(scope, e.eventId);
+    expect(await ApiFailure.findById(target.id).lean()).toBeNull();
+    expect(await ApiFailureReceipt.countDocuments({ failureId: new Types.ObjectId(target.id) })).toBe(0);
+    expect(await ApiFailure.countDocuments()).toBe(3);
+    expect(await ApiFailureReceipt.countDocuments()).toBe(3);
+    expect(await ApiFailure.findById(unrelated.id).lean()).not.toBeNull();
   });
 });

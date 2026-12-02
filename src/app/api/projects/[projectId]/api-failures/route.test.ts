@@ -37,8 +37,8 @@ beforeEach(async () => {
   await Promise.all([ApiFailure.deleteMany({}), ApiFailureReceipt.deleteMany({}), Project.updateOne({ _id: projectId }, { memberIds: [dev] })]);
 });
 
-const seed = (target = projectId, environment = "staging", minutesAgo = 5) => recordApiFailure({ projectId: target, environment }, {
-  eventId: randomUUID(), occurredAt: new Date(Date.now() - minutesAgo * 60_000).toISOString(), durationMs: 12,
+const seed = (target = projectId, environment = "staging", minutesAgo = 5, requestId?: string) => recordApiFailure({ projectId: target, environment }, {
+  eventId: randomUUID(), ...(requestId ? { requestId } : {}), occurredAt: new Date(Date.now() - minutesAgo * 60_000).toISOString(), durationMs: 12,
   request: { method: "GET", route: "/api/orders", body: { page: 1 } }, response: { statusCode: 500, body: { code: "BOOM" } },
 }).then((r) => r.id);
 const getList = (query = "", target = projectId) => list(new Request(`https://teamtrack.test/api/projects/${target}/api-failures${query}`), { params: Promise.resolve({ projectId: target }) });
@@ -128,8 +128,8 @@ describe("list", () => {
 
 describe("detail", () => {
   it("returns the bodies and request ID of one failure", async () => {
-    const id = await seed();
-    expect(await (await getDetail(id)).json()).toMatchObject({ id, method: "GET", route: "/api/orders", statusCode: 500, requestBody: { page: 1 }, responseBody: { code: "BOOM" } });
+    const id = await seed(projectId, "staging", 5, "req_detail");
+    expect(await (await getDetail(id)).json()).toMatchObject({ id, requestId: "req_detail", method: "GET", route: "/api/orders", statusCode: 500, requestBody: { page: 1 }, responseBody: { code: "BOOM" } });
   });
 
   it("answers 404 for a missing, expired or malformed failure ID", async () => {
@@ -141,10 +141,11 @@ describe("detail", () => {
   });
 });
 
+const ORIGIN = "https://teamtrack.test";
+const patch = (failureId: string, headers: Record<string, string> = { origin: ORIGIN }, target = projectId) =>
+  complete(new Request(`${ORIGIN}/api/projects/${target}/api-failures/${failureId}`, { method: "PATCH", headers }), { params: Promise.resolve({ projectId: target, failureId }) });
+
 describe("mark completed", () => {
-  const ORIGIN = "https://teamtrack.test";
-  const patch = (failureId: string, headers: Record<string, string> = { origin: ORIGIN }, target = projectId) =>
-    complete(new Request(`${ORIGIN}/api/projects/${target}/api-failures/${failureId}`, { method: "PATCH", headers }), { params: Promise.resolve({ projectId: target, failureId }) });
 
   it("completes an open failure for admins and assigned developers and moves it to Completed", async () => {
     for (const user of [users.admin, users.developer]) {
@@ -167,6 +168,7 @@ describe("mark completed", () => {
   it("returns the first completion when completed again", async () => {
     const id = await seed();
     const first = await (await patch(id)).json();
+    await new Promise((resolve) => setTimeout(resolve, 25)); // a later click must not move the deadline
     session.user = users.admin;
     expect(await (await patch(id)).json()).toEqual(first);
   });
@@ -210,5 +212,27 @@ describe("mark completed", () => {
     await ApiFailure.updateOne({ _id: expired }, { expiresAt: new Date(Date.now() - 1000) });
     expect((await patch(expired)).status).toBe(404);
     expect((await ApiFailure.findById(expired).lean())!.completedAt).toBeNull();
+  });
+});
+
+describe("unexpected database errors", () => {
+  const unavailable = async (response: Response) => {
+    expect(response.status).toBe(503);
+    privateNoStore(response);
+    expect(await response.json()).toEqual({ error: "Unavailable." });
+  };
+  it("answers 503, not a bare 500, when the list, detail or completion fails", async () => {
+    const id = await seed();
+    const silence = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(ApiFailure, "find").mockImplementationOnce(() => { throw new Error("socket closed"); });
+    await unavailable(await getList());
+    vi.spyOn(ApiFailure, "findOne").mockImplementationOnce(() => { throw new Error("socket closed"); });
+    await unavailable(await getDetail(id));
+    vi.spyOn(ApiFailure, "findOneAndUpdate").mockImplementationOnce(() => { throw new Error("socket closed"); });
+    await unavailable(await patch(id));
+    vi.spyOn(Project, "findById").mockImplementationOnce(() => { throw new Error("socket closed"); });
+    await unavailable(await getList());
+    expect(silence).toHaveBeenCalledTimes(4);
+    vi.restoreAllMocks();
   });
 });

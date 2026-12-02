@@ -12,7 +12,7 @@ const headers = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosnif
 const reply = (status: number, body: object) => Response.json(body, { status, headers });
 const fail = {
   invalidEvent: () => reply(400, { error: "invalid_event" }),
-  invalidKey: () => reply(401, { error: "invalid_key" }),
+  invalidKey: () => Response.json({ error: "invalid_key" }, { status: 401, headers: { ...headers, "WWW-Authenticate": 'Bearer realm="TeamTrack API failures"' } }),
   tooLarge: () => reply(413, { error: "payload_too_large" }),
   mediaType: () => reply(415, { error: "unsupported_media_type" }),
   unavailable: () => reply(503, { error: "unavailable" }),
@@ -92,19 +92,27 @@ export async function POST(request: Request) {
   if (!event || !isWithinIntakeWindow(new Date(event.occurredAt), now)) return fail.invalidEvent();
   if (bodyTooLarge(event.request.body) || bodyTooLarge(event.response.body)) return fail.tooLarge();
 
+  let stored: { id: string; duplicate: boolean };
   try {
-    const { id, duplicate } = await recordApiFailure(scope, event, now);
-    // The project may have been deleted while the event was stored; its post-commit purge may already have run.
-    if (!(await Project.exists({ _id: scope.projectId }))) {
-      await discardApiFailure(scope, event.eventId).catch(() => {
-        console.error(`API failure ingestion: could not discard event ${event.eventId} of a deleted project; TTL will remove it`);
-      });
-      return fail.invalidKey();
-    }
-    return reply(duplicate ? 200 : 201, { id, duplicate });
+    stored = await recordApiFailure(scope, event, now);
   } catch (error) {
     if (error instanceof ApiFailureOutsideWindowError) return fail.invalidEvent();
     console.error(`API failure ingestion: could not store event ${event.eventId}`);
     return fail.unavailable();
   }
+  // The project may have been deleted while the event was stored; its post-commit purge may already have run.
+  let projectStillExists: boolean;
+  try {
+    projectStillExists = !!(await Project.exists({ _id: scope.projectId }));
+  } catch {
+    console.error(`API failure ingestion: could not confirm the project of stored event ${event.eventId}`);
+    return fail.unavailable();
+  }
+  if (!projectStillExists) {
+    await discardApiFailure(scope, event.eventId).catch(() => {
+      console.error(`API failure ingestion: could not discard event ${event.eventId} of a deleted project; TTL will remove it`);
+    });
+    return fail.invalidKey();
+  }
+  return reply(stored.duplicate ? 200 : 201, { id: stored.id, duplicate: stored.duplicate });
 }

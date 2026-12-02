@@ -61,6 +61,7 @@ const post = (payload: unknown, init: Init = {}) => {
   if (key !== null) headers.set("authorization", `Bearer ${key}`);
   return POST(new Request(URL_, { method: "POST", headers, body: init.body ?? JSON.stringify(payload), ...(init.body instanceof ReadableStream ? { duplex: "half" } : {}) } as RequestInit));
 };
+const loggedText = () => JSON.stringify(logs.flatMap((spy) => spy.mock.calls));
 const expectError = async (response: Response, status: number, error: string) => {
   expect(response.status).toBe(status);
   expect(response.headers.get("cache-control")).toMatch(/no-store/);
@@ -96,13 +97,17 @@ describe("configuration and keys", () => {
   });
 
   it("answers 401 for a missing, unknown or malformed key", async () => {
-    await expectError(await post(event(), { key: null }), 401, "invalid_key");
+    const missing = await post(event(), { key: null });
+    expect(missing.headers.get("www-authenticate")).toBe('Bearer realm="TeamTrack API failures"');
+    await expectError(missing, 401, "invalid_key");
     await expectError(await post(event(), { key: newKey().key }), 401, "invalid_key");
     await expectError(await post(event(), { key: "short" }), 401, "invalid_key");
   });
 
   it("answers 401 when the key's project no longer exists", async () => {
-    await expectError(await post(event(), { key: orphan.key }), 401, "invalid_key");
+    const response = await post(event(), { key: orphan.key });
+    expect(response.headers.get("www-authenticate")).toBe('Bearer realm="TeamTrack API failures"');
+    await expectError(response, 401, "invalid_key");
     expect(await ApiFailureReceipt.countDocuments()).toBe(0);
   });
 
@@ -111,9 +116,25 @@ describe("configuration and keys", () => {
     await expectError(await post(event(), { key: null, headers: { "content-length": String(10 * 1024 * 1024) } }), 401, "invalid_key");
   });
 
-  it("ignores project and environment fields forged into the event", async () => {
+  it("rejects project and environment fields forged into the event", async () => {
     await expectError(await post({ ...event(), projectId: "507f1f77bcf86cd799439011", environment: "production" }), 400, "invalid_event");
     expect(await ApiFailure.countDocuments()).toBe(0);
+  });
+});
+
+describe("check order", () => {
+  it("answers 503 when the project lookup itself fails", async () => {
+    vi.spyOn(Project, "exists").mockRejectedValueOnce(new Error("server selection timed out"));
+    await expectError(await post(event()), 503, "unavailable");
+  });
+
+  it("rejects an out-of-window event as invalid before checking its body size", async () => {
+    const huge = { s: "x".repeat(20 * 1024) };
+    await expectError(await post(event({ occurredAt: new Date(Date.now() + 10 * 60_000).toISOString(), request: { method: "POST", route: "/x", body: huge } })), 400, "invalid_event");
+  });
+
+  it("rejects an oversized event as too large before parsing it", async () => {
+    await expectError(await post(null, { body: "{" + " ".repeat(64 * 1024) }), 413, "payload_too_large");
   });
 });
 
@@ -212,17 +233,42 @@ describe("a project deleted during ingestion", () => {
     deleteDuringInsert();
     vi.spyOn(ApiFailure, "deleteOne").mockRejectedValueOnce(new Error("socket closed near UPSTREAM_UNAVAILABLE"));
     await expectError(await post(event(), { key: doomed.key }), 401, "invalid_key");
-    expect(logs.some((spy) => spy.mock.calls.length > 0)).toBe(true);
+    expect(loggedText()).toContain("could not discard event");
     await ApiFailure.deleteMany({ projectId: new Types.ObjectId(doomedProjectId) });
     await ApiFailureReceipt.deleteMany({ projectId: new Types.ObjectId(doomedProjectId) });
   });
 
-  it("keeps another project's reports when one project disappears", async () => {
+  it("keeps another project's report of the same event when one project disappears", async () => {
     await createDoomed();
-    expect((await post(event())).status).toBe(201);
+    const shared = event();
+    expect((await post(shared)).status).toBe(201);
     deleteDuringInsert();
-    await expectError(await post(event(), { key: doomed.key }), 401, "invalid_key");
-    expect(await ApiFailure.countDocuments({ projectId: new Types.ObjectId(projectId) })).toBe(1);
+    await expectError(await post(shared, { key: doomed.key }), 401, "invalid_key");
+    expect(await ApiFailure.countDocuments({ projectId: new Types.ObjectId(projectId), eventId: shared.eventId })).toBe(1);
+    expect(await ApiFailureReceipt.countDocuments({ projectId: new Types.ObjectId(projectId), eventId: shared.eventId })).toBe(1);
+  });
+
+  it("answers 401, not 200, to a redelivery that races the project's deletion", async () => {
+    await createDoomed();
+    const e = event();
+    expect((await post(e, { key: doomed.key })).status).toBe(201);
+    const original = ApiFailureReceipt.findOne.bind(ApiFailureReceipt);
+    vi.spyOn(ApiFailureReceipt, "findOne").mockImplementationOnce(((...args: Parameters<typeof original>) => {
+      const query = original(...args);
+      return Object.assign(query, { lean: async () => { await Project.collection.deleteOne({ _id: new Types.ObjectId(doomedProjectId) }); return query.clone().lean(); } });
+    }) as typeof original);
+    await expectError(await post(e, { key: doomed.key }), 401, "invalid_key");
+    expect(await ApiFailure.countDocuments({ projectId: new Types.ObjectId(doomedProjectId) })).toBe(0);
+    expect(await ApiFailureReceipt.countDocuments({ projectId: new Types.ObjectId(doomedProjectId) })).toBe(0);
+  });
+
+  it("logs that the project check failed, not that storage failed, when the recheck errors", async () => {
+    const original = Project.exists.bind(Project);
+    vi.spyOn(Project, "exists").mockImplementationOnce(original).mockRejectedValueOnce(new Error("server selection timed out"));
+    await expectError(await post(event()), 503, "unavailable");
+    expect(await ApiFailure.countDocuments()).toBe(1);
+    expect(loggedText()).toContain("could not confirm the project of stored event");
+    expect(loggedText()).not.toContain("could not store event");
   });
 });
 

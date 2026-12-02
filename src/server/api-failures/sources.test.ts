@@ -34,8 +34,8 @@ describe("resolveFailureSource with valid configuration", () => {
     expect(resolve(`bearer ${staging.key}`)).toEqual({ projectId, environment: "staging" });
   });
 
-  it("returns null for a missing, malformed or unknown key", () => {
-    for (const header of [null, "", staging.key, `Basic ${staging.key}`, `Bearer  ${staging.key}`, `Bearer ${staging.key} `, `Bearer ${staging.key}x`, `Bearer ${staging.key.slice(1)}`, `Bearer ${staging.keyHash}`, `Bearer ${newKey().key}`]) {
+  it("returns null for a missing, malformed or unknown key (header values arrive trimmed)", () => {
+    for (const header of [null, "", staging.key, `Basic ${staging.key}`, `Bearer  ${staging.key}`, `Bearer ${staging.key}x`, `Bearer ${staging.key.slice(1)}`, `Bearer ${staging.keyHash}`, `Bearer ${newKey().key}`]) {
       expect(resolve(header), String(header)).toBeNull();
     }
   });

@@ -26,3 +26,13 @@ export async function authorizeFailureAccess(projectId: string, mutation?: Reque
   if (!project || !canViewApiFailures(user, (project.memberIds ?? []).map(String))) return { response: failureNotFound() };
   return { user };
 }
+
+/** Run a read/complete handler; an unexpected error becomes a private, no-store 503 with no details. */
+export async function failureHandler(work: () => Promise<Response>): Promise<Response> {
+  try {
+    return await work();
+  } catch {
+    console.error("API failures: a project request could not be completed");
+    return failureJson({ error: "Unavailable." }, 503);
+  }
+}
