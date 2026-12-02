@@ -1,4 +1,5 @@
-import { autoPauseEnd, minutesBetween } from "./time";
+import { minutesBetween } from "./time";
+import { timerSnapshot } from "./timer";
 import { deriveParentStatus, isFinished, STATUS_LABEL, type Status } from "./workflow";
 import { rollupSchedule, type SprintRow } from "./sprints";
 
@@ -11,6 +12,7 @@ export type SprintExportLog = {
   id: string; itemId: string; userId: string; kind: string; source: string; approvalStatus: string;
   workDate: string; startedAt: Date; endedAt: Date | null; durationMin: number;
   reason?: string | null; pauseReason?: string | null; submissionNumber?: number | null; autoPaused?: boolean; needsReview?: boolean;
+  confirmedAt?: Date | null; confirmationRequestedAt?: Date | null;
 };
 export type SprintExportSubmission = {
   id: string; itemId: string; number: number; developerId: string; submittedAt: Date; devHoursSinceLast: number; qaRequired: boolean;
@@ -45,7 +47,7 @@ export function buildSprintHoursReport(input: SprintHoursInput) {
     return [id, ...children(id).flatMap(child => descendants(child.id, seen))];
   };
   const logs = input.logs.filter(log => itemById.has(log.itemId)).map(log => {
-    const snapshot = !log.endedAt && log.source === "timer" ? autoPauseEnd(log.startedAt, input.exportedAt, input.autoPauseHours) : null;
+    const snapshot = !log.endedAt && log.source === "timer" ? timerSnapshot(log, input.exportedAt, input.autoPauseHours, input.timezone) : null;
     const runningMin = snapshot ? nonnegative(minutesBetween(log.startedAt, snapshot.endedAt)) : 0;
     return {
       ...log, itemTitle: itemById.get(log.itemId)!.title,

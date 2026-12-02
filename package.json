@@ -9,6 +9,7 @@
     "lint": "eslint",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:scheduler": "node --test scripts/run-timer-maintenance.test.mjs scripts/keep-scheduler-active.test.mjs",
     "typecheck": "tsc --noEmit",
     "seed": "tsx --env-file=.env.local scripts/seed.ts",
     "reset:project-data": "tsx --env-file=.env.local scripts/reset-project-data.ts",

@@ -8,7 +8,7 @@ import { transition, deriveParentStatus, isFinished, STATUS_LABEL, type Action, 
 import { canQaItem, canViewProject, canViewItem, canWorkOnItem, canTakeItem, isReadOnly } from "@/lib/domain/permissions";
 import { validateItemSchedule } from "./sprints";
 import { rollupSchedule } from "@/lib/domain/sprints";
-import { closeSegment } from "@/lib/domain/timer";
+import { closeSegment, eveningCheckIn, timerSnapshot } from "@/lib/domain/timer";
 import { workDateOf } from "@/lib/domain/time";
 import { crossedThresholds } from "@/lib/domain/workload";
 import { failSummary, finishTestingGate, qaSkipGate, resubmitGate, type IssueStatus } from "@/lib/domain/issues";
@@ -107,18 +107,27 @@ async function setStatus(item: InstanceType<typeof WorkItem>, status: Status) {
 
 // ── timer ──────────────────────────────────────────────
 
-async function closeLog(log: InstanceType<typeof TimeLog>, pauseReason?: string, now = new Date()) {
+async function closeLog(log: InstanceType<typeof TimeLog>, pauseReason?: string, now = new Date(), declineConfirmation = false) {
   const s = await getSettings();
-  const { pieces, autoPaused } = closeSegment({ startedAt: log.startedAt, now, cutoffHours: s.autoPauseHours, tz: s.timezone, pauseReason });
+  const eveningExpired = eveningCheckIn(log, now, s.timezone).expired;
+  const { pieces, autoPaused } = closeSegment({ startedAt: log.startedAt, confirmedAt: log.confirmedAt, confirmationRequestedAt: log.confirmationRequestedAt, now, cutoffHours: s.autoPauseHours, tz: s.timezone, pauseReason, declineConfirmation });
   const [first, ...rest] = pieces.length ? pieces : [{ startedAt: log.startedAt, endedAt: log.startedAt, workDate: log.workDate, durationMin: 0, pauseReason, needsReview: false }];
-  Object.assign(log, { endedAt: first.endedAt, durationMin: first.durationMin, workDate: first.workDate, pauseReason: first.pauseReason ?? null, autoPaused, needsReview: first.needsReview });
-  await log.save();
+  const update = { endedAt: first.endedAt, durationMin: first.durationMin, workDate: first.workDate, pauseReason: declineConfirmation ? "Not working after 10 PM" : eveningExpired ? "Auto-paused: evening confirmation missed" : first.pauseReason ?? null, autoPaused, needsReview: first.needsReview };
+  if (eveningExpired || declineConfirmation) {
+    // A simultaneous confirmation/pause must win over a stale maintenance read.
+    const closed = await TimeLog.findOneAndUpdate({ _id: log._id, endedAt: null, confirmationRequestedAt: log.confirmationRequestedAt, confirmedAt: log.confirmedAt ?? null }, { $set: update }, { new: true });
+    if (!closed) return { autoPaused, closed: false };
+    Object.assign(log, update);
+  } else {
+    Object.assign(log, update);
+    await log.save();
+  }
   const base = log.toObject();
   for (const p of rest) {
     await TimeLog.create({ ...base, _id: undefined, createdAt: undefined, updatedAt: undefined, ...p, pauseReason: p.pauseReason ?? null, autoPaused });
   }
   if (log.kind !== "qa") await estimateAlerts(log.workItemId, pieces.reduce((s, p) => s + p.durationMin, 0));
-  return { autoPaused };
+  return { autoPaused, closed: true };
 }
 
 /** NTF-2: tell the assignee and admin when an item reaches 80% / 100% of its estimate. */
@@ -137,17 +146,61 @@ async function estimateAlerts(itemId: Types.ObjectId, addedMin: number) {
 }
 
 /** Check the cutoff independently for each running timer (TMR-5). */
-async function activeLog(log: InstanceType<typeof TimeLog>, now: Date, s: Awaited<ReturnType<typeof getSettings>>, item?: InstanceType<typeof WorkItem>) {
-  if (now.getTime() - log.startedAt.getTime() > s.autoPauseHours * 3_600_000) {
-    await closeLog(log, undefined, now);
+async function activeLog(log: InstanceType<typeof TimeLog>, now: Date, s: Awaited<ReturnType<typeof getSettings>>, item?: InstanceType<typeof WorkItem>): Promise<InstanceType<typeof TimeLog> | null> {
+  const evening = eveningCheckIn(log, now, s.timezone);
+  if (timerSnapshot(log, now, s.autoPauseHours, s.timezone).autoPaused) {
+    const result = await closeLog(log, undefined, now);
+    if (!result.closed) {
+      const latest = await findRunningLog(String(log.userId), String(log.workItemId));
+      return latest ? activeLog(latest, now, s, item) : null;
+    }
     const task = item ?? await WorkItem.findById(log.workItemId);
     await pauseItemIfIdle(log, task);
     const userId = String(log.userId);
     await audit(userId, "timer", log.workItemId.toString(), "auto_pause", null, { hours: s.autoPauseHours, durationMin: log.durationMin });
-    await notify([userId], { type: "timer_auto_paused", text: `Your timer on "${task?.title}" was auto-paused after ${s.autoPauseHours} h. The admin will review it.`, href: task ? itemHref(task) : undefined });
+    await notify([userId], { type: "timer_auto_paused", text: evening.expired ? `Your timer on "${task?.title}" was auto-paused because you did not confirm you were still working. Time after 10 PM was excluded. Resume the task to work again; the admin can review the time.` : `Your timer on "${task?.title}" was auto-paused after ${s.autoPauseHours} h. The admin will review it.`, href: task ? itemHref(task) : undefined });
     return null;
   }
+  if (evening.required && !log.confirmationRequestedAt) {
+    const claimed = await TimeLog.findOneAndUpdate({ _id: log._id, endedAt: null, confirmationRequestedAt: null, confirmedAt: log.confirmedAt ?? null }, { $set: { confirmationRequestedAt: now } }, { new: true });
+    if (claimed) {
+      try {
+        const task = item ?? await WorkItem.findById(log.workItemId);
+        await notify([String(log.userId)], { type: "timer_confirmation", text: `Are you still working on "${task?.title ?? "your task"}"? Open the app and answer the check-in popup within one hour. Otherwise the timer will pause and time after 10 PM will be excluded.`, href: task ? itemHref(task) : undefined });
+      } catch (error) {
+        // Retry delivery on the next sweep if the durable notification could not be saved.
+        await TimeLog.findOneAndUpdate({ _id: log._id, endedAt: null, confirmationRequestedAt: now }, { $set: { confirmationRequestedAt: null } });
+        throw error;
+      }
+      log.confirmationRequestedAt = now;
+    } else {
+      const latest = await findRunningLog(String(log.userId), String(log.workItemId));
+      return latest ? activeLog(latest, now, s, item) : null;
+    }
+  }
   return log;
+}
+
+/** Only the owner can explicitly confirm a still-live task; page polling never confirms it. */
+export async function confirmTimer(user: CurrentUser, itemId: string, stillWorking = true) {
+  const log = await getRunningLog(user.id, itemId);
+  if (!log) throw new UserError("This timer has stopped. Resume the task to continue working.");
+  const item = await loadItem(itemId);
+  await assertCanViewItem(user, item);
+  await assertExecution(item);
+  const now = new Date();
+  if (eveningCheckIn(log, now, (await getSettings()).timezone).expired) throw new UserError("This timer has stopped. Resume the task to continue working.");
+  if (!stillWorking) {
+    if (!log.confirmationRequestedAt) throw new UserError("There is no pending check-in for this timer.");
+    const result = await closeLog(log, undefined, now, true);
+    if (!result.closed) throw new UserError("The timer changed. Refresh the page and try again.");
+    await pauseItemIfIdle(log, item);
+    await audit(user.id, "timer", itemId, "decline_working", null, { endedAt: log.endedAt, durationMin: log.durationMin });
+    return;
+  }
+  const confirmed = await TimeLog.findOneAndUpdate({ _id: log._id, userId: oid(user.id), endedAt: null, confirmationRequestedAt: log.confirmationRequestedAt ?? null, confirmedAt: log.confirmedAt ?? null }, { $set: { confirmedAt: now, confirmationRequestedAt: null } }, { new: true });
+  if (!confirmed) throw new UserError("The timer changed. Refresh the page and resume the task if needed.");
+  await audit(user.id, "timer", itemId, "confirm_working", null, { confirmedAt: now });
 }
 
 function runningWorkTimers(workItemId: Types.ObjectId) {

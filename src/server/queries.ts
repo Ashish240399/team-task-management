@@ -1,4 +1,5 @@
 import "server-only";
+import { fromZonedTime } from "date-fns-tz";
 import { canViewAll, isReadOnly } from "@/lib/domain/permissions";
 import { FINISHED, deriveParentStatus, isFinished } from "@/lib/domain/workflow";
 import { Types } from "mongoose";
@@ -18,7 +19,8 @@ import { calendars, getProjection } from "./planning";
 import { capacityOn } from "@/lib/domain/capacity";
 import { originFor, type Origin } from "@/lib/domain/origin";
 import { cache } from "react";
-import { autoPauseEnd, minutesBetween, workDateOf, startOfWorkDate } from "@/lib/domain/time";
+import { minutesBetween, workDateOf, startOfWorkDate } from "@/lib/domain/time";
+import { timerSnapshot } from "@/lib/domain/timer";
 import { dailyReport, taskTimeReport } from "@/lib/domain/reports";
 import { canQaItem, canWorkOnItem, canViewItem, canTakeItem, canDevelop } from "@/lib/domain/permissions";
 import type { Status } from "@/lib/domain/workflow";
@@ -186,7 +188,7 @@ async function withProjectInfo(rows: ItemRow[]) {
 }
 
 // ── running timers (for the global bar) ────────────────
-export type RunningTimer = { itemId: string; title: string; projectId: string; projectCode: string; kind: "dev" | "rework" | "qa"; startedAt: string; accumulatedMs: number } | null;
+export type RunningTimer = { itemId: string; title: string; projectId: string; projectCode: string; kind: "dev" | "rework" | "qa"; startedAt: string; accumulatedMs: number; confirmationDeadline?: string } | null;
 export type RunningTimers = NonNullable<RunningTimer>[];
 
 export async function runningTimers(user: CurrentUser): Promise<RunningTimers> {
@@ -210,6 +212,7 @@ export async function runningTimers(user: CurrentUser): Promise<RunningTimers> {
       kind: log.kind as "dev" | "rework" | "qa",
       startedAt: log.startedAt.toISOString(),
       accumulatedMs,
+      ...(log.confirmationRequestedAt ? { confirmationDeadline: new Date(log.confirmationRequestedAt.getTime() + 3_600_000).toISOString() } : {}),
     };
   }));
 }
@@ -445,7 +448,7 @@ export async function itemDetail(user: CurrentUser, id: string) {
   const closed = logs.filter((l) => l.endedAt);
   const assigneeId = item.assigneeId?.toString() ?? null;
   const qaSubj = { assigneeId, developerIds: [...new Set(submissions.map((s) => s.developerId?.toString()).filter((d): d is string => !!d))] };
-  const qaTimerActive = item.status === "in_qa" && logs.some((log) => String(log.userId) === user.id && log.kind === "qa" && log.source === "timer" && !log.endedAt && log.submissionNumber === item.submissionCount && Date.now() - log.startedAt.getTime() <= autoPauseHours * 3_600_000);
+  const qaTimerActive = item.status === "in_qa" && logs.some((log) => String(log.userId) === user.id && log.kind === "qa" && log.source === "timer" && !log.endedAt && log.submissionNumber === item.submissionCount && !timerSnapshot(log, new Date(), autoPauseHours, timezone).autoPaused);
   // BUG-08: these lookups don't depend on each other, so run them in one round.
   const [[row], subtaskRows, proj, siblings, blockers, users, requesters, admin, issues] = await Promise.all([
     toRows([item], user),
@@ -557,7 +560,7 @@ export async function adminDashboard(user: CurrentUser) {
     projectCards(user),
   ]);
   const timerStates = openTimers.map((timer) => {
-    const { endedAt, autoPaused } = autoPauseEnd(timer.startedAt, now, autoPauseHours);
+    const { endedAt, autoPaused } = timerSnapshot(timer, now, autoPauseHours, timezone);
     const startedToday = timer.startedAt < dayStart ? dayStart : timer.startedAt;
     return { timer, active: !autoPaused, accruedMin: Math.max(0, minutesBetween(startedToday, endedAt)) };
   });
@@ -581,7 +584,7 @@ export async function adminDashboard(user: CurrentUser) {
       name: u.name,
       capacityMin: (u.capacityHoursPerDay ?? 8) * 60,
       todayMin,
-      state: active.length ? ("working" as const) : todayMin > 0 ? ("break" as const) : ("offline" as const),
+      state: active.length ? ("working" as const) : todayMin > 0 && now < fromZonedTime(`${today}T21:00:00`, timezone) ? ("break" as const) : ("offline" as const),
       current,
     }];
   });
@@ -662,19 +665,23 @@ export async function dailyWorkReport(user: CurrentUser, targetUserId: string, d
   if (!canViewAll(user) && targetUserId !== user.id) throw new UserError("You can only see your own reports.");
   const target = await User.findById(targetUserId, { name: 1, capacityHoursPerDay: 1 }).lean();
   if (!target) throw new UserError("User not found.");
-  const { timezone } = await getSettings();
+  const { timezone, autoPauseHours } = await getSettings();
   const logs = await TimeLog.find({ userId: target._id, workDate: date, approvalStatus: "approved" }).sort({ startedAt: 1 }).lean();
   const now = new Date();
-  const closed = logs.map((l) => ({
-    workItemId: l.workItemId.toString(),
-    startedAt: l.startedAt,
-    endedAt: l.endedAt ?? now,
-    durationMin: l.endedAt ? l.durationMin : Math.round((now.getTime() - l.startedAt.getTime()) / 60000),
-    pauseReason: l.pauseReason,
-    kind: l.kind,
-    source: l.source as string,
-    running: !l.endedAt,
-  }));
+  const closed = logs.map((l) => {
+    const snapshot = !l.endedAt && l.source === "timer" ? timerSnapshot(l, now, autoPauseHours, timezone) : null;
+    const endedAt = l.endedAt ?? snapshot?.endedAt ?? now;
+    return {
+      workItemId: l.workItemId.toString(),
+      startedAt: l.startedAt,
+      endedAt,
+      durationMin: l.endedAt ? l.durationMin : Math.max(0, minutesBetween(l.startedAt, endedAt)),
+      pauseReason: l.pauseReason,
+      kind: l.kind,
+      source: l.source as string,
+      running: !l.endedAt && !snapshot?.autoPaused,
+    };
+  });
   // BUG-70: same calendar capacity as the Timesheet (work days, leave, holidays).
   const cal = await calendars();
   const person = cal.people.find((p) => p.id === targetUserId);

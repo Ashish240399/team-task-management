@@ -1,4 +1,6 @@
 "use client";
+import { useEffect } from "react";
+import { useRouter } from "next/navigation";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Progress } from "@/components/ui/progress";
 import { useWork } from "@/components/work/work-provider";
@@ -25,6 +27,13 @@ const STATE = {
 };
 
 export function LiveNow({ people }: { people: Person[] }) {
+  const router = useRouter();
+  useEffect(() => {
+    const refresh = () => { if (document.visibilityState !== "hidden") router.refresh(); };
+    const interval = setInterval(refresh, 60_000);
+    window.addEventListener("focus", refresh);
+    return () => { clearInterval(interval); window.removeEventListener("focus", refresh); };
+  }, [router]);
   if (!people.length) return <p className="text-sm text-muted-foreground">Add teammates on the Team page.</p>;
   const order = { working: 0, break: 1, offline: 2 };
   return (
@@ -49,7 +58,7 @@ function PersonRow({ p }: { p: Person }) {
           {p.current.length ? (
             p.current.map((task) => <CurrentTaskButton key={task.itemId} task={task} />)
           ) : (
-            <p className="text-xs text-muted-foreground">{s.label}</p>
+            <p className="text-xs text-muted-foreground">{p.state === "offline" && p.todayMin > 0 ? "Offline" : s.label}</p>
           )}
         </div>
         <span className="text-sm font-semibold tabular-nums">{formatDuration(p.todayMin)}</span>

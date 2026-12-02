@@ -1,5 +1,5 @@
 "use client";
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useBusy } from "@/hooks/use-busy";
 import { fixSummary, issueCounts, qaSkipGate, resubmitGate } from "@/lib/domain/issues";
 import { useRouter } from "next/navigation";
@@ -15,6 +15,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { SubmitForm, type SubmitPayload } from "./submit-form";
 import {
   completeAction,
+  confirmTimerAction,
+  getRunningTimerAction,
   getItemDetailAction,
   pauseTimerAction,
   finishTestingAction,
@@ -45,6 +47,8 @@ type Ctx = {
   start: (itemId: string) => void;
   startQa: (itemId: string) => void;
   pause: (reason?: string, itemId?: string) => void;
+  confirm: (itemId: string) => void;
+  decline: (itemId: string) => void;
   complete: (itemId: string) => void;
   finishTesting: (itemId: string) => void;
   logIssue: (itemId: string) => void;
@@ -65,8 +69,35 @@ export const useWork = () => {
 export function WorkProvider({ children, userId, running: serverRunning }: { children: ReactNode; userId: string; running: RunningTimers }) {
   // BUG-55 / BUG-07: the timer bar stops as soon as Pause succeeds, without waiting for the page refresh.
   const [running, setRunning] = useState(serverRunning);
+  const confirmationTitle = useRef<HTMLHeadingElement>(null);
   useEffect(() => setRunning(serverRunning), [serverRunning]);
   const router = useRouter();
+  useEffect(() => {
+    if (!running.length) return;
+    let cancelled = false;
+    let checking = false;
+    const check = async () => {
+      if (document.visibilityState === "hidden" || checking) return;
+      checking = true;
+      try {
+        const result = await getRunningTimerAction();
+        if (!cancelled && result.ok && JSON.stringify(result.data) !== JSON.stringify(running)) {
+          setRunning(result.data);
+          router.refresh();
+        }
+      } catch { /* Keep the last server state until connectivity returns. */ }
+      finally { checking = false; }
+    };
+    const interval = setInterval(check, 45_000);
+    window.addEventListener("focus", check);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+      window.removeEventListener("focus", check);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [running, router]);
   const busy = useBusy();
   const [dlg, setDlg] = useState<Dlg>(null);
   const [submitDirty, setSubmitDirty] = useState(false);
@@ -117,6 +148,14 @@ export function WorkProvider({ children, userId, running: serverRunning }: { chi
         after(key, reason ? `Paused · ${reason}` : "Paused");
       });
     },
+    confirm: (itemId) => call(`confirm:${itemId}`, () => confirmTimerAction(itemId), () => {
+      setRunning(current => current.map(timer => timer.itemId === itemId ? { ...timer, confirmationDeadline: undefined } : timer));
+      after(`confirm:${itemId}`, "Confirmed — timer still running");
+    }),
+    decline: (itemId) => call(`decline:${itemId}`, () => confirmTimerAction(itemId, false), () => {
+      removeRunning(itemId);
+      after(`decline:${itemId}`, "Timer paused at 10 PM — later time excluded");
+    }),
     // BUG-13: say up front when open issues block a resubmission, before the form is filled in.
     complete: (id) =>
       loadDetail(`complete:${id}`, id, (detail) => {
@@ -144,9 +183,28 @@ export function WorkProvider({ children, userId, running: serverRunning }: { chi
     call(`finish:${id}`, () => finishTestingAction(id), (r) => after(`finish:${id}`, r.clean ? "Ready for prod ✅" : "Sent back to the developer with the open issues"));
   }
 
+  const confirmationTimer = running.find(timer => timer.confirmationDeadline);
+
   return (
     <WorkCtx.Provider value={ctx}>
       {children}
+
+      <Dialog open={!!confirmationTimer}>
+        {confirmationTimer && (
+          <DialogContent key={confirmationTimer.itemId} showCloseButton={false} onOpenAutoFocus={event => { event.preventDefault(); confirmationTitle.current?.focus(); }} onEscapeKeyDown={event => event.preventDefault()} onInteractOutside={event => event.preventDefault()}>
+            <DialogHeader>
+              <DialogTitle ref={confirmationTitle} tabIndex={-1}>Are you still working on {confirmationTimer.title || "this task"}?</DialogTitle>
+              <DialogDescription>
+                Confirm to keep tracking your work. If you are no longer working, we&apos;ll pause the timer at 10 PM and exclude later time. No response within one hour of the reminder also pauses it at 10 PM.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button variant="outline" disabled={pending} loading={isBusy(`decline:${confirmationTimer.itemId}`)} onClick={() => ctx.decline(confirmationTimer.itemId)}>No, pause at 10 PM</Button>
+              <Button disabled={pending} loading={isBusy(`confirm:${confirmationTimer.itemId}`)} onClick={() => ctx.confirm(confirmationTimer.itemId)}>Yes, keep working</Button>
+            </DialogFooter>
+          </DialogContent>
+        )}
+      </Dialog>
 
       {dlg?.type === "complete" && (
         <ResponsiveDialog open onOpenChange={guardDiscard(submitDirty, close)} title={`Mark complete · Submission #${dlg.detail.item.submissionCount + 1}`} description={dlg.detail.item.title}>

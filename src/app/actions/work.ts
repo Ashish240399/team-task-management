@@ -32,6 +32,10 @@ export async function pauseTimerAction(reason?: string, itemId?: string) {
   return run(async () => done(await work.pauseTimer(await ctx(), reason, itemId)));
 }
 
+export async function confirmTimerAction(itemId: string, stillWorking = true) {
+  return run(async () => done(await work.confirmTimer(await ctx(), itemId, stillWorking)));
+}
+
 export async function completeAction(itemId: string, input: { commits: CommitInput[]; fixDescription?: string; note?: string; qaReady: boolean; branch?: string }) {
   return run(async () => done(await withItemPlanning(itemId, async () => work.completeWork(await ctx(), itemId, input))));
 }

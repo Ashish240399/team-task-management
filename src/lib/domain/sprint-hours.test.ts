@@ -14,6 +14,15 @@ export function fixture(): SprintHoursInput {
 const log = (id: string, itemId = "t", userId = "dev", durationMin = 60) => ({ id, itemId, userId, kind: "dev", source: "timer", approvalStatus: "approved", workDate: "2026-11-30", startedAt: new Date("2026-11-30T06:00:00Z"), endedAt: new Date("2026-11-30T07:00:00Z"), durationMin });
 
 describe("sprint hours snapshot", () => {
+  it("excludes the unanswered hour from running exports without mutating the log", () => {
+    const input = fixture();
+    input.autoPauseHours = 10;
+    input.exportedAt = new Date("2026-11-30T17:30:00Z");
+    input.logs = [{ ...log("unanswered"), startedAt: new Date("2026-11-30T14:30:00Z"), confirmationRequestedAt: new Date("2026-11-30T16:30:00Z"), endedAt: null, durationMin: 0 }];
+    const report = buildSprintHoursReport(input);
+    expect(report.logs[0]).toMatchObject({ runningHours: 2, timerState: "Cutoff reached", effectiveEnd: new Date("2026-11-30T16:30:00Z") });
+    expect(input.logs[0].endedAt).toBeNull();
+  });
   it("keeps unassigned and unstarted tasks visible with status and blank actual dates", () => {
     const report = buildSprintHoursReport(fixture());
     expect(report.items[0]).toMatchObject({ title: "Search", statusLabel: "To Do", assigneeName: "Unassigned", actualStart: null, completedAt: null, actualHours: 0 });

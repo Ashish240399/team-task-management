@@ -2,7 +2,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import type { CurrentUser } from "./auth";
 const m = vi.hoisted(() => ({
-  active: [] as { workItemId: string; projectId: string; kind: string; startedAt: Date }[],
+  active: [] as { workItemId: string; projectId: string; kind: string; startedAt: Date; confirmationRequestedAt?: Date }[],
   rows: [] as { workItemId: string; userId: string; kind: string; approvalStatus: string; startedAt: Date; endedAt: Date | null }[],
 }));
 vi.mock("server-only", () => ({}));
@@ -34,6 +34,11 @@ it("starts an untouched task at zero", async () => {
 it("has no running timer while paused", async () => {
   m.active = [];
   expect(await runningTimers(user)).toEqual([]);
+});
+
+it("includes the confirmation deadline so the timer bar can offer a response", async () => {
+  m.active[0].confirmationRequestedAt = new Date("2026-11-24T22:00:00Z");
+  expect(await runningTimers(user)).toMatchObject([{ confirmationDeadline: "2026-11-24T23:00:00.000Z" }]);
 });
 
 it("does not run timer maintenance when a historical developer signs in as a read-only PM", async () => {
