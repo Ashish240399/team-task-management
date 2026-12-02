@@ -175,6 +175,16 @@ describe("invalid events", () => {
   });
 });
 
+describe("deeply nested bodies", () => {
+  const nested = (depth: number) => JSON.parse("[".repeat(depth) + "]".repeat(depth));
+  it("stores a body at the depth limit and answers 400, not 5xx, beyond it", async () => {
+    expect((await post(event({ request: { method: "POST", route: "/x", body: nested(64) } }))).status).toBe(201);
+    await expectError(await post(event({ request: { method: "POST", route: "/x", body: nested(65) } })), 400, "invalid_event");
+    await expectError(await post(event({ response: { statusCode: 500, body: nested(3000) } })), 400, "invalid_event");
+    await expectError(await post(null, { body: JSON.stringify(event()).replace('{"mode":"standard"}', "[".repeat(20_000) + "]".repeat(20_000)) }), 400, "invalid_event");
+  });
+});
+
 describe("unexpected failures", () => {
   it("answers 503 with a generic body and logs no key or payload when storage fails", async () => {
     vi.spyOn(ApiFailureReceipt, "create").mockRejectedValueOnce(new Error("connection reset while writing UPSTREAM_UNAVAILABLE"));

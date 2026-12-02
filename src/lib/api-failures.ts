@@ -26,17 +26,24 @@ function isAllowedKey(key: string) {
   return !DENIED_KEYS.has(key.toLowerCase().replace(/[^a-z0-9]/g, ""));
 }
 
+/**
+ * Deepest accepted body, counting each object or array as one level. MongoDB refuses documents nested
+ * much deeper, and a permanent rejection must be a 400, not a retried storage failure.
+ */
+export const BODY_MAX_DEPTH = 64;
+
 /** Walks iteratively: a 64 KiB event can nest tens of thousands of levels deep. */
 function isSafeBody(value: unknown): boolean {
   if (value !== null && typeof value !== "object") return false;
-  const pending: unknown[] = [value];
+  const pending: [unknown, number][] = [[value, 1]];
   while (pending.length) {
-    const next = pending.pop();
+    const [next, depth] = pending.pop()!;
     if (next === null || typeof next !== "object") continue;
-    if (Array.isArray(next)) { for (const item of next) pending.push(item); continue; }
+    if (depth > BODY_MAX_DEPTH) return false;
+    if (Array.isArray(next)) { for (const item of next) pending.push([item, depth + 1]); continue; }
     for (const [key, child] of Object.entries(next)) {
       if (!isAllowedKey(key)) return false;
-      pending.push(child);
+      pending.push([child, depth + 1]);
     }
   }
   return true;

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { apiFailureEventSchema, canViewApiFailures, isWithinIntakeWindow, OPEN_TTL_MS, MAX_FUTURE_SKEW_MS } from "./api-failures";
+import { apiFailureEventSchema, BODY_MAX_DEPTH, canViewApiFailures, isWithinIntakeWindow, OPEN_TTL_MS, MAX_FUTURE_SKEW_MS } from "./api-failures";
 
 /** The producer guide's sample event (docs/api-error-reporting.md §2). */
 const guideExample = () => ({
@@ -157,5 +157,20 @@ describe("canViewApiFailures", () => {
     expect(canViewApiFailures({ id: "dev", roles: ["qa"] }, members)).toBe(false);
     expect(canViewApiFailures({ id: "dev", roles: ["product_manager"] }, members)).toBe(false);
     expect(canViewApiFailures({ id: "dev", roles: ["product_manager", "admin"] }, members)).toBe(false);
+  });
+});
+
+describe("body nesting depth", () => {
+  const nested = (depth: number) => JSON.parse("[".repeat(depth) + "]".repeat(depth));
+  const withBody = (body: unknown) => apiFailureEventSchema.safeParse({ ...JSON.parse(JSON.stringify({
+    eventId: "b516a4d4-27f2-4da2-9dfb-981df40bc125", occurredAt: "2026-12-02T10:40:12.345Z", durationMs: 1,
+    request: { method: "GET", route: "/x" }, response: { statusCode: 500 },
+  })), request: { method: "GET", route: "/x", body } });
+  it("accepts bodies nested up to BODY_MAX_DEPTH levels and rejects deeper ones", () => {
+    expect(BODY_MAX_DEPTH).toBe(64);
+    expect(withBody(nested(BODY_MAX_DEPTH)).success).toBe(true);
+    expect(withBody(nested(BODY_MAX_DEPTH + 1)).success).toBe(false);
+    expect(withBody({ a: { b: nested(BODY_MAX_DEPTH - 2) } }).success).toBe(true);
+    expect(withBody({ a: { b: nested(BODY_MAX_DEPTH - 1) } }).success).toBe(false);
   });
 });
