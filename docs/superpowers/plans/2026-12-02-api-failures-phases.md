@@ -213,8 +213,8 @@ Record each phase's completion here with the commit hash and the date.
 | Phase | Status | Commit | Date | Notes |
 | --- | --- | --- | --- | --- |
 | 0 | Done | 1cba478..3d76f30 | 2026-12-02 | Shared same-origin check, replica-set test helper, API_FAILURE_SOURCES documented. Suite 177 files / 1807 tests, typecheck + lint clean. Fresh review: no Critical/Important; 2 Minors fixed, 2 deferred (test-utils import lint rule, shared Mongo version in e2e). |
-| 1 | Not started | | | |
-| 2 | Not started | | | |
+| 1 | Done | 1cba478..9b38e1d (+34a3f39 review fix) | 2026-12-02 | Event schema, ApiFailure + receipt models, recordApiFailure with transactional dedup. Fresh review: 1 Important fixed (unstorable NUL/_bsontype keys), 4 Minors deferred. |
+| 2 | Done | 34a3f39..b2c6745 (+94c6cfc review fix) | 2026-12-02 | Key resolution, POST ingestion route, exact-path middleware bypass; curl smoke against next dev passed. Fresh review: deep-nesting 5xx fixed; **open decision:** middleware matcher still buffers up to 10 MB before the 64 KiB reader (see ledger). 4 Minors deferred. |
 | 3 | Not started | | | |
 | 4 | Not started | | | |
 | 5 | Not started | | | |
