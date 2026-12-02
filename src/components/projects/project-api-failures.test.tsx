@@ -373,3 +373,66 @@ it("keeps showing the selected environment after its failures disappear", async 
   await screen.findByText("No open API failures.");
   expect(screen.getByRole("combobox", { name: "Environment" })).toHaveTextContent("production");
 });
+
+describe("admin delete", () => {
+  const DETAIL = "/api/projects/p/api-failures/a";
+  const openDetail = async () => {
+    await userEvent.click((await screen.findAllByRole("button", { name: /Open details/ }))[0]);
+    return screen.findByRole("dialog");
+  };
+
+  it("offers no delete to users who cannot delete", async () => {
+    routes[LIST] = () => ok(page([row("a")]));
+    routes[DETAIL] = () => ok(row("a"));
+    render(<ProjectApiFailures projectId="p" />);
+    const dialog = await openDetail();
+    await within(dialog).findAllByText("Body unavailable");
+    expect(within(dialog).queryByRole("button", { name: /Delete/ })).not.toBeInTheDocument();
+  });
+
+  it("asks for confirmation, deletes, closes the dialog and removes the row", async () => {
+    let listCalls = 0;
+    routes[LIST] = () => { listCalls += 1; return ok(page([row("a", { route: "/a" }), row("b", { route: "/b" })])); };
+    routes[DETAIL] = () => ok(row("a", { route: "/a" }));
+    routes[`DELETE ${DETAIL}`] = () => ok({ deleted: true });
+    render(<ProjectApiFailures projectId="p" canDelete />);
+    const dialog = await openDetail();
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Delete" }));
+    expect(m.fetch.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(false);
+    expect(within(dialog).getByText("Delete this failure permanently? This cannot be undone.")).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(within(dialog).queryByText(/cannot be undone/)).not.toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete permanently" }));
+    expect(m.fetch).toHaveBeenCalledWith(DETAIL, expect.objectContaining({ method: "DELETE" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getAllByRole("button", { name: /Open details/ })).toHaveLength(1);
+    expect(screen.queryByText("POST /a")).not.toBeInTheDocument();
+    expect(listCalls).toBe(1);
+  });
+
+  it("keeps the dialog open with an error when deletion fails", async () => {
+    routes[LIST] = () => ok(page([row("a")]));
+    routes[DETAIL] = () => ok(row("a"));
+    routes[`DELETE ${DETAIL}`] = () => new Response("{}", { status: 500 });
+    render(<ProjectApiFailures projectId="p" canDelete />);
+    const dialog = await openDetail();
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Delete" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete permanently" }));
+    expect(await within(dialog).findByText("Could not delete this failure. Try again.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Open details/, hidden: true })).toBeInTheDocument(); // behind the modal
+  });
+
+  it("refreshes the list when the failure was already gone", async () => {
+    let listCalls = 0;
+    routes[LIST] = () => { listCalls += 1; return ok(page(listCalls === 1 ? [row("a")] : [])); };
+    routes[DETAIL] = () => ok(row("a"));
+    routes[`DELETE ${DETAIL}`] = () => new Response("{}", { status: 404 });
+    render(<ProjectApiFailures projectId="p" canDelete />);
+    const dialog = await openDetail();
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Delete" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete permanently" }));
+    expect(await within(dialog).findByText("This failure is no longer available.")).toBeInTheDocument();
+    await waitFor(() => expect(listCalls).toBe(2));
+  });
+});

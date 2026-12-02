@@ -166,7 +166,7 @@ See the [action execution plan](docs/superpowers/plans/2026-11-24-admin-assistan
 
 ## API failures
 
-Other project backends can report their failed HTTP requests (`4xx` and `5xx`) to TeamTrack. Admins and developers assigned to the project see them under **Projects → project → API Failures**, can open the redacted request and response, and can **Mark completed**. Open failures are deleted 14 days after they occur; completed ones 3 days after the first completion.
+Other project backends can report their failed HTTP requests (`4xx` and `5xx`) to TeamTrack. Admins and developers assigned to the project see them under **Projects → project → API Failures**, can open the redacted request and response, and can **Mark completed**. Admins can also **Delete** a failure permanently. Open failures are deleted 14 days after they occur; completed ones 3 days after the first completion.
 
 Reporting is off until `API_FAILURE_SOURCES` is set (see `.env.example`). To connect a backend, create a key per backend and environment, send events, and verify the result by following the [API failure reporting guide](docs/api-error-reporting.md). Failure records are excluded from the JSON backup, cleared by `npm run reset:project-data`, and purged when their project is deleted.
 

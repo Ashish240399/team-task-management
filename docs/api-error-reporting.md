@@ -6,7 +6,7 @@ This is the proposed v1 contract for reporting failed HTTP requests to TeamTrack
 
 The list shows one row per failed request with the environment, HTTP method and route, status code, time of failure, and duration. It opens on **Open** failures across all environments, with an environment filter and newest failures first. Clicking a row opens its request and response details inside TeamTrack. The detail view includes the request ID when supplied, shows JSON as text, and displays **Body unavailable** when a body was omitted. The interface uses the app’s display timezone and includes the exact UTC timestamp in the detail view.
 
-An administrator or a developer assigned to the project can read its failure records and select **Mark completed**. TeamTrack checks project access on every read and completion request. A completed failure moves to **Completed**, where its detail remains available for three days. Requests made before a backend was integrated are outside the capture window.
+An administrator or a developer assigned to the project can read its failure records and select **Mark completed**. TeamTrack checks project access on every read and completion request. A completed failure moves to **Completed**, where its detail remains available for three days. An administrator can also select **Delete** to remove a failure permanently; a later retry of the same event still returns `200` with the original ID and does not recreate it. Requests made before a backend was integrated are outside the capture window.
 
 ## Retention
 

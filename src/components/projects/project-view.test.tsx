@@ -18,7 +18,7 @@ vi.mock("./project-report", () => ({ ProjectReport: () => null }));
 vi.mock("./project-issues", () => ({ ProjectIssues: () => null }));
 vi.mock("./project-changes", () => ({ ProjectChanges: () => null }));
 vi.mock("./delete-control", () => ({ DeleteControl: ({ target }: { target: { kind: string } }) => <button>Delete {target.kind}</button> }));
-vi.mock("./project-api-failures", () => ({ ProjectApiFailures: ({ projectId }: { projectId: string }) => <div>API failures for {projectId}</div> }));
+vi.mock("./project-api-failures", () => ({ ProjectApiFailures: ({ projectId, canDelete }: { projectId: string; canDelete?: boolean }) => <div>API failures for {projectId}{canDelete ? " (can delete)" : ""}</div> }));
 vi.mock("./task-proposal-dialog", () => ({ TaskProposalDialog: () => <div role="dialog" aria-label="Create task for approval" /> }));
 import { ProjectView } from "./project-view";
 
@@ -139,4 +139,11 @@ it.each([false, undefined])("hides the API Failures tab when canViewApiFailures 
   const p = props(); p.me.canViewApiFailures = allowed;
   render(view(p));
   expect(screen.queryByRole("tab", { name: "API Failures" })).not.toBeInTheDocument();
+});
+
+it.each([[true, true], [false, false]])("lets only admins delete API failures (admin: %s)", async (admin, canDelete) => {
+  const p = props(); p.me.canViewApiFailures = true; p.me.isAdmin = admin;
+  render(view(p));
+  await userEvent.click(screen.getByRole("tab", { name: "API Failures" }));
+  expect(screen.getByText(`API failures for p${canDelete ? " (can delete)" : ""}`)).toBeInTheDocument();
 });

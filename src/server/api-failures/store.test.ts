@@ -6,7 +6,7 @@ import { Types } from "mongoose";
 import { apiFailureEventSchema, COMPLETED_TTL_MS, OPEN_TTL_MS, RECEIPT_GRACE_MS, type ApiFailureEvent } from "@/lib/api-failures";
 import { startTestReplSet, type TestReplSet } from "@/server/test-utils/replset";
 import { ApiFailure, ApiFailureReceipt, ensureApiFailureCollections } from "./models";
-import { ApiFailureOutsideWindowError, completeApiFailure, discardApiFailure, purgeProjectApiFailures, getApiFailure, InvalidFailureCursorError, listApiFailures, recordApiFailure, type FailureScope } from "./store";
+import { ApiFailureOutsideWindowError, completeApiFailure, deleteApiFailure, discardApiFailure, purgeProjectApiFailures, getApiFailure, InvalidFailureCursorError, listApiFailures, recordApiFailure, type FailureScope } from "./store";
 
 let replSet: TestReplSet;
 beforeAll(async () => { replSet = await startTestReplSet(); await ensureApiFailureCollections(); }, 180_000);
@@ -326,5 +326,34 @@ describe("a delivery at the end of the intake window", () => {
     const retry = await recordApiFailure(scope, e, new Date(deadline.getTime() - 1));
     expect(retry).toEqual({ id: first.id, duplicate: true });
     expect(await ApiFailure.countDocuments()).toBe(0);
+  });
+});
+
+describe("deleting one failure", () => {
+  it("deletes a visible failure, keeps its receipt, and a retry cannot recreate it", async () => {
+    const e = event();
+    const { id } = await recordApiFailure(scope, e, now);
+    expect(await deleteApiFailure(scope.projectId, id, now)).toBe(true);
+    expect(await ApiFailure.findById(id).lean()).toBeNull();
+    expect(await ApiFailureReceipt.countDocuments({ failureId: new Types.ObjectId(id) })).toBe(1);
+    expect(await recordApiFailure(scope, e, now)).toEqual({ id, duplicate: true });
+    expect(await ApiFailure.countDocuments()).toBe(0);
+  });
+
+  it("deletes completed failures too", async () => {
+    const { id } = await recordApiFailure(scope, event(), now);
+    await completeApiFailure(scope.projectId, id, new Types.ObjectId().toHexString(), now);
+    expect(await deleteApiFailure(scope.projectId, id, now)).toBe(true);
+  });
+
+  it("returns false for a missing, malformed, expired, already deleted or cross-project failure", async () => {
+    const { id } = await recordApiFailure(scope, event(), now);
+    expect(await deleteApiFailure("507f1f77bcf86cd799439012", id, now)).toBe(false);
+    expect(await deleteApiFailure(scope.projectId, "nope", now)).toBe(false);
+    expect(await deleteApiFailure(scope.projectId, new Types.ObjectId().toHexString(), now)).toBe(false);
+    expect(await deleteApiFailure(scope.projectId, id, new Date(now.getTime() + OPEN_TTL_MS))).toBe(false);
+    expect(await ApiFailure.findById(id).lean()).not.toBeNull();
+    expect(await deleteApiFailure(scope.projectId, id, now)).toBe(true);
+    expect(await deleteApiFailure(scope.projectId, id, now)).toBe(false);
   });
 });

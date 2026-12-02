@@ -187,7 +187,7 @@ export function ProjectView({ d, plan, report, users, me }: { d: D; plan: Plan; 
         <TabsContent value="changes" className="pt-4"><ProjectChanges plan={plan} dateHistory={p.dateHistory ?? []} itemTitle={itemTitle} /></TabsContent>
 
         <TabsContent value="report" className="pt-4"><ProjectReport r={report} health={plan.health} finish={plan.finish} deadline={deadline} /></TabsContent>
-        {me.canViewApiFailures && <TabsContent value="api-failures" className="pt-4"><ProjectApiFailures projectId={p.id} /></TabsContent>}
+        {me.canViewApiFailures && <TabsContent value="api-failures" className="pt-4"><ProjectApiFailures projectId={p.id} canDelete={me.isAdmin} /></TabsContent>}
       </Tabs>
 
       {addTask && <ItemFormDialog open onOpenChange={setAddTask} projectId={p.id} members={d.members} requesters={d.requesters} adminName={d.adminName} projectStatus={p.status} sprints={d.sprints} initial={{ sprintId: taskSprint || undefined }} />}

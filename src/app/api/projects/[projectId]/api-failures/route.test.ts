@@ -10,7 +10,8 @@ import { Project } from "@/server/models";
 import { ApiFailure, ApiFailureReceipt, ensureApiFailureCollections } from "@/server/api-failures/models";
 import { recordApiFailure } from "@/server/api-failures/store";
 import { GET as list } from "./route";
-import { GET as detail, PATCH as complete } from "./[failureId]/route";
+import { DELETE as remove, GET as detail, PATCH as complete } from "./[failureId]/route";
+import { AuditLog } from "@/server/models";
 
 const dev = new Types.ObjectId().toHexString();
 const users = {
@@ -234,5 +235,57 @@ describe("unexpected database errors", () => {
     await unavailable(await getList());
     expect(silence).toHaveBeenCalledTimes(4);
     vi.restoreAllMocks();
+  });
+});
+
+describe("admin delete", () => {
+  const del = (failureId: string, headers: Record<string, string> = { origin: ORIGIN }, target = projectId) =>
+    remove(new Request(`${ORIGIN}/api/projects/${target}/api-failures/${failureId}`, { method: "DELETE", headers }), { params: Promise.resolve({ projectId: target, failureId }) });
+
+  it("lets an admin delete a failure and audits it without its content", async () => {
+    session.user = users.admin;
+    const id = await seed(projectId, "staging", 5, "req_secretish");
+    const response = await del(id);
+    expect(response.status).toBe(200);
+    privateNoStore(response);
+    expect(await response.json()).toEqual({ deleted: true });
+    expect(await ApiFailure.findById(id).lean()).toBeNull();
+    expect((await (await getList()).json()).items).toEqual([]);
+    const entry = await AuditLog.findOne({ entity: "api_failure", entityId: id }).lean();
+    expect(entry).toMatchObject({ actorId: new Types.ObjectId(users.admin.id), action: "delete" });
+    expect(JSON.stringify(entry)).not.toMatch(/req_secretish|BOOM|page/);
+  });
+
+  it("refuses assigned developers with 403 and everyone else without access with 404", async () => {
+    const id = await seed();
+    session.user = users.developer;
+    const refused = await del(id);
+    expect(refused.status).toBe(403);
+    privateNoStore(refused);
+    for (const user of [users.outsider, users.qaOnly, users.productManager]) {
+      session.user = user;
+      expect((await del(id)).status).toBe(404);
+    }
+    expect(await ApiFailure.findById(id).lean()).not.toBeNull();
+  });
+
+  it("answers 401 without a session and 403 for a cross-site request", async () => {
+    const id = await seed();
+    session.user = null;
+    expect((await del(id)).status).toBe(401);
+    session.user = users.admin;
+    expect((await del(id, { origin: "https://evil.test" })).status).toBe(403);
+    expect(await ApiFailure.findById(id).lean()).not.toBeNull();
+  });
+
+  it("answers 404 for a missing, cross-project or already deleted failure", async () => {
+    session.user = users.admin;
+    const theirs = await seed(otherProjectId);
+    expect((await del(theirs)).status).toBe(404);
+    expect(await ApiFailure.findById(theirs).lean()).not.toBeNull();
+    expect((await del(new Types.ObjectId().toHexString())).status).toBe(404);
+    const id = await seed();
+    expect((await del(id)).status).toBe(200);
+    expect((await del(id)).status).toBe(404);
   });
 });

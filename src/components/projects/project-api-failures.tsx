@@ -20,12 +20,13 @@ const GONE = "This failure is no longer available.";
 class Blocked extends Error {}
 
 /** The project's API Failures tab: reported 4xx/5xx requests, newest first, with details on demand. */
-export function ProjectApiFailures({ projectId }: { projectId: string }) {
+export function ProjectApiFailures({ projectId, canDelete = false }: { projectId: string; canDelete?: boolean }) {
   const [status, setStatus] = useState<FailureStatus>("open");
   const [environment, setEnvironment] = useState(ALL);
   const [list, setList] = useState<ListState>({ phase: "loading", items: [], environments: [], nextCursor: null, loadingMore: false });
   const [selected, setSelected] = useState<FailureSummary | null>(null);
   const [detail, setDetail] = useState<DetailState | null>(null);
+  const [removal, setRemoval] = useState<{ phase: "idle" | "confirm" | "deleting"; error: string | null }>({ phase: "idle", error: null });
   // Responses for a superseded filter, page or selection are dropped.
   const listRequest = useRef(0);
   const detailRequest = useRef(0);
@@ -62,6 +63,7 @@ export function ProjectApiFailures({ projectId }: { projectId: string }) {
 
   const open = async (failure: FailureSummary) => {
     const request = ++detailRequest.current;
+    setRemoval({ phase: "idle", error: null });
     setSelected(failure);
     setDetail({ phase: "loading" });
     try {
@@ -101,7 +103,27 @@ export function ProjectApiFailures({ projectId }: { projectId: string }) {
       if (current()) setDetail({ phase: "ready", failure, completing: false, completeError: message });
     }
   };
-  const close = () => { detailRequest.current += 1; setSelected(null); setDetail(null); };
+  const remove = async (failure: FailureDetail) => {
+    const request = detailRequest.current;
+    const current = () => request === detailRequest.current;
+    setRemoval({ phase: "deleting", error: null });
+    try {
+      const response = await authenticatedFetch(`/api/projects/${projectId}/api-failures/${failure.id}`, { method: "DELETE", cache: "no-store" });
+      if (response.status === 404) {
+        if (current()) { setRemoval({ phase: "idle", error: null }); setDetail({ phase: "error", message: GONE }); }
+        refreshList();
+        return;
+      }
+      if (response.status === 403) throw new Blocked();
+      if (!response.ok) throw new Error(String(response.status));
+      setList((list) => ({ ...list, items: list.items.filter((item) => item.id !== failure.id) }));
+      if (current()) close();
+    } catch (error) {
+      const message = error instanceof Blocked ? "TeamTrack blocked this request. Reload the page and try again." : "Could not delete this failure. Try again.";
+      if (current()) setRemoval({ phase: "confirm", error: message });
+    }
+  };
+  const close = () => { detailRequest.current += 1; setSelected(null); setDetail(null); setRemoval({ phase: "idle", error: null }); };
 
   return (
     <div className="space-y-4">
@@ -174,10 +196,21 @@ export function ProjectApiFailures({ projectId }: { projectId: string }) {
               {detail?.phase === "ready" && (
                 <>
                   <FailureDetails failure={detail.failure} />
-                  {!detail.failure.completedAt && (
+                  {(!detail.failure.completedAt || canDelete) && (
                     <div className="flex flex-wrap items-center gap-3 border-t pt-4">
-                      <Button disabled={detail.completing} onClick={() => void markCompleted(detail.failure)}>{detail.completing ? "Marking…" : "Mark completed"}</Button>
+                      {!detail.failure.completedAt && <Button disabled={detail.completing || removal.phase === "deleting"} onClick={() => void markCompleted(detail.failure)}>{detail.completing ? "Marking…" : "Mark completed"}</Button>}
+                      {canDelete && removal.phase === "idle" && <Button variant="destructive" disabled={detail.completing} onClick={() => setRemoval({ phase: "confirm", error: null })}>Delete</Button>}
                       {detail.completeError && <p role="alert" className="text-sm text-destructive">{detail.completeError}</p>}
+                    </div>
+                  )}
+                  {canDelete && removal.phase !== "idle" && (
+                    <div className="space-y-3 rounded-lg border border-destructive/40 p-3 text-sm">
+                      <p>Delete this failure permanently? This cannot be undone.</p>
+                      <div className="flex flex-wrap items-center gap-3">
+                        <Button variant="destructive" disabled={removal.phase === "deleting"} onClick={() => void remove(detail.failure)}>{removal.phase === "deleting" ? "Deleting…" : "Delete permanently"}</Button>
+                        <Button variant="outline" disabled={removal.phase === "deleting"} onClick={() => setRemoval({ phase: "idle", error: null })}>Cancel</Button>
+                      </div>
+                      {removal.error && <p role="alert" className="text-destructive">{removal.error}</p>}
                     </div>
                   )}
                 </>

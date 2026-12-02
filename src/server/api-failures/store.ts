@@ -158,3 +158,14 @@ export async function discardApiFailure(scope: FailureScope, eventId: string): P
   await ApiFailure.deleteOne(filter);
   await ApiFailureReceipt.deleteOne(filter);
 }
+
+/**
+ * Permanently delete one visible failure (admins only, checked by the caller). The delivery receipt is kept
+ * until its own expiry, so a retried delivery answers with the original ID instead of recreating the failure.
+ */
+export async function deleteApiFailure(projectId: string, failureId: string, now = new Date()): Promise<boolean> {
+  if (!OBJECT_ID.test(failureId)) return false;
+  await connectDb();
+  const result = await ApiFailure.deleteOne({ _id: new Types.ObjectId(failureId), projectId: new Types.ObjectId(projectId), expiresAt: { $gt: now } });
+  return result.deletedCount === 1;
+}

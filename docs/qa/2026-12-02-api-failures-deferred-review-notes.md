@@ -1,8 +1,10 @@
 # API Failures — deferred review notes
 
-Each phase of the API failures feature ([phased plan](../superpowers/plans/2026-12-02-api-failures-phases.md), [producer guide](../api-error-reporting.md)) ended with an independent code review. Every Critical and Important finding was fixed before the phase was marked done. This page lists what was left: one open decision and 28 minor notes. **All 28 notes were fixed on 2 Dec 2026** with tests written first (commits `4bccb71`, `f64431f`, `f1fbf42`, `cc53ba5`); the open decision still needs the owner. Each row names the phase whose review raised it and how it was resolved.
+Each phase of the API failures feature ([phased plan](../superpowers/plans/2026-12-02-api-failures-phases.md), [producer guide](../api-error-reporting.md)) ended with an independent code review. Every Critical and Important finding was fixed before the phase was marked done. This page lists what was left: one open decision and 28 minor notes. **All 28 notes were fixed on 2 Dec 2026** with tests written first (commits `4bccb71`, `f64431f`, `f1fbf42`, `cc53ba5`); the open decision was settled by the owner (keep the endpoint inside the middleware). Each row names the phase whose review raised it and how it was resolved.
 
-## Open decision
+## Decided: keep the reporting endpoint inside the session middleware
+
+On 2 Dec 2026 the owner decided **not** to exclude `POST /api/observability/v1/errors` from the middleware matcher (option B below). The route keeps its 64 KiB reader; the up-to-10 MB buffering by Next.js is accepted, as for every other `POST` route.
 
 | Item | Detail | Options |
 | --- | --- | --- |
