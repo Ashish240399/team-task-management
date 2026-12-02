@@ -208,6 +208,8 @@ Issue grouping and fingerprinting, alerting and notifications, links to external
 
 ## Progress log
 
+Minor review notes that were not fixed, and the open middleware decision, are listed in [API Failures — deferred review notes](../../qa/2026-12-02-api-failures-deferred-review-notes.md).
+
 Record each phase's completion here with the commit hash and the date.
 
 | Phase | Status | Commit | Date | Notes |
