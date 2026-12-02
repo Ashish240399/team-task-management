@@ -212,7 +212,7 @@ Record each phase's completion here with the commit hash and the date.
 
 | Phase | Status | Commit | Date | Notes |
 | --- | --- | --- | --- | --- |
-| 0 | Not started | | | |
+| 0 | Done | 1cba478..3d76f30 | 2026-12-02 | Shared same-origin check, replica-set test helper, API_FAILURE_SOURCES documented. Suite 177 files / 1807 tests, typecheck + lint clean. Fresh review: no Critical/Important; 2 Minors fixed, 2 deferred (test-utils import lint rule, shared Mongo version in e2e). |
 | 1 | Not started | | | |
 | 2 | Not started | | | |
 | 3 | Not started | | | |
