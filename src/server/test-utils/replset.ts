@@ -21,25 +21,40 @@ async function dropSharedConnection() {
  * Start a single-node in-memory replica set (transactions need one), point MONGODB_URI at a fresh
  * database on it and connect the app's shared connection. `stop()` disconnects, stops the server
  * and restores the previous MONGODB_URI, so `connectDb()` reconnects to whatever was there before.
- * Test-only: never import this from application code.
+ * Starting a second one takes over the single shared connection until it stops. The first run downloads
+ * MongoDB, so give the `beforeAll` that calls this a long timeout (180 s). Test-only: never import this
+ * from application code.
  */
 export async function startTestReplSet(): Promise<TestReplSet> {
   const server = await MongoMemoryReplSet.create({ binary: { version: TEST_MONGODB_VERSION }, replSet: { count: 1, storageEngine: "wiredTiger" } });
   const previousUri = process.env.MONGODB_URI;
+  const restoreUri = () => {
+    if (previousUri === undefined) delete process.env.MONGODB_URI;
+    else process.env.MONGODB_URI = previousUri;
+  };
   const uri = server.getUri(`teamtrack_test_${randomBytes(6).toString("hex")}`);
-  await dropSharedConnection();
-  process.env.MONGODB_URI = uri;
-  await connectDb(uri);
+  try {
+    await dropSharedConnection();
+    process.env.MONGODB_URI = uri;
+    await connectDb(uri);
+  } catch (error) {
+    // The caller never receives stop(), so tear down here rather than leak a mongod.
+    restoreUri();
+    await server.stop().catch(() => undefined);
+    throw error;
+  }
   let stopped = false;
   return {
     uri,
     async stop() {
       if (stopped) return;
       stopped = true;
-      await dropSharedConnection();
-      await server.stop();
-      if (previousUri === undefined) delete process.env.MONGODB_URI;
-      else process.env.MONGODB_URI = previousUri;
+      try {
+        await dropSharedConnection();
+        await server.stop();
+      } finally {
+        restoreUri();
+      }
     },
   };
 }
