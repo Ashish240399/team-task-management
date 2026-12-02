@@ -1,12 +1,12 @@
 // @vitest-environment node
-import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 import { randomUUID } from "node:crypto";
 import { Types } from "mongoose";
 import { apiFailureEventSchema, OPEN_TTL_MS, type ApiFailureEvent } from "@/lib/api-failures";
 import { startTestReplSet, type TestReplSet } from "@/server/test-utils/replset";
 import { ApiFailure, ApiFailureReceipt, ensureApiFailureCollections } from "./models";
-import { ApiFailureOutsideWindowError, recordApiFailure, type FailureScope } from "./store";
+import { ApiFailureOutsideWindowError, getApiFailure, InvalidFailureCursorError, listApiFailures, recordApiFailure, type FailureScope } from "./store";
 
 let replSet: TestReplSet;
 beforeAll(async () => { replSet = await startTestReplSet(); await ensureApiFailureCollections(); }, 180_000);
@@ -119,4 +119,92 @@ it("writes neither document when the transaction aborts", async () => {
   expect(await ApiFailureReceipt.countDocuments()).toBe(0);
   const retry = await recordApiFailure(scope, e, now);
   expect(retry.duplicate).toBe(false);
+});
+
+describe("reading failures", () => {
+  const other: FailureScope = { projectId: "507f1f77bcf86cd799439012", environment: "staging" };
+  const at = (minutes: number) => new Date(now.getTime() - minutes * 60_000).toISOString();
+  const seed = async (target: FailureScope, minutesAgo: number, overrides: Record<string, unknown> = {}) =>
+    (await recordApiFailure(target, event({ occurredAt: at(minutesAgo), ...overrides }), now)).id;
+  const complete = (id: string, completedAt: Date, expiresAt: Date) =>
+    raw("api_failures").updateOne({ _id: new Types.ObjectId(id) }, { $set: { completedAt, completedById: new Types.ObjectId(), expiresAt } });
+
+  it("lists open failures newest first without bodies, across environments by default", async () => {
+    const older = await seed(scope, 30);
+    const newer = await seed({ ...scope, environment: "production" }, 10);
+    await seed(other, 5);
+    const list = await listApiFailures(scope.projectId, {}, now);
+    expect(list.items.map((i) => i.id)).toEqual([newer, older]);
+    expect(list.items[0]).toEqual({
+      id: newer, environment: "production", occurredAt: at(10), durationMs: 184, method: "POST", route: "/api/orders/:id/confirm",
+      statusCode: 502, completedAt: null, expiresAt: new Date(new Date(at(10)).getTime() + OPEN_TTL_MS).toISOString(),
+    });
+    expect(list.environments).toEqual(["production", "staging"]);
+    expect(list.nextCursor).toBeNull();
+  });
+
+  it("filters by environment and by open or completed state", async () => {
+    const open = await seed(scope, 30);
+    const done = await seed(scope, 20);
+    const prod = await seed({ ...scope, environment: "production" }, 10);
+    await complete(done, now, new Date(now.getTime() + 3 * 24 * 3600_000));
+    expect((await listApiFailures(scope.projectId, { status: "open" }, now)).items.map((i) => i.id)).toEqual([prod, open]);
+    const completed = await listApiFailures(scope.projectId, { status: "completed" }, now);
+    expect(completed.items.map((i) => i.id)).toEqual([done]);
+    expect(completed.items[0].completedAt).toBe(now.toISOString());
+    expect((await listApiFailures(scope.projectId, { environment: "staging" }, now)).items.map((i) => i.id)).toEqual([open]);
+    expect((await listApiFailures(scope.projectId, { environment: "staging" }, now)).environments).toEqual(["production", "staging"]);
+  });
+
+  it("pages 25 at a time with a stable cursor across equal timestamps", async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < 30; i++) ids.push(await seed(scope, i < 27 ? 15 : 40 + i));
+    const expected = [...ids.slice(0, 27)].sort().reverse().concat(ids.slice(27));
+    const first = await listApiFailures(scope.projectId, {}, now);
+    expect(first.items).toHaveLength(25);
+    expect(first.nextCursor).toEqual(expect.any(String));
+    const second = await listApiFailures(scope.projectId, { cursor: first.nextCursor }, now);
+    expect(second.nextCursor).toBeNull();
+    expect([...first.items, ...second.items].map((i) => i.id)).toEqual(expected);
+  });
+
+  it("returns no next page when exactly 25 failures exist", async () => {
+    for (let i = 0; i < 25; i++) await seed(scope, i + 1);
+    expect((await listApiFailures(scope.projectId, {}, now)).nextCursor).toBeNull();
+  });
+
+  it("rejects malformed cursors", async () => {
+    const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+    for (const cursor of ["not base64!", encode(["2026-12-02T10:40:12.345Z"]), encode(["2026-12-02T10:40:12Z", "507f1f77bcf86cd799439011"]), encode(["2026-12-02T10:40:12.345Z", "xyz"]), encode({ a: 1 }), "A".repeat(500)]) {
+      await expect(listApiFailures(scope.projectId, { cursor }, now), cursor).rejects.toBeInstanceOf(InvalidFailureCursorError);
+    }
+  });
+
+  it("hides failures whose expiry has passed before the TTL monitor deletes them", async () => {
+    const expired = await seed(scope, 30);
+    const visible = await seed(scope, 20);
+    await raw("api_failures").updateOne({ _id: new Types.ObjectId(expired) }, { $set: { expiresAt: now } });
+    await raw("api_failures").updateOne({ _id: new Types.ObjectId(visible) }, { $set: { expiresAt: new Date(now.getTime() + 1) } });
+    expect((await listApiFailures(scope.projectId, {}, now)).items.map((i) => i.id)).toEqual([visible]);
+    expect(await getApiFailure(scope.projectId, expired, now)).toBeNull();
+    expect(await getApiFailure(scope.projectId, visible, now)).not.toBeNull();
+  });
+
+  it("opens one failure with its request ID and bodies, keeping omitted bodies absent", async () => {
+    const id = await seed(scope, 10, { request: { method: "GET", route: "/api/orders" }, response: { statusCode: 404, body: null } });
+    const detail = await getApiFailure(scope.projectId, id, now);
+    expect(detail).toMatchObject({ id, environment: "staging", requestId: "req_7dd95f", method: "GET", route: "/api/orders", statusCode: 404, responseBody: null });
+    expect(detail && "requestBody" in detail).toBe(false);
+    const withBody = await getApiFailure(scope.projectId, await seed(scope, 9), now);
+    expect(withBody).toMatchObject({ requestBody: { mode: "standard" }, responseBody: { code: "UPSTREAM_UNAVAILABLE" } });
+    const noRequestId = await getApiFailure(scope.projectId, await seed(scope, 8, { requestId: undefined }), now);
+    expect(noRequestId && "requestId" in noRequestId).toBe(false);
+  });
+
+  it("hides a failure from another project and rejects malformed IDs", async () => {
+    const theirs = await seed(other, 10);
+    expect(await getApiFailure(scope.projectId, theirs, now)).toBeNull();
+    expect(await getApiFailure(scope.projectId, "not-an-id", now)).toBeNull();
+    expect(await getApiFailure(scope.projectId, "507f1f77bcf86cd79943901z", now)).toBeNull();
+  });
 });

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { canDevelop, isAdmin } from "@/lib/domain/permissions";
 
 /** Open failures, and every delivery receipt, live this long after `occurredAt`. */
 export const OPEN_TTL_MS = 14 * 24 * 60 * 60 * 1000;
@@ -72,3 +73,28 @@ export const apiFailureEventSchema = z.strictObject({
 });
 
 export type ApiFailureEvent = z.infer<typeof apiFailureEventSchema>;
+
+/** Admins, and developers assigned to the project, may read and complete its failures. */
+export function canViewApiFailures(user: { id: string; roles: readonly string[] }, memberIds: readonly string[]): boolean {
+  return isAdmin(user) || (canDevelop(user) && memberIds.includes(user.id));
+}
+
+export type FailureStatus = "open" | "completed";
+
+/** One list row. Dates are ISO strings; bodies are only in FailureDetail. */
+export type FailureSummary = {
+  id: string;
+  environment: string;
+  occurredAt: string;
+  durationMs: number;
+  method: string;
+  route: string;
+  statusCode: number;
+  completedAt: string | null;
+  expiresAt: string;
+};
+
+/** An absent `requestBody`/`responseBody` key means the producer omitted it; `null` is a JSON null. */
+export type FailureDetail = FailureSummary & { requestId?: string; requestBody?: JsonBody; responseBody?: JsonBody };
+
+export type FailureList = { items: FailureSummary[]; environments: string[]; nextCursor: string | null };

@@ -1,6 +1,7 @@
 import "server-only";
 import { Types } from "mongoose";
-import { isWithinIntakeWindow, OPEN_TTL_MS, type ApiFailureEvent } from "@/lib/api-failures";
+import { isWithinIntakeWindow, OPEN_TTL_MS, type ApiFailureEvent, type FailureDetail, type FailureList, type FailureStatus, type FailureSummary, type JsonBody } from "@/lib/api-failures";
+import { connectDb } from "@/server/db";
 import { withMutationTransaction } from "@/server/planning-transaction";
 import { ApiFailure, ApiFailureReceipt, ensureApiFailureCollections } from "./models";
 
@@ -48,4 +49,72 @@ export async function recordApiFailure(scope: FailureScope, event: ApiFailureEve
     if (!receipt) throw error;
     return { id: receipt.failureId.toString(), duplicate: true };
   }
+}
+
+export const FAILURE_PAGE_SIZE = 25;
+
+export class InvalidFailureCursorError extends Error {
+  constructor() { super("Invalid page cursor."); }
+}
+
+const OBJECT_ID = /^[0-9a-f]{24}$/;
+const encodeCursor = (occurredAt: Date, id: Types.ObjectId) => Buffer.from(JSON.stringify([occurredAt.toISOString(), id.toHexString()])).toString("base64url");
+function decodeCursor(cursor: string): { occurredAt: Date; id: Types.ObjectId } {
+  if (cursor.length > 128 || !/^[A-Za-z0-9_-]+$/.test(cursor)) throw new InvalidFailureCursorError();
+  let value: unknown;
+  try { value = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8")); } catch { throw new InvalidFailureCursorError(); }
+  if (!Array.isArray(value) || value.length !== 2 || typeof value[0] !== "string" || typeof value[1] !== "string") throw new InvalidFailureCursorError();
+  const [iso, id] = value as [string, string];
+  const occurredAt = new Date(iso);
+  if (Number.isNaN(occurredAt.getTime()) || occurredAt.toISOString() !== iso || !OBJECT_ID.test(id)) throw new InvalidFailureCursorError();
+  return { occurredAt, id: new Types.ObjectId(id) };
+}
+
+type StoredFailure = {
+  _id: Types.ObjectId; environment: string; occurredAt: Date; durationMs: number; completedAt: Date | null; expiresAt: Date; requestId?: string;
+  request: { method: string; route: string; body?: JsonBody }; response: { statusCode: number; body?: JsonBody };
+};
+
+const summary = (f: StoredFailure): FailureSummary => ({
+  id: f._id.toHexString(), environment: f.environment, occurredAt: f.occurredAt.toISOString(), durationMs: f.durationMs,
+  method: f.request.method, route: f.request.route, statusCode: f.response.statusCode,
+  completedAt: f.completedAt ? f.completedAt.toISOString() : null, expiresAt: f.expiresAt.toISOString(),
+});
+
+/** Visible failures of one project, newest first. Reads never rely on the TTL monitor having run. */
+export async function listApiFailures(projectId: string, options: { environment?: string; status?: FailureStatus; cursor?: string | null }, now = new Date()): Promise<FailureList> {
+  const after = options.cursor ? decodeCursor(options.cursor) : null;
+  await connectDb();
+  const visible = { projectId: new Types.ObjectId(projectId), expiresAt: { $gt: now } };
+  const filter: Record<string, unknown> = {
+    ...visible,
+    completedAt: options.status === "completed" ? { $type: "date" } : null,
+    ...(options.environment ? { environment: options.environment } : {}),
+    ...(after ? { $or: [{ occurredAt: { $lt: after.occurredAt } }, { occurredAt: after.occurredAt, _id: { $lt: after.id } }] } : {}),
+  };
+  const [rows, environments] = await Promise.all([
+    ApiFailure.find(filter, { "request.body": 0, "response.body": 0, requestId: 0, eventId: 0 }).sort({ occurredAt: -1, _id: -1 }).limit(FAILURE_PAGE_SIZE + 1).lean<StoredFailure[]>(),
+    ApiFailure.distinct("environment", visible),
+  ]);
+  const page = rows.slice(0, FAILURE_PAGE_SIZE);
+  const last = page.at(-1);
+  return {
+    items: page.map(summary),
+    environments: (environments as string[]).sort(),
+    nextCursor: rows.length > FAILURE_PAGE_SIZE && last ? encodeCursor(last.occurredAt, last._id) : null,
+  };
+}
+
+/** One visible failure of the project, or null when it is missing, expired, malformed or belongs elsewhere. */
+export async function getApiFailure(projectId: string, failureId: string, now = new Date()): Promise<FailureDetail | null> {
+  if (!OBJECT_ID.test(failureId)) return null;
+  await connectDb();
+  const f = await ApiFailure.findOne({ _id: new Types.ObjectId(failureId), projectId: new Types.ObjectId(projectId), expiresAt: { $gt: now } }).lean<StoredFailure>();
+  if (!f) return null;
+  return {
+    ...summary(f),
+    ...(f.requestId !== undefined && f.requestId !== null ? { requestId: f.requestId } : {}),
+    ...("body" in f.request ? { requestBody: f.request.body } : {}),
+    ...("body" in f.response ? { responseBody: f.response.body } : {}),
+  };
 }

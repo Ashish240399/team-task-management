@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { apiFailureEventSchema, isWithinIntakeWindow, OPEN_TTL_MS, MAX_FUTURE_SKEW_MS } from "./api-failures";
+import { apiFailureEventSchema, canViewApiFailures, isWithinIntakeWindow, OPEN_TTL_MS, MAX_FUTURE_SKEW_MS } from "./api-failures";
 
 /** The producer guide's sample event (docs/api-error-reporting.md §2). */
 const guideExample = () => ({
@@ -142,5 +142,20 @@ describe("isWithinIntakeWindow", () => {
     expect(MAX_FUTURE_SKEW_MS).toBe(5 * 60 * 1000);
     expect(isWithinIntakeWindow(new Date(now.getTime() - OPEN_TTL_MS), now)).toBe(false);
     expect(isWithinIntakeWindow(new Date(now.getTime() + MAX_FUTURE_SKEW_MS + 1), now)).toBe(false);
+  });
+});
+
+describe("canViewApiFailures", () => {
+  const members = ["dev", "qa-dev"];
+  it("allows admins on any project and developers assigned to the project", () => {
+    expect(canViewApiFailures({ id: "boss", roles: ["admin"] }, [])).toBe(true);
+    expect(canViewApiFailures({ id: "dev", roles: ["member"] }, members)).toBe(true);
+    expect(canViewApiFailures({ id: "qa-dev", roles: ["member", "qa"] }, members)).toBe(true);
+  });
+  it("denies developers outside the project, QA-only users and Product Managers", () => {
+    expect(canViewApiFailures({ id: "other", roles: ["member"] }, members)).toBe(false);
+    expect(canViewApiFailures({ id: "dev", roles: ["qa"] }, members)).toBe(false);
+    expect(canViewApiFailures({ id: "dev", roles: ["product_manager"] }, members)).toBe(false);
+    expect(canViewApiFailures({ id: "dev", roles: ["product_manager", "admin"] }, members)).toBe(false);
   });
 });
