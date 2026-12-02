@@ -25,46 +25,47 @@ Generate a different 32-byte random key for each backend and environment that re
 node -e 'const c = require("node:crypto"); const key = c.randomBytes(32).toString("base64url"); process.stdout.write(key + "\n" + c.createHash("sha256").update(key, "utf8").digest("hex") + "\n");'
 ```
 
-In TeamTrack’s server environment, set `API_FAILURE_SOURCES` to a JSON array of entries shaped like this. Use the project ID from the TeamTrack project URL and a lowercase environment identifier such as `staging` or `production`.
+In TeamTrack’s server environment, set `API_FAILURE_SOURCES` to a JSON array of entries shaped like this. Use the project ID from the TeamTrack project URL and the sending environment (`dev`, `preprod`, or `prod`).
 
 ```json
 [
   {
     "keyHash": "<64-character lowercase SHA-256 hex digest>",
     "projectId": "507f1f77bcf86cd799439011",
-    "environment": "staging"
+    "environment": "preprod"
   }
 ]
 ```
 
 Deploy TeamTrack with the updated configuration. On the reporting backend, set `TEAMTRACK_URL` to the TeamTrack base URL and `TEAMTRACK_ERROR_KEY` to the raw key. Keep these server-side. To rotate a key, deploy both digests for that scope, switch the backend to the new key, and remove the old digest after confirming delivery. Removing a digest and redeploying revokes that key.
 
-### Production QA reporting keys
+### Reporting keys for the live TeamTrack site
 
-The two QA keys send reports to `qa` on the live TeamTrack site. Find the raw key values in `.env.api-failures-qa.local` at the repository root on the machine that set them up. That file is Git-ignored. Vercel stores the key digests in the TeamTrack Production `API_FAILURE_SOURCES` setting.
+Use the `dev`, `preprod`, or `prod` key for the environment where the failure occurred. All three send reports to the live TeamTrack URL. Find the raw key values in the Git-ignored `.env.api-failures.local` file at the repository root on the machine that set them up. Vercel stores the key digests in the TeamTrack Production `API_FAILURE_SOURCES` setting.
 
-| TeamTrack project | Key variable in `.env.api-failures-qa.local` |
-| --- | --- |
-| [Nxtgen Sales Agent](https://teamtrack-inky-three.vercel.app/projects/6b06cb68cf1fd0f8b38f4d97) | `TEAMTRACK_QA_PROJECT_4D97_ERROR_KEY` |
-| [Nxtgen Website V2](https://teamtrack-inky-three.vercel.app/projects/6b06caafcf1fd0f8b38f4d94) | `TEAMTRACK_QA_PROJECT_4D94_ERROR_KEY` |
+| TeamTrack project | `dev` key variable | `preprod` key variable | `prod` key variable |
+| --- | --- | --- | --- |
+| [Nxtgen Sales Agent](https://teamtrack-inky-three.vercel.app/projects/6b06cb68cf1fd0f8b38f4d97) | `TEAMTRACK_PROJECT_4D97_DEV_ERROR_KEY` | `TEAMTRACK_PROJECT_4D97_PREPROD_ERROR_KEY` | `TEAMTRACK_PROJECT_4D97_PROD_ERROR_KEY` |
+| [Nxtgen Website V2](https://teamtrack-inky-three.vercel.app/projects/6b06caafcf1fd0f8b38f4d94) | `TEAMTRACK_PROJECT_4D94_DEV_ERROR_KEY` | `TEAMTRACK_PROJECT_4D94_PREPROD_ERROR_KEY` | `TEAMTRACK_PROJECT_4D94_PROD_ERROR_KEY` |
 
-To test Nxtgen Sales Agent from a terminal, run this from the repository root, then run the [sample request](#2-send-an-event) in the same terminal. For Nxtgen Website V2, use `TEAMTRACK_QA_PROJECT_4D94_ERROR_KEY` on the last line.
+To send a `dev` test report for Nxtgen Sales Agent, run this from the repository root, then send the [sample request](#2-send-an-event) in the same terminal. For a different project or environment, use the matching variable from the table and set `environment` in the sample JSON to match.
 
 ```sh
-. ./.env.api-failures-qa.local
+. ./.env.api-failures.local
 export TEAMTRACK_URL
-export TEAMTRACK_ERROR_KEY="$TEAMTRACK_QA_PROJECT_4D97_ERROR_KEY"
+export TEAMTRACK_ERROR_KEY="$TEAMTRACK_PROJECT_4D97_DEV_ERROR_KEY"
 ```
 
-For a QA backend, set `TEAMTRACK_ERROR_KEY` to the matching raw value in the sending backend’s secret store and set `TEAMTRACK_URL` to `https://teamtrack-inky-three.vercel.app`. Generate a separate key for each backend and environment that will report regular traffic.
+For an integration, set `TEAMTRACK_ERROR_KEY` to the matching raw value in the sending backend’s secret store and set `TEAMTRACK_URL` to `https://teamtrack-inky-three.vercel.app`. The earlier `qa` test reports appear under `dev` in the project’s API Failures tab.
 
 ## 2. Send an event
 
-Send `POST /api/observability/v1/errors` with `Authorization: Bearer <TEAMTRACK_ERROR_KEY>` and `Content-Type: application/json`. The key determines the TeamTrack project and environment.
+Send `POST /api/observability/v1/errors` with `Authorization: Bearer <TEAMTRACK_ERROR_KEY>` and `Content-Type: application/json`. The key determines the TeamTrack project and environment. If you include `environment` in the request body, it must match the key’s configured environment or TeamTrack returns `400 invalid_event`.
 
 | Field | Accepted value |
 | --- | --- |
 | `eventId` | Required UUID v4. Create one per captured failure and reuse it for every delivery attempt. |
+| `environment` | Optional `dev`, `preprod`, or `prod`. Must match the key. If omitted, TeamTrack uses the key’s configured environment. |
 | `requestId` | Optional correlation ID, 1–128 characters, using letters, digits, `.`, `_`, `:`, or `-`. |
 | `occurredAt` | Required UTC instant in `YYYY-MM-DDTHH:mm:ss.sssZ` form. Record the time the failed response completed. TeamTrack accepts events less than 14 days old and up to 5 minutes ahead of its clock. |
 | `durationMs` | Required nonnegative safe integer. Measure elapsed time with the backend’s monotonic clock and round to milliseconds. |
@@ -79,6 +80,7 @@ The entire UTF-8 JSON event is limited to 64 KiB. The other top-level and nested
 ```json
 {
   "eventId": "b516a4d4-27f2-4da2-9dfb-981df40bc125",
+  "environment": "dev",
   "requestId": "req_7dd95f",
   "occurredAt": "2026-12-02T10:40:12.345Z",
   "durationMs": 184,
@@ -129,6 +131,7 @@ export function buildFailure(result) {
   if (!Number.isInteger(result.statusCode) || result.statusCode < 400 || result.statusCode > 599) return null;
   return {
     eventId: randomUUID(),
+    environment: result.environment,
     requestId: result.requestId,
     occurredAt: result.occurredAt.toISOString(),
     durationMs: Math.round(result.durationMs),
@@ -167,6 +170,6 @@ Network failures and timeouts reject the `sendFailure` promise. The worker handl
 
 ## 4. Verify the integration
 
-Send two safe test events with a staging key, one `404` and one `502`, each with its own event ID. Open **API Failures → Open → staging** and confirm both events show their request and response details, status, and duration. Resend one event and expect a `200` and the same record ID. Mark the `404` completed and verify it moves to **Completed** with a deletion time three days after completion. The `502` should remain open with a deletion time 14 days after it occurred. Trigger a real failure and confirm the normal client still receives its original status and response. Verify a successful request creates no entry and a user outside the project cannot open the details.
+Send two safe test events with a `preprod` key, one `404` and one `502`, each with its own event ID. Open **API Failures → Open → preprod** and confirm both events show their request and response details, status, and duration. Resend one event and expect a `200` and the same record ID. Mark the `404` completed and verify it moves to **Completed** with a deletion time three days after completion. The `502` should remain open with a deletion time 14 days after it occurred. Trigger a real failure and confirm the normal client still receives its original status and response. Verify a successful request creates no entry and a user outside the project cannot open the details.
 
 TeamTrack limits and validates body fields at ingestion. The source service chooses which values are safe to send. [OWASP guidance on data to exclude](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html#data-to-exclude)

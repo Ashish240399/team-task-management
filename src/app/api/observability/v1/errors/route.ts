@@ -90,6 +90,7 @@ export async function POST(request: Request) {
   const event = parseEvent(bytes);
   const now = new Date();
   if (!event || !isWithinIntakeWindow(new Date(event.occurredAt), now)) return fail.invalidEvent();
+  if (event.environment !== undefined && event.environment !== scope.environment) return fail.invalidEvent();
   if (bodyTooLarge(event.request.body) || bodyTooLarge(event.response.body)) return fail.tooLarge();
 
   let stored: { id: string; duplicate: boolean };

@@ -45,3 +45,15 @@ export function resolveFailureSource(authorization: string | null, raw = process
   if (!key) return null;
   return byDigest.get(createHash("sha256").update(key, "utf8").digest("hex")) ?? null;
 }
+
+/** Existing failures stay readable even if reporting is disabled or misconfigured. */
+export function configuredFailureEnvironments(projectId: string): string[] {
+  try {
+    return Array.from(sourcesFor(process.env.API_FAILURE_SOURCES).values())
+      .filter((scope) => scope.projectId === projectId)
+      .map((scope) => scope.environment);
+  } catch (error) {
+    if (error instanceof FailureSourcesUnavailableError) return [];
+    throw error;
+  }
+}

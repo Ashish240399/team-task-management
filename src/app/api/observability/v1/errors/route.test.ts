@@ -86,6 +86,24 @@ describe("accepted events", () => {
   it("accepts a UTF-8 charset parameter and identity content encoding", async () => {
     expect((await post(event(), { headers: { "content-type": "application/json; charset=UTF-8", "content-encoding": "identity" } })).status).toBe(201);
   });
+
+  it.each(["dev", "preprod", "prod"])("accepts an explicit %s environment only with its matching key", async (environment) => {
+    const source = newKey();
+    vi.stubEnv("API_FAILURE_SOURCES", JSON.stringify([{ keyHash: source.keyHash, projectId, environment }]));
+    const otherEnvironment = environment === "dev" ? "prod" : "dev";
+    await expectError(await post(event({ environment: otherEnvironment }), { key: source.key }), 400, "invalid_event");
+    await expectError(await post(event({ environment: "qa" }), { key: source.key }), 400, "invalid_event");
+    expect(await ApiFailureReceipt.countDocuments()).toBe(0);
+
+    const e = event();
+    const response = await post({ ...e, environment }, { key: source.key });
+    expect(response.status).toBe(201);
+    const { id } = await response.json();
+    expect(await ApiFailure.findById(id).lean()).toMatchObject({ environment, eventId: e.eventId });
+    const retry = await post(e, { key: source.key });
+    expect(retry.status).toBe(200);
+    expect(await retry.json()).toEqual({ id, duplicate: true });
+  });
 });
 
 describe("configuration and keys", () => {
@@ -116,8 +134,8 @@ describe("configuration and keys", () => {
     await expectError(await post(event(), { key: null, headers: { "content-length": String(10 * 1024 * 1024) } }), 401, "invalid_key");
   });
 
-  it("rejects project and environment fields forged into the event", async () => {
-    await expectError(await post({ ...event(), projectId: "507f1f77bcf86cd799439011", environment: "production" }), 400, "invalid_event");
+  it("rejects a project ID supplied in the event", async () => {
+    await expectError(await post(event({ projectId: "507f1f77bcf86cd799439011" })), 400, "invalid_event");
     expect(await ApiFailure.countDocuments()).toBe(0);
   });
 });

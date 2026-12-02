@@ -4,6 +4,7 @@ import { COMPLETED_TTL_MS, isWithinIntakeWindow, OPEN_TTL_MS, RECEIPT_GRACE_MS, 
 import { connectDb } from "@/server/db";
 import { withMutationTransaction } from "@/server/planning-transaction";
 import { ApiFailure, ApiFailureReceipt, ensureApiFailureCollections } from "./models";
+import { configuredFailureEnvironments } from "./sources";
 
 /** Which project and environment a reporting key writes to. */
 export type FailureScope = { projectId: string; environment: string };
@@ -75,8 +76,11 @@ type StoredFailure = {
   request: { method: string; route: string; body?: JsonBody }; response: { statusCode: number; body?: JsonBody };
 };
 
+// Early QA reports keep their stored scope for deduplication and appear in the dev view.
+const displayEnvironment = (environment: string) => environment === "qa" ? "dev" : environment;
+
 const summary = (f: StoredFailure): FailureSummary => ({
-  id: f._id.toHexString(), environment: f.environment, occurredAt: f.occurredAt.toISOString(), durationMs: f.durationMs,
+  id: f._id.toHexString(), environment: displayEnvironment(f.environment), occurredAt: f.occurredAt.toISOString(), durationMs: f.durationMs,
   method: f.request.method, route: f.request.route, statusCode: f.response.statusCode,
   completedAt: f.completedAt ? f.completedAt.toISOString() : null, expiresAt: f.expiresAt.toISOString(),
 });
@@ -86,10 +90,11 @@ export async function listApiFailures(projectId: string, options: { environment?
   const after = options.cursor ? decodeCursor(options.cursor) : null;
   await connectDb();
   const visible = { projectId: new Types.ObjectId(projectId), expiresAt: { $gt: now } };
+  const environment = options.environment === "dev" ? { $in: ["dev", "qa"] } : options.environment;
   const filter: Record<string, unknown> = {
     ...visible,
     completedAt: options.status === "completed" ? { $type: "date" } : null,
-    ...(options.environment ? { environment: options.environment } : {}),
+    ...(environment ? { environment } : {}),
     ...(after ? { $or: [{ occurredAt: { $lt: after.occurredAt } }, { occurredAt: after.occurredAt, _id: { $lt: after.id } }] } : {}),
   };
   const [rows, environments] = await Promise.all([
@@ -100,7 +105,7 @@ export async function listApiFailures(projectId: string, options: { environment?
   const last = page.at(-1);
   return {
     items: page.map(summary),
-    environments: (environments as string[]).sort(),
+    environments: [...new Set([...environments, ...configuredFailureEnvironments(projectId)].map(displayEnvironment))].sort(),
     nextCursor: rows.length > FAILURE_PAGE_SIZE && last ? encodeCursor(last.occurredAt, last._id) : null,
   };
 }

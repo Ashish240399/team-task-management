@@ -12,7 +12,9 @@ export const RECEIPT_GRACE_MS = 60 * 60 * 1000;
 export const COMPLETED_TTL_MS = 3 * 24 * 60 * 60 * 1000;
 /** How far ahead of the server clock an event's `occurredAt` may be. */
 export const MAX_FUTURE_SKEW_MS = 5 * 60 * 1000;
-/** A configured environment identifier such as `staging` or `production`. */
+/** Environments producers can explicitly declare on new reports. */
+export const API_FAILURE_ENVIRONMENTS = ["dev", "preprod", "prod"] as const;
+/** Also allow existing source and list filters for environments used before these names. */
 export const ENVIRONMENT_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/;
 /** Largest accepted event, as UTF-8 bytes on the wire. */
 export const EVENT_MAX_BYTES = 64 * 1024;
@@ -76,6 +78,7 @@ const ROUTE = /^\/(?!\/)[!-~]*$/;
 
 export const apiFailureEventSchema = z.strictObject({
   eventId: z.string().regex(UUID_V4).transform((id) => id.toLowerCase()),
+  environment: z.enum(API_FAILURE_ENVIRONMENTS).optional(),
   requestId: z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/).optional(),
   occurredAt,
   durationMs: z.number().int().nonnegative().transform((ms) => ms + 0), // -0 + 0 is 0

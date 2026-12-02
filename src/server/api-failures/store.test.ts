@@ -158,6 +158,32 @@ describe("reading failures", () => {
     expect((await listApiFailures(scope.projectId, { environment: "staging" }, now)).environments).toEqual(["production", "staging"]);
   });
 
+  it("offers configured environments before reports arrive and includes legacy QA records under dev", async () => {
+    vi.stubEnv("API_FAILURE_SOURCES", JSON.stringify([
+      ...["dev", "preprod", "prod"].map((environment, index) => ({
+        keyHash: String(index).repeat(64), projectId: scope.projectId, environment,
+      })),
+      { keyHash: "f".repeat(64), projectId: other.projectId, environment: "other-project" },
+    ]));
+    try {
+      expect((await listApiFailures(scope.projectId, {}, now)).environments).toEqual(["dev", "preprod", "prod"]);
+      const legacy = await seed({ ...scope, environment: "qa" }, 30);
+      const dev = await seed({ ...scope, environment: "dev" }, 20);
+      const done = await seed({ ...scope, environment: "qa" }, 10);
+      await complete(done, now, new Date(now.getTime() + COMPLETED_TTL_MS));
+
+      const list = await listApiFailures(scope.projectId, { environment: "dev" }, now);
+      expect(list.environments).toEqual(["dev", "preprod", "prod"]);
+      expect(list.items).toMatchObject([{ id: dev, environment: "dev" }, { id: legacy, environment: "dev" }]);
+      expect((await listApiFailures(scope.projectId, { environment: "qa" }, now)).items.map(({ id }) => id)).toEqual([legacy]);
+      expect((await listApiFailures(scope.projectId, { environment: "dev", status: "completed" }, now)).items).toMatchObject([{ id: done, environment: "dev" }]);
+      expect(await getApiFailure(scope.projectId, legacy, now)).toMatchObject({ id: legacy, environment: "dev" });
+      expect(await raw("api_failures").findOne({ _id: new Types.ObjectId(legacy) })).toMatchObject({ environment: "qa" });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("pages 25 at a time with a stable cursor across equal timestamps", async () => {
     const ids: string[] = [];
     for (let i = 0; i < 30; i++) ids.push(await seed(scope, i < 27 ? 15 : 40 + i));
