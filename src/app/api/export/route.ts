@@ -5,14 +5,14 @@ import { connectDb } from "@/server/db";
 import { getCurrentUser } from "@/server/auth";
 import { audit } from "@/server/audit";
 
-/** §5.16 "Export all data (JSON)". Admin only. Password hashes/ciphertexts and sessions are left out. */
+/** §5.16 "Export all data (JSON)". Admin only. Password hashes/ciphertexts, sessions and short-lived API failure records are left out. */
 export async function GET() {
   const me = await getCurrentUser();
   if (!me) return sessionUnauthorized();
   if (!me.isAdmin) return NextResponse.json({ error: "Only the admin can export data." }, { status: 403 });
   await connectDb();
   const db = mongoose.connection.db!;
-  const names = (await db.listCollections().toArray()).map((c) => c.name).filter((n) => !["sessions", "pushsubscriptions", "taskimportdrafts"].includes(n) && !n.toLowerCase().startsWith("assistant"));
+  const names = (await db.listCollections().toArray()).map((c) => c.name).filter((n) => !["sessions", "pushsubscriptions", "taskimportdrafts", "api_failures", "api_failure_receipts"].includes(n) && !n.toLowerCase().startsWith("assistant"));
   const out: Record<string, unknown[]> = {};
   for (const n of names.sort()) {
     const projection = n === "users" ? { passwordHash: 0, passwordEnc: 0 } : {};
