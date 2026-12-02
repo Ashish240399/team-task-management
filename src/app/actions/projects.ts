@@ -1,5 +1,6 @@
 "use server";
-import { withProjectPlanning } from "@/server/planning-transaction";
+import { deferPlanningEffect, withProjectPlanning } from "@/server/planning-transaction";
+import { purgeProjectApiFailures } from "@/server/api-failures/store";
 import { revalidatePath } from "next/cache";
 import { connectDb } from "@/server/db";
 import { adminActor, UserError } from "@/server/auth";
@@ -32,6 +33,8 @@ export async function deleteProjectAction(id: string) {
       for (const model of [TimeLog, Submission, Issue, Dependency, ChangeRequest, Baseline, Sprint]) await model.deleteMany({ projectId: id });
       await Notification.deleteMany({ href: { $regex: `^/projects/${id}(?:[/?#]|$)` } });
       await Project.deleteOne({ _id: id });
+      // API failures live outside the planning transaction; purge them once the deletion has committed.
+      deferPlanningEffect(() => purgeProjectApiFailures(id));
       await audit(admin.id, "project", id, "delete", { ...project, items }, null);
       revalidatePath("/", "layout");
     });

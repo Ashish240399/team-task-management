@@ -136,3 +136,18 @@ export async function completeApiFailure(projectId: string, failureId: string, a
   const result = updated ?? await ApiFailure.findOne({ ...visible, completedAt: { $type: "date" } }, { completedAt: 1, expiresAt: 1 }).lean<{ completedAt: Date; expiresAt: Date }>();
   return result ? { completedAt: result.completedAt.toISOString(), expiresAt: result.expiresAt.toISOString() } : null;
 }
+
+/**
+ * Delete every failure and receipt of a deleted project. Runs after the deletion commits; if it fails,
+ * the records are already unreachable (no project) and their TTL indexes remove them within 14 days.
+ */
+export async function purgeProjectApiFailures(projectId: string): Promise<void> {
+  try {
+    await connectDb();
+    const filter = { projectId: new Types.ObjectId(projectId) };
+    await ApiFailure.deleteMany(filter);
+    await ApiFailureReceipt.deleteMany(filter);
+  } catch {
+    console.error(`API failures: could not purge records of deleted project ${projectId}; TTL will remove them`);
+  }
+}

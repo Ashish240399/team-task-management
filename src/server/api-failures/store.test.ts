@@ -6,7 +6,7 @@ import { Types } from "mongoose";
 import { apiFailureEventSchema, COMPLETED_TTL_MS, OPEN_TTL_MS, type ApiFailureEvent } from "@/lib/api-failures";
 import { startTestReplSet, type TestReplSet } from "@/server/test-utils/replset";
 import { ApiFailure, ApiFailureReceipt, ensureApiFailureCollections } from "./models";
-import { ApiFailureOutsideWindowError, completeApiFailure, getApiFailure, InvalidFailureCursorError, listApiFailures, recordApiFailure, type FailureScope } from "./store";
+import { ApiFailureOutsideWindowError, completeApiFailure, purgeProjectApiFailures, getApiFailure, InvalidFailureCursorError, listApiFailures, recordApiFailure, type FailureScope } from "./store";
 
 let replSet: TestReplSet;
 beforeAll(async () => { replSet = await startTestReplSet(); await ensureApiFailureCollections(); }, 180_000);
@@ -269,5 +269,30 @@ describe("completing failures", () => {
     const done = new Date(now.getTime() + DAY);
     await completeApiFailure(scope.projectId, id, actor, done);
     expect(await completeApiFailure(scope.projectId, id, actor, new Date(done.getTime() + 3 * DAY))).toBeNull();
+  });
+});
+
+describe("purging a deleted project's failures", () => {
+  const other: FailureScope = { projectId: "507f1f77bcf86cd799439012", environment: "staging" };
+
+  it("removes every failure and receipt of the project and leaves other projects alone", async () => {
+    await recordApiFailure(scope, event(), now);
+    await recordApiFailure({ ...scope, environment: "production" }, event(), now);
+    const kept = await recordApiFailure(other, event(), now);
+    await purgeProjectApiFailures(scope.projectId);
+    expect(await ApiFailure.countDocuments({ projectId: new Types.ObjectId(scope.projectId) })).toBe(0);
+    expect(await ApiFailureReceipt.countDocuments({ projectId: new Types.ObjectId(scope.projectId) })).toBe(0);
+    expect((await ApiFailure.find().lean()).map((f) => f._id.toString())).toEqual([kept.id]);
+    expect(await ApiFailureReceipt.countDocuments()).toBe(1);
+  });
+
+  it("logs a payload-free diagnostic instead of throwing when cleanup fails", async () => {
+    await recordApiFailure(scope, event(), now);
+    vi.spyOn(ApiFailure, "deleteMany").mockRejectedValueOnce(new Error("socket closed while deleting UPSTREAM_UNAVAILABLE"));
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(purgeProjectApiFailures(scope.projectId)).resolves.toBeUndefined();
+    expect(error).toHaveBeenCalledOnce();
+    expect(JSON.stringify(error.mock.calls)).not.toContain("UPSTREAM_UNAVAILABLE");
+    expect(JSON.stringify(error.mock.calls)).toContain(scope.projectId);
   });
 });

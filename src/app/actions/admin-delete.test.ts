@@ -1,12 +1,13 @@
 // @vitest-environment node
 import { beforeEach, expect, it, vi } from "vitest";
 import { Types } from "mongoose";
-const m = vi.hoisted(() => ({ admin: vi.fn(), transaction: vi.fn(), purge: vi.fn(), audit: vi.fn(), refresh: vi.fn(), remove: vi.fn(), cleanup: vi.fn(), recompute: vi.fn(), update: vi.fn(), load: vi.fn() }));
+const m = vi.hoisted(() => ({ defer: vi.fn(), purgeFailures: vi.fn(), admin: vi.fn(), transaction: vi.fn(), purge: vi.fn(), audit: vi.fn(), refresh: vi.fn(), remove: vi.fn(), cleanup: vi.fn(), recompute: vi.fn(), update: vi.fn(), load: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: m.refresh }));
 vi.mock("@/server/db", () => ({ connectDb: vi.fn() }));
 vi.mock("@/server/auth", () => ({ adminActor: m.admin, UserError: class extends Error {} }));
-vi.mock("@/server/planning-transaction", () => ({ withProjectPlanning: m.transaction, withItemPlanning: m.transaction }));
+vi.mock("@/server/planning-transaction", () => ({ withProjectPlanning: m.transaction, withItemPlanning: m.transaction, deferPlanningEffect: m.defer }));
+vi.mock("@/server/api-failures/store", () => ({ purgeProjectApiFailures: m.purgeFailures }));
 vi.mock("@/server/deletion", () => ({ deleteWorkItems: m.purge }));
 vi.mock("@/server/audit", () => ({ audit: m.audit }));
 vi.mock("@/server/baseline", () => ({ saveBaseline: vi.fn() }));
@@ -56,4 +57,21 @@ it("does not publish success or audit when transactional cleanup fails", async (
   m.purge.mockRejectedValue(new UserError("Cleanup failed. Retry."));
   expect(await deleteProjectAction(projectId)).toMatchObject({ ok: false, error: expect.stringMatching(/Retry/) });
   expect(m.remove).not.toHaveBeenCalled(); expect(m.audit).not.toHaveBeenCalled(); expect(m.refresh).not.toHaveBeenCalled();
+});
+it("purges the project's API failures only after the deletion transaction commits", async () => {
+  const committed: string[] = [];
+  m.transaction.mockImplementation(async (_: string, operation: () => Promise<unknown>) => { const value = await operation(); committed.push("commit"); return value; });
+  m.defer.mockImplementation(() => true);
+  m.purgeFailures.mockImplementation(async () => { committed.push("purge"); });
+  expect(await deleteProjectAction(projectId)).toMatchObject({ ok: true });
+  expect(m.defer).toHaveBeenCalledOnce();
+  expect(m.purgeFailures).not.toHaveBeenCalled();
+  await m.defer.mock.calls[0][0]();
+  expect(m.purgeFailures).toHaveBeenCalledWith(projectId);
+  expect(committed).toEqual(["commit", "purge"]);
+});
+it("queues no API failure purge when the project deletion fails", async () => {
+  m.purge.mockRejectedValue(new UserError("Cleanup failed. Retry."));
+  await deleteProjectAction(projectId);
+  expect(m.defer).not.toHaveBeenCalled();
 });
