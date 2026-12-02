@@ -164,6 +164,12 @@ Confirmation atomically claims the owned command ID and revision. A shared Mongo
 
 See the [action execution plan](docs/superpowers/plans/2026-11-24-admin-assistant-actions.md) and original [design](docs/superpowers/specs/2026-11-24-admin-assistant-design.md). Configuration never goes in browser bundles or Git. Automated tests use controlled provider/database transports, including a complete multi-turn project conversation through the real route/agent/command/adapter layers. Validate the selected model and database deployment in a test environment before production use; the existing forms remain available alongside chat.
 
+## API failures
+
+Other project backends can report their failed HTTP requests (`4xx` and `5xx`) to TeamTrack. Admins and developers assigned to the project see them under **Projects → project → API Failures**, can open the redacted request and response, and can **Mark completed**. Open failures are deleted 14 days after they occur; completed ones 3 days after the first completion.
+
+Reporting is off until `API_FAILURE_SOURCES` is set (see `.env.example`). To connect a backend, create a key per backend and environment, send events, and verify the result by following the [API failure reporting guide](docs/api-error-reporting.md). Failure records are excluded from the JSON backup, cleared by `npm run reset:project-data`, and purged when their project is deleted.
+
 ## Tests
 
 ```bash
