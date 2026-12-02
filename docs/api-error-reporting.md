@@ -39,6 +39,25 @@ In TeamTrack’s server environment, set `API_FAILURE_SOURCES` to a JSON array o
 
 Deploy TeamTrack with the updated configuration. On the reporting backend, set `TEAMTRACK_URL` to the TeamTrack base URL and `TEAMTRACK_ERROR_KEY` to the raw key. Keep these server-side. To rotate a key, deploy both digests for that scope, switch the backend to the new key, and remove the old digest after confirming delivery. Removing a digest and redeploying revokes that key.
 
+### Production QA reporting keys
+
+The two QA keys send reports to `qa` on the live TeamTrack site. Find the raw key values in `.env.api-failures-qa.local` at the repository root on the machine that set them up. That file is Git-ignored. Vercel stores the key digests in the TeamTrack Production `API_FAILURE_SOURCES` setting.
+
+| TeamTrack project | Key variable in `.env.api-failures-qa.local` |
+| --- | --- |
+| [Nxtgen Sales Agent](https://teamtrack-inky-three.vercel.app/projects/6b06cb68cf1fd0f8b38f4d97) | `TEAMTRACK_QA_PROJECT_4D97_ERROR_KEY` |
+| [Nxtgen Website V2](https://teamtrack-inky-three.vercel.app/projects/6b06caafcf1fd0f8b38f4d94) | `TEAMTRACK_QA_PROJECT_4D94_ERROR_KEY` |
+
+To test Nxtgen Sales Agent from a terminal, run this from the repository root, then run the [sample request](#2-send-an-event) in the same terminal. For Nxtgen Website V2, use `TEAMTRACK_QA_PROJECT_4D94_ERROR_KEY` on the last line.
+
+```sh
+. ./.env.api-failures-qa.local
+export TEAMTRACK_URL
+export TEAMTRACK_ERROR_KEY="$TEAMTRACK_QA_PROJECT_4D97_ERROR_KEY"
+```
+
+For a QA backend, set `TEAMTRACK_ERROR_KEY` to the matching raw value in the sending backend’s secret store and set `TEAMTRACK_URL` to `https://teamtrack-inky-three.vercel.app`. Generate a separate key for each backend and environment that will report regular traffic.
+
 ## 2. Send an event
 
 Send `POST /api/observability/v1/errors` with `Authorization: Bearer <TEAMTRACK_ERROR_KEY>` and `Content-Type: application/json`. The key determines the TeamTrack project and environment.
@@ -76,11 +95,12 @@ The entire UTF-8 JSON event is limited to 64 KiB. The other top-level and nested
 ```
 
 ```sh
-curl --silent --show-error --include \
-  --request POST "${TEAMTRACK_URL%/}/api/observability/v1/errors" \
-  --header "Authorization: Bearer ${TEAMTRACK_ERROR_KEY}" \
-  --header 'Content-Type: application/json' \
-  --data-binary @event.json
+printf 'Authorization: Bearer %s\n' "$TEAMTRACK_ERROR_KEY" |
+  curl --silent --show-error --include \
+    --request POST "${TEAMTRACK_URL%/}/api/observability/v1/errors" \
+    --header @- \
+    --header 'Content-Type: application/json' \
+    --data-binary @event.json
 ```
 
 | Result | Meaning | Sender action |
