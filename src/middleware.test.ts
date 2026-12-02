@@ -47,3 +47,12 @@ it("keeps sign-in available without a token and leaves cron's bearer authenticat
   expect((await middleware(request("/login", undefined, true))).status).toBe(200);
   expect((await middleware(request("/api/cron"))).status).toBe(200);
 });
+it("lets only POST to the exact API failure ingestion path through without a session", async () => {
+  const call = (path: string, method: string) => middleware(new NextRequest(`https://teamtrack.example${path}`, { method }));
+  expect((await call("/api/observability/v1/errors", "POST")).status).toBe(200);
+  for (const [path, method] of [
+    ["/api/observability/v1/errors", "GET"], ["/api/observability/v1/errors", "PUT"], ["/api/observability/v1/errors", "DELETE"],
+    ["/api/observability/v1/errors/", "POST"], ["/api/observability/v1/errors/x", "POST"], ["/api/observability/v1/errorsx", "POST"],
+    ["/api/observability/v1", "POST"], ["/API/observability/v1/errors", "POST"], ["/api/projects", "POST"],
+  ]) expect((await call(path, method)).status, `${method} ${path}`).not.toBe(200);
+});

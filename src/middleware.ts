@@ -7,6 +7,8 @@ import { clearSession, sessionUnauthorized } from "@/lib/session-response";
 export async function middleware(req: NextRequest) {
   const isLogin = req.nextUrl.pathname === "/login";
   if (isLogin || req.nextUrl.pathname === "/api/cron") return NextResponse.next();
+  // Other backends report failures with a write-only bearer key; the route authenticates them itself.
+  if (req.method === "POST" && req.nextUrl.pathname === "/api/observability/v1/errors") return NextResponse.next();
   const token = req.cookies.get(SESSION_COOKIE)?.value;
   const valid = token && await verifySessionToken(token, process.env.SESSION_SIGNING_SECRET || process.env.CREDENTIAL_ENC_KEY || "");
   if (!valid) {
