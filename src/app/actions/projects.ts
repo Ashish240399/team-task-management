@@ -34,7 +34,10 @@ export async function deleteProjectAction(id: string) {
       await Notification.deleteMany({ href: { $regex: `^/projects/${id}(?:[/?#]|$)` } });
       await Project.deleteOne({ _id: id });
       // API failures live outside the planning transaction; purge them once the deletion has committed.
-      deferPlanningEffect(() => purgeProjectApiFailures(id));
+      if (!deferPlanningEffect(() => purgeProjectApiFailures(id))) {
+        // Purging now would run before the deletion commits; refuse rather than skip the cleanup.
+        throw new Error("Project deletion must run inside a planning transaction.");
+      }
       await audit(admin.id, "project", id, "delete", { ...project, items }, null);
       revalidatePath("/", "layout");
     });

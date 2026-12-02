@@ -12,6 +12,7 @@ import ExcelJS from "exceljs";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
 import { chromium, expect, type Browser, type Page } from "@playwright/test";
 import { User, Project, Sprint, WorkItem, Activity, AuditLog, Notification, Leave } from "../../src/server/models";
+import { TEST_MONGODB_VERSION } from "../../src/server/test-utils/mongodb-version";
 
 process.env.MONGOMS_DOWNLOAD_DIR ??= "/private/tmp/teamtrack-test-mongodb-binaries";
 const dates = ["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11"];
@@ -30,7 +31,7 @@ async function login(page: Page, base: string, username: string) {
 }
 async function main() {
 try {
-  mongo = await MongoMemoryReplSet.create({ binary: { version: "8.0.9" }, replSet: { count: 1, storageEngine: "wiredTiger" } });
+  mongo = await MongoMemoryReplSet.create({ binary: { version: TEST_MONGODB_VERSION }, replSet: { count: 1, storageEngine: "wiredTiger" } });
   const uri = mongo.getUri("teamtrack_xlsx_e2e"); await mongoose.connect(uri);
   const hash = await bcrypt.hash(password, 4);
   const [admin, developer, outsider] = await User.create([

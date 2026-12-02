@@ -2,9 +2,9 @@ import { randomBytes } from "node:crypto";
 import mongoose from "mongoose";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
 import { connectDb } from "@/server/db";
+import { TEST_MONGODB_VERSION } from "./mongodb-version";
 
-/** Same MongoDB release as tests/e2e/task-import.ts so one downloaded binary serves both. */
-export const TEST_MONGODB_VERSION = "8.0.9";
+export { TEST_MONGODB_VERSION };
 
 export type TestReplSet = { uri: string; stop: () => Promise<void> };
 

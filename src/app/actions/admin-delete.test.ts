@@ -24,6 +24,7 @@ import { deleteItemAction } from "./items";
 const projectId = new Types.ObjectId().toString();
 beforeEach(() => {
   vi.clearAllMocks();
+  m.defer.mockReturnValue(true); // inside withProjectPlanning the real deferPlanningEffect always queues
   m.admin.mockResolvedValue({ id: "admin" });
   m.transaction.mockImplementation(async (_: string, operation: () => Promise<unknown>) => operation());
   m.purge.mockResolvedValue([{ _id: "task", title: "Logged task" }]);
@@ -74,4 +75,9 @@ it("queues no API failure purge when the project deletion fails", async () => {
   m.purge.mockRejectedValue(new UserError("Cleanup failed. Retry."));
   await deleteProjectAction(projectId);
   expect(m.defer).not.toHaveBeenCalled();
+});
+it("refuses to finish a deletion whose API failure purge could not be scheduled after commit", async () => {
+  m.defer.mockImplementation(() => false);
+  expect(await deleteProjectAction(projectId)).toMatchObject({ ok: false });
+  expect(m.purgeFailures).not.toHaveBeenCalled();
 });
