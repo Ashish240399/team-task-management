@@ -2,7 +2,7 @@ import { apiFailureEventSchema, BODY_MAX_BYTES, EVENT_MAX_BYTES, isWithinIntakeW
 import { connectDb } from "@/server/db";
 import { Project } from "@/server/models";
 import { FailureSourcesUnavailableError, resolveFailureSource } from "@/server/api-failures/sources";
-import { ApiFailureOutsideWindowError, recordApiFailure } from "@/server/api-failures/store";
+import { ApiFailureOutsideWindowError, discardApiFailure, recordApiFailure } from "@/server/api-failures/store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -94,6 +94,13 @@ export async function POST(request: Request) {
 
   try {
     const { id, duplicate } = await recordApiFailure(scope, event, now);
+    // The project may have been deleted while the event was stored; its post-commit purge may already have run.
+    if (!(await Project.exists({ _id: scope.projectId }))) {
+      await discardApiFailure(scope, event.eventId).catch(() => {
+        console.error(`API failure ingestion: could not discard event ${event.eventId} of a deleted project; TTL will remove it`);
+      });
+      return fail.invalidKey();
+    }
     return reply(duplicate ? 200 : 201, { id, duplicate });
   } catch (error) {
     if (error instanceof ApiFailureOutsideWindowError) return fail.invalidEvent();

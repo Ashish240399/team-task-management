@@ -13,8 +13,10 @@ const newKey = () => { const key = randomBytes(32).toString("base64url"); return
 const staging = newKey();
 const rotated = newKey();
 const orphan = newKey();
+const doomed = newKey();
 let replSet: TestReplSet;
 let projectId: string;
+let doomedProjectId: string;
 let logs: ReturnType<typeof vi.spyOn>[] = [];
 
 beforeAll(async () => {
@@ -22,6 +24,7 @@ beforeAll(async () => {
   await ensureApiFailureCollections();
   const project = await Project.create({ name: "Orders API", code: "ORD", startDate: new Date("2026-11-01"), deadline: new Date("2027-03-01") });
   projectId = project._id.toString();
+  doomedProjectId = new Types.ObjectId().toHexString();
 }, 180_000);
 afterAll(async () => { await replSet?.stop(); });
 beforeEach(async () => {
@@ -29,6 +32,7 @@ beforeEach(async () => {
     { keyHash: staging.keyHash, projectId, environment: "staging" },
     { keyHash: rotated.keyHash, projectId, environment: "staging" },
     { keyHash: orphan.keyHash, projectId: "507f1f77bcf86cd799439099", environment: "staging" },
+    { keyHash: doomed.keyHash, projectId: doomedProjectId, environment: "staging" },
   ]));
   await Promise.all([ApiFailure.deleteMany({}), ApiFailureReceipt.deleteMany({})]);
   logs = (["log", "info", "warn", "error", "debug"] as const).map((level) => vi.spyOn(console, level).mockImplementation(() => {}));
@@ -36,7 +40,7 @@ beforeEach(async () => {
 afterEach(() => {
   // Keys and payload text must never reach app logs, whatever the outcome.
   const logged = JSON.stringify(logs.flatMap((spy) => spy.mock.calls));
-  for (const secret of [staging.key, rotated.key, orphan.key, "UPSTREAM_UNAVAILABLE", "standard"]) expect(logged).not.toContain(secret);
+  for (const secret of [staging.key, rotated.key, orphan.key, doomed.key, "UPSTREAM_UNAVAILABLE", "standard"]) expect(logged).not.toContain(secret);
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
 });
@@ -182,6 +186,43 @@ describe("deeply nested bodies", () => {
     await expectError(await post(event({ request: { method: "POST", route: "/x", body: nested(65) } })), 400, "invalid_event");
     await expectError(await post(event({ response: { statusCode: 500, body: nested(3000) } })), 400, "invalid_event");
     await expectError(await post(null, { body: JSON.stringify(event()).replace('{"mode":"standard"}', "[".repeat(20_000) + "]".repeat(20_000)) }), 400, "invalid_event");
+  });
+});
+
+describe("a project deleted during ingestion", () => {
+  const createDoomed = () => Project.create({ _id: doomedProjectId, name: "Doomed", code: "DOOM", startDate: new Date("2026-11-01"), deadline: new Date("2027-03-01") });
+  const deleteDuringInsert = () => {
+    const original = ApiFailureReceipt.create.bind(ApiFailureReceipt);
+    vi.spyOn(ApiFailureReceipt, "create").mockImplementationOnce((async (...args: Parameters<typeof original>) => {
+      await Project.collection.deleteOne({ _id: new Types.ObjectId(doomedProjectId) }); // outside the ingest transaction
+      return original(...args);
+    }) as typeof original);
+  };
+
+  it("removes the just-stored failure and receipt and answers 401", async () => {
+    await createDoomed();
+    deleteDuringInsert();
+    await expectError(await post(event(), { key: doomed.key }), 401, "invalid_key");
+    expect(await ApiFailure.countDocuments({ projectId: new Types.ObjectId(doomedProjectId) })).toBe(0);
+    expect(await ApiFailureReceipt.countDocuments({ projectId: new Types.ObjectId(doomedProjectId) })).toBe(0);
+  });
+
+  it("still answers 401 and logs without payload when that cleanup fails", async () => {
+    await createDoomed();
+    deleteDuringInsert();
+    vi.spyOn(ApiFailure, "deleteOne").mockRejectedValueOnce(new Error("socket closed near UPSTREAM_UNAVAILABLE"));
+    await expectError(await post(event(), { key: doomed.key }), 401, "invalid_key");
+    expect(logs.some((spy) => spy.mock.calls.length > 0)).toBe(true);
+    await ApiFailure.deleteMany({ projectId: new Types.ObjectId(doomedProjectId) });
+    await ApiFailureReceipt.deleteMany({ projectId: new Types.ObjectId(doomedProjectId) });
+  });
+
+  it("keeps another project's reports when one project disappears", async () => {
+    await createDoomed();
+    expect((await post(event())).status).toBe(201);
+    deleteDuringInsert();
+    await expectError(await post(event(), { key: doomed.key }), 401, "invalid_key");
+    expect(await ApiFailure.countDocuments({ projectId: new Types.ObjectId(projectId) })).toBe(1);
   });
 });
 

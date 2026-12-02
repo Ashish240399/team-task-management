@@ -151,3 +151,10 @@ export async function purgeProjectApiFailures(projectId: string): Promise<void> 
     console.error(`API failures: could not purge records of deleted project ${projectId}; TTL will remove them`);
   }
 }
+
+/** Remove one event's failure and receipt, e.g. when its project was deleted while it was being stored. */
+export async function discardApiFailure(scope: FailureScope, eventId: string): Promise<void> {
+  const filter = { projectId: new Types.ObjectId(scope.projectId), environment: scope.environment, eventId };
+  await ApiFailure.deleteOne(filter);
+  await ApiFailureReceipt.deleteOne(filter);
+}
