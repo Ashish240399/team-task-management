@@ -1,6 +1,6 @@
 import "server-only";
 import { Types } from "mongoose";
-import { isWithinIntakeWindow, OPEN_TTL_MS, type ApiFailureEvent, type FailureDetail, type FailureList, type FailureStatus, type FailureSummary, type JsonBody } from "@/lib/api-failures";
+import { COMPLETED_TTL_MS, isWithinIntakeWindow, OPEN_TTL_MS, type ApiFailureEvent, type FailureDetail, type FailureList, type FailureStatus, type FailureSummary, type JsonBody } from "@/lib/api-failures";
 import { connectDb } from "@/server/db";
 import { withMutationTransaction } from "@/server/planning-transaction";
 import { ApiFailure, ApiFailureReceipt, ensureApiFailureCollections } from "./models";
@@ -117,4 +117,22 @@ export async function getApiFailure(projectId: string, failureId: string, now = 
     ...("body" in f.request ? { requestBody: f.request.body } : {}),
     ...("body" in f.response ? { responseBody: f.response.body } : {}),
   };
+}
+
+/**
+ * Mark a visible failure completed. The first completion wins: it sets completedAt, completedById and
+ * expiresAt = now + 3 days in one atomic update; later calls return that first result unchanged. The
+ * delivery receipt keeps its own 14-day expiry. Returns null for a missing, expired or cross-project failure.
+ */
+export async function completeApiFailure(projectId: string, failureId: string, actorId: string, now = new Date()): Promise<{ completedAt: string; expiresAt: string } | null> {
+  if (!OBJECT_ID.test(failureId)) return null;
+  await connectDb();
+  const visible = { _id: new Types.ObjectId(failureId), projectId: new Types.ObjectId(projectId), expiresAt: { $gt: now } };
+  const updated = await ApiFailure.findOneAndUpdate(
+    { ...visible, completedAt: null },
+    { $set: { completedAt: now, completedById: new Types.ObjectId(actorId), expiresAt: new Date(now.getTime() + COMPLETED_TTL_MS) } },
+    { new: true, projection: { completedAt: 1, expiresAt: 1 } },
+  ).lean<{ completedAt: Date; expiresAt: Date }>();
+  const result = updated ?? await ApiFailure.findOne({ ...visible, completedAt: { $type: "date" } }, { completedAt: 1, expiresAt: 1 }).lean<{ completedAt: Date; expiresAt: Date }>();
+  return result ? { completedAt: result.completedAt.toISOString(), expiresAt: result.expiresAt.toISOString() } : null;
 }

@@ -3,6 +3,8 @@ import { canDevelop, isAdmin } from "@/lib/domain/permissions";
 
 /** Open failures, and every delivery receipt, live this long after `occurredAt`. */
 export const OPEN_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+/** A completed failure lives this long after its first completion, even past its original deadline. */
+export const COMPLETED_TTL_MS = 3 * 24 * 60 * 60 * 1000;
 /** How far ahead of the server clock an event's `occurredAt` may be. */
 export const MAX_FUTURE_SKEW_MS = 5 * 60 * 1000;
 /** A configured environment identifier such as `staging` or `production`. */

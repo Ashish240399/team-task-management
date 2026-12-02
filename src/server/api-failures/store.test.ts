@@ -3,10 +3,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 vi.mock("server-only", () => ({}));
 import { randomUUID } from "node:crypto";
 import { Types } from "mongoose";
-import { apiFailureEventSchema, OPEN_TTL_MS, type ApiFailureEvent } from "@/lib/api-failures";
+import { apiFailureEventSchema, COMPLETED_TTL_MS, OPEN_TTL_MS, type ApiFailureEvent } from "@/lib/api-failures";
 import { startTestReplSet, type TestReplSet } from "@/server/test-utils/replset";
 import { ApiFailure, ApiFailureReceipt, ensureApiFailureCollections } from "./models";
-import { ApiFailureOutsideWindowError, getApiFailure, InvalidFailureCursorError, listApiFailures, recordApiFailure, type FailureScope } from "./store";
+import { ApiFailureOutsideWindowError, completeApiFailure, getApiFailure, InvalidFailureCursorError, listApiFailures, recordApiFailure, type FailureScope } from "./store";
 
 let replSet: TestReplSet;
 beforeAll(async () => { replSet = await startTestReplSet(); await ensureApiFailureCollections(); }, 180_000);
@@ -206,5 +206,68 @@ describe("reading failures", () => {
     expect(await getApiFailure(scope.projectId, theirs, now)).toBeNull();
     expect(await getApiFailure(scope.projectId, "not-an-id", now)).toBeNull();
     expect(await getApiFailure(scope.projectId, "507f1f77bcf86cd79943901z", now)).toBeNull();
+  });
+});
+
+describe("completing failures", () => {
+  const DAY = 24 * 3600_000;
+  const actor = new Types.ObjectId().toHexString();
+  const otherActor = new Types.ObjectId().toHexString();
+  const seedAt = async (occurredAt: Date, target = scope) => (await recordApiFailure(target, event({ occurredAt: occurredAt.toISOString() }), occurredAt)).id;
+  const stored = (id: string) => raw("api_failures").findOne({ _id: new Types.ObjectId(id) });
+
+  it("marks an open failure completed and expires it 3 days later", async () => {
+    const id = await seedAt(now);
+    const later = new Date(now.getTime() + 2 * 3600_000);
+    expect(COMPLETED_TTL_MS).toBe(3 * DAY);
+    expect(await completeApiFailure(scope.projectId, id, actor, later)).toEqual({ completedAt: later.toISOString(), expiresAt: new Date(later.getTime() + 3 * DAY).toISOString() });
+    expect(await stored(id)).toMatchObject({ completedAt: later, completedById: new Types.ObjectId(actor), expiresAt: new Date(later.getTime() + 3 * DAY) });
+  });
+
+  it("extends past the original deadline when completed on day 13", async () => {
+    const id = await seedAt(now);
+    const day13 = new Date(now.getTime() + 13 * DAY);
+    const result = await completeApiFailure(scope.projectId, id, actor, day13);
+    expect(result?.expiresAt).toBe(new Date(now.getTime() + 16 * DAY).toISOString());
+  });
+
+  it("keeps the first completion when completed again", async () => {
+    const id = await seedAt(now);
+    const first = await completeApiFailure(scope.projectId, id, actor, new Date(now.getTime() + 1000));
+    const second = await completeApiFailure(scope.projectId, id, otherActor, new Date(now.getTime() + 2 * DAY));
+    expect(second).toEqual(first);
+    expect((await stored(id))!.completedById).toEqual(new Types.ObjectId(actor));
+  });
+
+  it("records exactly one completion when users complete concurrently", async () => {
+    const id = await seedAt(now);
+    const results = await Promise.all(Array.from({ length: 6 }, (_, i) => completeApiFailure(scope.projectId, id, i % 2 ? actor : otherActor, new Date(now.getTime() + 1000 + i))));
+    expect(new Set(results.map((r) => JSON.stringify(r))).size).toBe(1);
+    const doc = await stored(id);
+    expect(results[0]).toEqual({ completedAt: doc!.completedAt.toISOString(), expiresAt: doc!.expiresAt.toISOString() });
+  });
+
+  it("leaves the delivery receipt and its expiry unchanged", async () => {
+    const id = await seedAt(now);
+    const before = await raw("api_failure_receipts").findOne({ failureId: new Types.ObjectId(id) });
+    await completeApiFailure(scope.projectId, id, actor, new Date(now.getTime() + 13 * DAY));
+    expect(await raw("api_failure_receipts").findOne({ failureId: new Types.ObjectId(id) })).toEqual(before);
+  });
+
+  it("returns null for an expired, missing, malformed or cross-project failure", async () => {
+    const id = await seedAt(now);
+    expect(await completeApiFailure(scope.projectId, id, actor, new Date(now.getTime() + OPEN_TTL_MS))).toBeNull();
+    expect((await stored(id))!.completedAt).toBeNull();
+    const theirs = await seedAt(now, { ...scope, projectId: "507f1f77bcf86cd799439012" });
+    expect(await completeApiFailure(scope.projectId, theirs, actor, now)).toBeNull();
+    expect(await completeApiFailure(scope.projectId, new Types.ObjectId().toHexString(), actor, now)).toBeNull();
+    expect(await completeApiFailure(scope.projectId, "nope", actor, now)).toBeNull();
+  });
+
+  it("returns null when a completed failure's 3 days have passed", async () => {
+    const id = await seedAt(now);
+    const done = new Date(now.getTime() + DAY);
+    await completeApiFailure(scope.projectId, id, actor, done);
+    expect(await completeApiFailure(scope.projectId, id, actor, new Date(done.getTime() + 3 * DAY))).toBeNull();
   });
 });
