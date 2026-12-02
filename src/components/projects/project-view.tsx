@@ -40,13 +40,14 @@ import { DeleteControl } from "./delete-control";
 import { canDevelop } from "@/lib/domain/permissions";
 import { TaskImportButton } from "./task-import";
 import { TaskProposalDialog } from "./task-proposal-dialog";
+import { ProjectApiFailures } from "./project-api-failures";
 
 type D = Awaited<ReturnType<typeof projectDetail>>;
 type Plan = Awaited<ReturnType<typeof projectPlan>>;
 type Report = Awaited<ReturnType<typeof projectReport>>;
 type Proj = Plan["items"];
 
-export function ProjectView({ d, plan, report, users, me }: { d: D; plan: Plan; report: Report; users: UserLite[]; me: { id: string; isAdmin: boolean; isQa?: boolean; readOnly?: boolean } }) {
+export function ProjectView({ d, plan, report, users, me }: { d: D; plan: Plan; report: Report; users: UserLite[]; me: { id: string; isAdmin: boolean; isQa?: boolean; readOnly?: boolean; canViewApiFailures?: boolean } }) {
   const { project: p, stats } = d;
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -160,6 +161,7 @@ export function ProjectView({ d, plan, report, users, me }: { d: D; plan: Plan; 
             <TabsTrigger value="issues">Issues{openIssues > 0 && <span className="ml-1 rounded-full bg-destructive px-1.5 text-[10px] leading-4 text-white">{openIssues}</span>}</TabsTrigger>
             <TabsTrigger value="changes">Changes</TabsTrigger>
             <TabsTrigger value="report">Report</TabsTrigger>
+            {me.canViewApiFailures && <TabsTrigger value="api-failures">API Failures</TabsTrigger>}
           </TabsList>
         </div>
 
@@ -185,6 +187,7 @@ export function ProjectView({ d, plan, report, users, me }: { d: D; plan: Plan; 
         <TabsContent value="changes" className="pt-4"><ProjectChanges plan={plan} dateHistory={p.dateHistory ?? []} itemTitle={itemTitle} /></TabsContent>
 
         <TabsContent value="report" className="pt-4"><ProjectReport r={report} health={plan.health} finish={plan.finish} deadline={deadline} /></TabsContent>
+        {me.canViewApiFailures && <TabsContent value="api-failures" className="pt-4"><ProjectApiFailures projectId={p.id} /></TabsContent>}
       </Tabs>
 
       {addTask && <ItemFormDialog open onOpenChange={setAddTask} projectId={p.id} members={d.members} requesters={d.requesters} adminName={d.adminName} projectStatus={p.status} sprints={d.sprints} initial={{ sprintId: taskSprint || undefined }} />}

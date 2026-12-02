@@ -18,6 +18,7 @@ vi.mock("./project-report", () => ({ ProjectReport: () => null }));
 vi.mock("./project-issues", () => ({ ProjectIssues: () => null }));
 vi.mock("./project-changes", () => ({ ProjectChanges: () => null }));
 vi.mock("./delete-control", () => ({ DeleteControl: ({ target }: { target: { kind: string } }) => <button>Delete {target.kind}</button> }));
+vi.mock("./project-api-failures", () => ({ ProjectApiFailures: ({ projectId }: { projectId: string }) => <div>API failures for {projectId}</div> }));
 vi.mock("./task-proposal-dialog", () => ({ TaskProposalDialog: () => <div role="dialog" aria-label="Create task for approval" /> }));
 import { ProjectView } from "./project-view";
 
@@ -125,4 +126,17 @@ it("offers XLSX import only to admins on live projects", async () => {
   const p = props(); p.me.isAdmin = true; render(view(p));
   await userEvent.click(screen.getByRole("button", { name: "Import XLSX" }));
   expect(screen.getByLabelText("Task workbook (.xlsx)")).toBeInTheDocument();
+});
+
+it("shows the API Failures tab only to viewers allowed to read failures and loads it only when opened", async () => {
+  const p = props(); p.me.canViewApiFailures = true;
+  render(view(p));
+  expect(screen.queryByText("API failures for p")).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("tab", { name: "API Failures" }));
+  expect(screen.getByText("API failures for p")).toBeInTheDocument();
+});
+it.each([false, undefined])("hides the API Failures tab when canViewApiFailures is %s", (allowed) => {
+  const p = props(); p.me.canViewApiFailures = allowed;
+  render(view(p));
+  expect(screen.queryByRole("tab", { name: "API Failures" })).not.toBeInTheDocument();
 });
