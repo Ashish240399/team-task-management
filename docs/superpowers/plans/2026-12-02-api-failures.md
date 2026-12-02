@@ -10,6 +10,8 @@
 
 **Spec and producer guide** — [TeamTrack API failure reporting](../../api-error-reporting.md). Its request and response contract is the source of truth for other project backends.
 
+**Delivery roadmap** — [API Failures phased delivery plan](./2026-12-02-api-failures-phases.md) orders these tasks into phases, adds a Phase 0 for shared helpers, and holds the exit criteria, rollout steps, and progress log.
+
 ## Global constraints
 
 - The standalone experience uses TeamTrack and its existing database, with zero new runtime dependencies. The first release collects individual failures. Issue grouping, alerting, and optional links to external log viewers can be evaluated after the core flow works.
