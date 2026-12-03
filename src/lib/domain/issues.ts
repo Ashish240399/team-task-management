@@ -7,7 +7,7 @@ export type IssueAction = "fix" | "verify" | "reopen" | "notABug";
 export const ISSUE_LABEL: Record<IssueStatus, string> = {
   open: "Open",
   fixed: "Fixed — retest",
-  verified: "Verified",
+  verified: "Done",
   reopened: "Reopened",
   not_a_bug: "Not a bug",
 };
@@ -22,7 +22,7 @@ const RULES: Record<IssueAction, { from: IssueStatus[]; to: IssueStatus; role: "
 /** One issue's life: open → fixed (dev) → verified / reopened (QA) … or not a bug (QA). */
 export function issueTransition(status: IssueStatus, action: IssueAction, who: { isDev: boolean; isQa: boolean }, comment?: string) {
   const r = RULES[action];
-  if (r.role === "qa" && !who.isQa) return { ok: false as const, error: action === "verify" ? "Only QA can verify an issue." : "Only QA can do that." };
+  if (r.role === "qa" && !who.isQa) return { ok: false as const, error: action === "verify" ? "Only QA can mark an issue done." : "Only QA can do that." };
   if (r.role === "dev" && !who.isDev) return { ok: false as const, error: "Only the developer can mark an issue fixed." };
   if (!r.from.includes(status)) return { ok: false as const, error: `This issue is ${ISSUE_LABEL[status]} — you can't do that now.` };
   if (r.comment && !comment?.trim()) return { ok: false as const, error: r.comment };

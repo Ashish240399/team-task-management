@@ -21,7 +21,7 @@ describe("issueTransition", () => {
     expect(issueTransition("open", "notABug", qa)).toMatchObject({ ok: false });
   });
   it("keeps roles apart: developers can't verify, QA can't mark fixed", () => {
-    expect(issueTransition("fixed", "verify", dev)).toEqual({ ok: false, error: "Only QA can verify an issue." });
+    expect(issueTransition("fixed", "verify", dev)).toEqual({ ok: false, error: "Only QA can mark an issue done." });
     expect(issueTransition("open", "fix", qa, "x")).toEqual({ ok: false, error: "Only the developer can mark an issue fixed." });
   });
   it("rejects moves from the wrong status", () => {
@@ -71,7 +71,7 @@ describe("summaries", () => {
     expect(lastFixedBy([{ status: "open", by: "q" }, { status: "fixed", by: "d" }, { status: "reopened", by: "q" }, { status: "fixed", by: "a" }])).toBe("a");
   });
   it("has labels and severities", () => {
-    expect(ISSUE_LABEL).toEqual({ open: "Open", fixed: "Fixed — retest", verified: "Verified", reopened: "Reopened", not_a_bug: "Not a bug" });
+    expect(ISSUE_LABEL).toEqual({ open: "Open", fixed: "Fixed — retest", verified: "Done", reopened: "Reopened", not_a_bug: "Not a bug" });
     expect(SEVERITIES).toEqual(["low", "medium", "high", "critical"]);
   });
 });

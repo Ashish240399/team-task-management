@@ -3,9 +3,9 @@ import { Types } from "mongoose";
 import { Issue, User } from "./models";
 import { UserError, type CurrentUser } from "./auth";
 import { activity, audit, notify } from "./audit";
-import { assertActiveQaTimer, assertCanViewItem, loadItem, qaSubject, setItemStatus } from "./work";
+import { assertActiveQaTimer, assertCanViewItem, finishTesting, loadItem, qaSubject, setItemStatus } from "./work";
 import { canQaItem, canWorkOnItem } from "@/lib/domain/permissions";
-import { issueTransition, lastFixedBy, ISSUE_LABEL, type IssueAction, type IssueStatus, type Severity } from "@/lib/domain/issues";
+import { finishTestingGate, issueTransition, lastFixedBy, ISSUE_LABEL, type IssueAction, type IssueStatus, type Severity } from "@/lib/domain/issues";
 import { isFinished, transition, type Status } from "@/lib/domain/workflow";
 import { assertExecution } from "./execution";
 
@@ -51,14 +51,15 @@ export async function createIssue(user: CurrentUser, itemId: string, input: { ti
   return number;
 }
 
-export async function actOnIssue(user: CurrentUser, issueId: string, action: IssueAction, comment?: string) {
+/** Returns `passed: true` when QA marked the last outstanding issue Done and the round passed. */
+export async function actOnIssue(user: CurrentUser, issueId: string, action: IssueAction, comment?: string): Promise<{ passed: boolean }> {
   const { issue, item } = await loadIssue(issueId);
   await assertCanViewItem(user, item);
   await assertExecution(item);
   const isDev = canWorkOnItem(user, { assigneeId: item.assigneeId?.toString() });
   const isQa = canQaItem(user, await qaSubject(item));
   if (action === "fix" && isDev && !["qa_failed", "in_progress", "partial", "paused"].includes(item.status)) throw new UserError("Finish the QA round and return this task for rework before marking issues fixed.");
-  if (action === "verify" && lastFixedBy(issue.events) === user.id) throw new UserError("Someone else has to verify your fix.");
+  if (action === "verify" && lastFixedBy(issue.events) === user.id) throw new UserError("Someone else has to mark your fix done.");
   const r = issueTransition(issue.status as IssueStatus, action, { isDev, isQa }, comment);
   if (!r.ok) throw new UserError(r.error);
   if (action !== "fix") await assertActiveQaTimer(user, item);
@@ -77,6 +78,16 @@ export async function actOnIssue(user: CurrentUser, issueId: string, action: Iss
     await notify([item.assigneeId?.toString()], { type: "issue_reopened", text: `#${issue.number} “${issue.title}” was reopened: ${comment?.trim()}`, href: href(item) }, user.id);
   }
   await audit(user.id, "issue", issue.id, ({ fix: "fixed", verify: "verified", reopen: "reopened", notABug: "not_a_bug" } as const)[action], { status: before }, { status: r.status, comment: comment?.trim() || null });
+  // QA "Done" on the last outstanding issue passes the round: Ready for prod, QA timer closed.
+  if (action === "verify" && item.status === "in_qa") {
+    const statuses = (await Issue.find({ workItemId: item._id }, { status: 1 }).lean()).map((i) => i.status as IssueStatus);
+    const gate = finishTestingGate(statuses);
+    if (gate.ok && gate.clean) {
+      await finishTesting(user, item.id);
+      return { passed: true };
+    }
+  }
+  return { passed: false };
 }
 
 export async function commentOnIssue(user: CurrentUser, issueId: string, comment: string) {

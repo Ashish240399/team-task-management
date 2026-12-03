@@ -23,8 +23,9 @@ export async function createIssueAction(itemId: string, input: z.input<typeof is
 export async function issueAction(issueId: string, action: IssueAction, comment?: string) {
   return run(() => withIssuePlanning(issueId, async () => {
     await connectDb();
-    await actOnIssue(await actor(), issueId, action, comment);
+    const result = await actOnIssue(await actor(), issueId, action, comment);
     refresh();
+    return result;
   }));
 }
 

@@ -1,12 +1,12 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const m = vi.hoisted(() => ({ issue: vi.fn(), item: vi.fn(), setStatus: vi.fn(), subject: vi.fn(), notify: vi.fn(), activity: vi.fn(), timer: vi.fn(), projectStatus: "active" }));
+const m = vi.hoisted(() => ({ issue: vi.fn(), item: vi.fn(), setStatus: vi.fn(), subject: vi.fn(), notify: vi.fn(), activity: vi.fn(), timer: vi.fn(), finish: vi.fn(), statuses: ["open"] as string[], projectStatus: "active" }));
 vi.mock("server-only", () => ({}));
-vi.mock("./models", () => ({ Issue: { findById: m.issue }, User: {}, Project: { findById: () => ({ lean: async () => ({ status: m.projectStatus, startDate: new Date("2026-01-01") }) }) }, Sprint: { findById: () => ({ lean: async () => ({ projectId: "project", startDate: "2026-01-01" }) }) }, Settings: { findOne: () => ({ lean: async () => null }) } }));
+vi.mock("./models", () => ({ Issue: { findById: m.issue, find: () => ({ lean: async () => m.statuses.map((status) => ({ status })) }) }, User: {}, Project: { findById: () => ({ lean: async () => ({ status: m.projectStatus, startDate: new Date("2026-01-01") }) }) }, Sprint: { findById: () => ({ lean: async () => ({ projectId: "project", startDate: "2026-01-01" }) }) }, Settings: { findOne: () => ({ lean: async () => null }) } }));
 vi.mock("./auth", () => ({ UserError: class extends Error {} }));
 vi.mock("./audit", () => ({ activity: m.activity, audit: vi.fn(), notify: m.notify }));
-vi.mock("./work", () => ({ assertCanViewItem: vi.fn(), loadItem: m.item, qaSubject: m.subject, setItemStatus: m.setStatus, assertActiveQaTimer: m.timer }));
+vi.mock("./work", () => ({ assertCanViewItem: vi.fn(), loadItem: m.item, qaSubject: m.subject, setItemStatus: m.setStatus, assertActiveQaTimer: m.timer, finishTesting: m.finish }));
 
 import { Types } from "mongoose";
 import { actOnIssue } from "./issues";
@@ -25,7 +25,7 @@ function setup(itemStatus: string, events: { status: string; by: string }[]) {
   return { issue, item };
 }
 
-beforeEach(() => { vi.clearAllMocks(); m.projectStatus = "active"; m.timer.mockResolvedValue({ kind: "qa" }); });
+beforeEach(() => { vi.clearAllMocks(); m.projectStatus = "active"; m.statuses = ["open"]; m.finish.mockResolvedValue({ clean: true }); m.timer.mockResolvedValue({ kind: "qa" }); });
 
 describe("issue actions (QA bug sheet)", () => {
   it("BUG-44: reopening an issue on a Done task sends it back to QA Failed", async () => {
@@ -43,7 +43,7 @@ describe("issue actions (QA bug sheet)", () => {
   it("BUG-39: whoever marked the issue fixed can't verify it", async () => {
     setup("in_qa", [{ status: "open", by: ids.qa }, { status: "fixed", by: ids.admin }]);
     await expect(actOnIssue(admin as never, ISSUE, "verify")).rejects.toThrow(/Someone else/);
-    await expect(actOnIssue(qa as never, ISSUE, "verify")).resolves.toBeUndefined();
+    await expect(actOnIssue(qa as never, ISSUE, "verify")).resolves.toEqual({ passed: false });
   });
 });
 it.each(["verify", "reopen", "notABug"] as const)("requires a live testing timer for QA issue action %s", async (action) => {
@@ -59,12 +59,12 @@ it("returns work to the developer before fixes and requires a subsequent QA roun
   await expect(actOnIssue(developer as never, ISSUE, "fix", "Added validation")).rejects.toThrow(/rework|QA round/);
   expect(issue.save).not.toHaveBeenCalled();
   item.status = "in_progress";
-  await expect(actOnIssue(developer as never, ISSUE, "fix", "Added validation")).resolves.toBeUndefined();
+  await expect(actOnIssue(developer as never, ISSUE, "fix", "Added validation")).resolves.toEqual({ passed: false });
   expect(issue.status).toBe("fixed");
   m.timer.mockRejectedValueOnce(new Error("Start the QA timer after resubmission."));
   await expect(actOnIssue(qa as never, ISSUE, "verify")).rejects.toThrow(/resubmission/);
   item.status = "in_qa";
-  await expect(actOnIssue(qa as never, ISSUE, "verify")).resolves.toBeUndefined();
+  await expect(actOnIssue(qa as never, ISSUE, "verify")).resolves.toEqual({ passed: false });
   expect(issue.status).toBe("verified");
 });
 
@@ -74,4 +74,37 @@ it.each(["fix", "verify"] as const)("blocks issue %s before recording work on an
   m.projectStatus = "on_hold";
   await expect(actOnIssue(admin as never, ISSUE, action, "Fixed validation")).rejects.toThrow(/Active/);
   expect(issue.save).not.toHaveBeenCalled();
+});
+
+describe("QA Done auto-passes the round", () => {
+  it("Done on the last outstanding issue passes the task", async () => {
+    const { item } = setup("in_qa", [{ status: "open", by: ids.qa }, { status: "fixed", by: ids.dev.toString() }]);
+    m.statuses = ["verified"];
+    await expect(actOnIssue(qa as never, ISSUE, "verify")).resolves.toEqual({ passed: true });
+    expect(m.finish).toHaveBeenCalledWith(qa, item.id);
+  });
+  it("Done leaves the task in QA while other fixes await retest", async () => {
+    setup("in_qa", [{ status: "fixed", by: ids.dev.toString() }]);
+    m.statuses = ["verified", "fixed"];
+    await expect(actOnIssue(qa as never, ISSUE, "verify")).resolves.toEqual({ passed: false });
+    expect(m.finish).not.toHaveBeenCalled();
+  });
+  it("Done leaves the task in QA while issues are open", async () => {
+    setup("in_qa", [{ status: "fixed", by: ids.dev.toString() }]);
+    m.statuses = ["verified", "open"];
+    await actOnIssue(qa as never, ISSUE, "verify");
+    expect(m.finish).not.toHaveBeenCalled();
+  });
+  it("Not a bug never auto-passes", async () => {
+    setup("in_qa", [{ status: "fixed", by: ids.dev.toString() }]);
+    m.statuses = ["not_a_bug"];
+    await actOnIssue(qa as never, ISSUE, "notABug", "works as designed");
+    expect(m.finish).not.toHaveBeenCalled();
+  });
+  it("Done outside in_qa doesn't finish a round", async () => {
+    setup("ready_for_prod", [{ status: "fixed", by: ids.dev.toString() }]);
+    m.statuses = ["verified"];
+    await actOnIssue(qa as never, ISSUE, "verify");
+    expect(m.finish).not.toHaveBeenCalled();
+  });
 });
