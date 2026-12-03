@@ -50,6 +50,7 @@ export type ItemRow = {
   description: string;
   priority: "low" | "medium" | "high" | "critical";
   assigneeId: string | null;
+  qaUserId?: string | null;
   estimateHours: number;
   status: Status;
   qaRequired: boolean;
@@ -308,22 +309,31 @@ export async function depRows(filter: Record<string, unknown>): Promise<DepRow[]
 // ── QA home ────────────────────────────────────────────
 export async function qaHome(user: CurrentUser) {
   await connectDb();
+  const teamView = canViewAll(user);
   // Perf: independent lookups run together.
   const [projectIds, failedSubs] = await Promise.all([
     projectIdsFor(user),
-    Submission.find({ ...(!isReadOnly(user) ? { "qa.userId": new Types.ObjectId(user.id) } : {}), "qa.result": "fail" }).sort({ "qa.at": -1 }).limit(10).lean(),
+    Submission.find({ ...(!teamView ? { "qa.userId": new Types.ObjectId(user.id) } : {}), "qa.result": "fail" }).sort({ "qa.at": -1 }).limit(10).lean(),
   ]);
   const [ready, inQa, failedItems] = await Promise.all([
     WorkItem.find({ projectId: { $in: projectIds }, status: "ready_for_qa" }).sort({ updatedAt: 1 }).lean(),
-    WorkItem.find({ projectId: { $in: projectIds }, status: "in_qa", ...(canViewAll(user) ? {} : { qaUserId: user.id }) }).lean(),
+    WorkItem.find({ projectId: { $in: projectIds }, status: "in_qa", ...(teamView ? {} : { qaUserId: user.id }) }).lean(),
     WorkItem.find({ _id: { $in: failedSubs.map((s) => s.workItemId) }, projectId: { $in: projectIds } }).lean(),
   ]);
   const rowsOf = async (docs: Record<string, unknown>[]) => withProjectInfo(await toRows(docs));
-  const [devs, readyRows, inQaRows, failedRows] = await Promise.all([developerIdsOf(ready.map((r) => r._id)), rowsOf(ready), rowsOf(inQa), rowsOf(failedItems)]);
-  const queue = readyRows.filter((r) => isReadOnly(user) || canQaItem(user, { ...r, developerIds: devs.get(r.id) ?? [] }));
+  const testerIds = teamView ? inQa.map((item) => item.qaUserId).filter(Boolean) : [];
+  const [devs, readyRows, inQaRows, failedRows, testers] = await Promise.all([
+    developerIdsOf([...ready, ...inQa].map((item) => item._id)),
+    rowsOf(ready), rowsOf(inQa), rowsOf(failedItems),
+    testerIds.length ? User.find({ _id: { $in: testerIds } }, { name: 1 }).lean() : [],
+  ]);
+  const testerNames = new Map(testers.map((tester) => [String(tester._id), tester.name]));
+  const withEligibility = (row: ItemRow) => ({
+    ...row, canTest: canQaItem(user, { assigneeId: row.assigneeId, developerIds: devs.get(row.id) ?? [] }),
+  });
   return {
-    queue,
-    inQa: inQaRows,
+    queue: readyRows.map(withEligibility).filter((row) => teamView || row.canTest),
+    inQa: inQaRows.map((row) => ({ ...withEligibility(row), testerName: testerNames.get(row.qaUserId ?? "") })),
     recentlyFailed: failedRows.map((r) => ({
       ...r,
       reason: failedSubs.find((s) => s.workItemId.toString() === r.id)?.qa?.reason ?? "",
