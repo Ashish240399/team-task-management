@@ -157,7 +157,7 @@ function ItemBody({ d, me, reload }: { d: Detail; me: string; reload: () => Prom
             {d.can.admin && <DeleteControl target={{ kind: item.type, id: item.id, name: item.title, projectId: item.projectId, parentId: item.parentId }} />}
           </div>
         </div>
-        <ItemActions item={item} can={d.can} size="lg" />
+        <ItemActions item={item} can={d.can} issues={issueCounts(d.issues.map((i) => i.status))} size="lg" />
         {item.isProposed && (d.can.admin || d.can.readOnly) && <ProposalReview proposal={{ ...item, request: item.proposalRequest, ...d.proposalContext, workingDates: sprint?.workingDates, allocation: sprint }} readOnly={d.can.readOnly} onDone={reload} />}
         {item.dateChangeRequest && <p role="status" className="rounded-md border p-3 text-sm">Date change awaiting admin approval · {fmtDate(item.dateChangeRequest.plannedStartDate)} – {fmtDate(item.dateChangeRequest.plannedFinishDate)}</p>}
         {!item.isProposed && item.proposalRequest && <div className="rounded-md border p-3 text-sm"><p className="font-medium">Original developer proposal</p><p>{item.proposalRequest.title} · {item.proposalRequest.estimateHours} h · {item.proposalRequest.plannedStartDate} to {item.proposalRequest.plannedFinishDate}</p><p>{item.proposalRequest.reason}</p></div>}

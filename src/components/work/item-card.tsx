@@ -48,7 +48,7 @@ export function ItemCard({ item, can, extra, summary }: { item: ItemRow; can: { 
         <Progress value={pct} className={cn("h-1.5", over && "[&>div]:bg-destructive")} />
       </div>}
       {extra}
-      <ItemActions item={item} can={can} />
+      <ItemActions item={item} can={can} issues={item.issues} />
     </Card>
   );
 }

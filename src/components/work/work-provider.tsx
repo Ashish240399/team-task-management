@@ -186,7 +186,7 @@ export function WorkProvider({ children, userId, running: serverRunning }: { chi
 
   const close = () => { setDlg(null); setSubmitDirty(false); };
   function finishNow(id: string) {
-    call(`finish:${id}`, () => finishTestingAction(id), (r) => after(`finish:${id}`, r.clean ? "Ready for prod ✅" : "Sent back to the developer with the open issues"));
+    call(`finish:${id}`, () => finishTestingAction(id), (r) => after(`finish:${id}`, r.clean ? "Ready for prod ✅" : "Sent back to the developer with the issues"));
   }
 
   const confirmationTimer = running.find(timer => timer.confirmationDeadline);
@@ -252,14 +252,14 @@ export function WorkProvider({ children, userId, running: serverRunning }: { chi
         <Dialog open onOpenChange={close}>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Fail submission #{dlg.submission}?</DialogTitle>
+              <DialogTitle>Send submission #{dlg.submission} back to the developer?</DialogTitle>
               <DialogDescription>
-                “{dlg.title}” has {dlg.open} open issue{dlg.open === 1 ? "" : "s"}. Finishing now fails this submission and sends it back to the developer.
+                “{dlg.title}” has {dlg.open} open issue{dlg.open === 1 ? "" : "s"}. Sending it back fails this submission and gives the developer the full list.
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>
               <Button variant="outline" onClick={close}>Keep testing</Button>
-              <Button variant="destructive" onClick={() => { const id = dlg.itemId; close(); finishNow(id); }}>Fail & send back</Button>
+              <Button variant="destructive" onClick={() => { const id = dlg.itemId; close(); finishNow(id); }}>Send back to developer</Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>

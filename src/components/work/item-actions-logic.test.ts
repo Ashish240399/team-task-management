@@ -28,7 +28,7 @@ describe("availableActions", () => {
   });
   it("tester logs issues and finishes testing, and can pause or resume the QA timer", () => {
     const can = { work: false, qa: false, recordQa: true };
-    expect(availableActions({ ...base, status: "in_qa" }, can, true)).toEqual(["logIssue", "finishTesting", "pause"]);
+    expect(availableActions({ ...base, status: "in_qa" }, can, true)).toEqual(["logIssue", "qaDone", "pause"]);
     expect(availableActions({ ...base, status: "in_qa" }, can, false)).toEqual(["resumeQa"]);
   });
   it("Ready for prod has no work actions (regressions are logged from the Issues tab)", () => {
@@ -47,5 +47,20 @@ describe("BUG-11 Need something only where it can work", () => {
   it("hides Need something when the user can't raise a dependency (admin on someone else's item)", () => {
     expect(availableActions({ status: "todo" }, { work: true, qa: false, recordQa: false, raise: false }, false)).toEqual(["start"]);
     expect(availableActions({ status: "todo" }, { work: true, qa: false, recordQa: false, raise: true }, false)).toEqual(["start", "raiseDependency"]);
+  });
+});
+
+describe("QA Done / Send back to developer", () => {
+  const can = { work: false, qa: false, recordQa: true };
+  const qaItem = { status: "in_qa" as const };
+  it("no issues → Done", () => {
+    expect(availableActions(qaItem, can, true, { unresolved: 0, awaitingRetest: 0 })).toEqual(["logIssue", "qaDone", "pause"]);
+  });
+  it("open issues → Send back to developer", () => {
+    expect(availableActions(qaItem, can, true, { unresolved: 2, awaitingRetest: 0 })).toEqual(["logIssue", "sendBack", "pause"]);
+    expect(availableActions(qaItem, can, true, { unresolved: 1, awaitingRetest: 1 })).toEqual(["logIssue", "sendBack", "pause"]);
+  });
+  it("only retests left → neither (QA marks those issues Done or Reopen)", () => {
+    expect(availableActions(qaItem, can, true, { unresolved: 0, awaitingRetest: 1 })).toEqual(["logIssue", "pause"]);
   });
 });

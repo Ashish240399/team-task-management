@@ -14,21 +14,23 @@ import { cn } from "@/lib/utils";
 type Props = {
   item: { id: string; title: string; status: Status; assigneeId?: string | null; hasSubtasks?: boolean; isProposed?: boolean; executionBlockedReason?: string | null };
   can: { work: boolean; qa: boolean; recordQa: boolean; raise?: boolean };
+  /** Issue counts decide between QA's Done and Send back to developer. */
+  issues?: { unresolved: number; awaitingRetest: number };
   size?: "sm" | "lg";
   className?: string;
 };
 
-export function ItemActions({ item, can, size = "sm", className }: Props) {
+export function ItemActions({ item, can, issues, size = "sm", className }: Props) {
   const w = useWork();
   const runningHere = w.running.some((timer) => timer.itemId === item.id);
-  const acts = availableActions(item, can, runningHere);
+  const acts = availableActions(item, can, runningHere, issues);
   if (!acts.length) return null;
   const big = size === "lg";
   const h = big ? "h-10 px-4" : "h-8";
 
   const btn = (a: ItemActionKind, primary: boolean) => {
     const variant = primary ? "default" : "outline";
-    const key = { start: `start:${item.id}`, resume: `start:${item.id}`, resumeQa: `start:${item.id}`, startRework: `start:${item.id}`, startQa: `qa:${item.id}`, pause: `pause:${item.id}`, partial: `partial:${item.id}`, complete: `complete:${item.id}`, raiseDependency: `dep:${item.id}`, logIssue: `log:${item.id}`, finishTesting: `finish:${item.id}` }[a];
+    const key = { start: `start:${item.id}`, resume: `start:${item.id}`, resumeQa: `start:${item.id}`, startRework: `start:${item.id}`, startQa: `qa:${item.id}`, pause: `pause:${item.id}`, partial: `partial:${item.id}`, complete: `complete:${item.id}`, raiseDependency: `dep:${item.id}`, logIssue: `log:${item.id}`, qaDone: `finish:${item.id}`, sendBack: `finish:${item.id}` }[a];
     const loading = w.isBusy(key);
     const blocked = !!item.executionBlockedReason && !["pause", "raiseDependency", "logIssue"].includes(a);
     const common = { disabled: (w.pending && !loading) || blocked, loading, title: blocked ? item.executionBlockedReason! : undefined, className: cn(h, big && "flex-1 sm:flex-none") };
@@ -53,8 +55,10 @@ export function ItemActions({ item, can, size = "sm", className }: Props) {
         return <Button key={a} variant="ghost" {...common} onClick={() => w.raiseDependency(item.id)}><Hand />Need something</Button>;
       case "logIssue":
         return <Button key={a} variant={variant} {...common} onClick={() => w.logIssue(item.id)}><Bug />Log issue</Button>;
-      case "finishTesting":
-        return <Button key={a} variant="outline" {...common} className={cn(common.className, "border-success/50 text-success hover:bg-success/10")} onClick={() => w.finishTesting(item.id)}><CheckCheck />Finish testing</Button>;
+      case "qaDone":
+        return <Button key={a} variant="outline" {...common} className={cn(common.className, "border-success/50 text-success hover:bg-success/10")} onClick={() => w.finishTesting(item.id)}><CheckCheck />Done</Button>;
+      case "sendBack":
+        return <Button key={a} variant="outline" {...common} onClick={() => w.finishTesting(item.id)}><RotateCcw />Send back to developer</Button>;
     }
   };
 
