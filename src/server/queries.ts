@@ -5,7 +5,7 @@ import { FINISHED, deriveParentStatus, isFinished } from "@/lib/domain/workflow"
 import { Types } from "mongoose";
 import { connectDb } from "./db";
 import { Activity, ChangeRequest, Comment, Dependency, Issue, Leave, Notification, Project, Sprint, Submission, TimeCorrection, TimeLog, User, WorkItem } from "./models";
-import { issueCounts, type IssueStatus } from "@/lib/domain/issues";
+import { canLogAfterSendBack, issueCounts, type IssueStatus } from "@/lib/domain/issues";
 import { UserError, type CurrentUser } from "./auth";
 import { serialize } from "./serialize";
 import { assertCanView, assertCanViewItem, developerIdsOf, getRunningLogs, getSettings } from "./work";
@@ -515,7 +515,7 @@ export async function itemDetail(user: CurrentUser, id: string) {
       reschedule: !item.dateChangeRequest && !item.isProposed && !row.hasSubtasks && !isFinished(item.status) && (canWorkOnItem(user, { assigneeId }) || (canDevelop(user) && !assigneeId)),
       fixIssues: !row.executionBlockedReason && canWorkOnItem(user, { assigneeId }) && ["qa_failed", "in_progress", "partial", "paused"].includes(item.status),
       qaIssues: !row.executionBlockedReason && qaTimerActive && canQaItem(user, qaSubj) && (canViewAll(user) || item.qaUserId?.toString() === user.id),
-      logIssue: !row.executionBlockedReason && qaTimerActive && canQaItem(user, qaSubj) && (canViewAll(user) || item.qaUserId?.toString() === user.id),
+      logIssue: !row.executionBlockedReason && canQaItem(user, qaSubj) && ((qaTimerActive && (canViewAll(user) || item.qaUserId?.toString() === user.id)) || (canLogAfterSendBack(item) && (user.isAdmin || item.qaUserId?.toString() === user.id))),
       work: canWorkOnItem(user, { assigneeId }) || canTakeItem(user, { assigneeId, status: item.status, isProposed: item.isProposed }),
       raise: canWorkOnItem(user, { assigneeId }) && assigneeId === user.id,
       qa: canQaItem(user, qaSubj) && ["ready_for_qa", "ready_for_prod", "done"].includes(item.status) && item.submissionCount > 0,

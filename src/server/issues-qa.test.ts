@@ -1,15 +1,15 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const m = vi.hoisted(() => ({ issue: vi.fn(), item: vi.fn(), setStatus: vi.fn(), subject: vi.fn(), notify: vi.fn(), activity: vi.fn(), timer: vi.fn(), finish: vi.fn(), statuses: ["open"] as string[], projectStatus: "active" }));
+const m = vi.hoisted(() => ({ issue: vi.fn(), item: vi.fn(), setStatus: vi.fn(), subject: vi.fn(), notify: vi.fn(), activity: vi.fn(), timer: vi.fn(), finish: vi.fn(), create: vi.fn(), statuses: ["open"] as string[], projectStatus: "active" }));
 vi.mock("server-only", () => ({}));
-vi.mock("./models", () => ({ Issue: { findById: m.issue, find: () => ({ lean: async () => m.statuses.map((status) => ({ status })) }) }, User: {}, Project: { findById: () => ({ lean: async () => ({ status: m.projectStatus, startDate: new Date("2026-01-01") }) }) }, Sprint: { findById: () => ({ lean: async () => ({ projectId: "project", startDate: "2026-01-01" }) }) }, Settings: { findOne: () => ({ lean: async () => null }) } }));
+vi.mock("./models", () => ({ Issue: { findById: m.issue, findOne: () => ({ sort: () => ({ lean: async () => ({ number: 4 }) }) }), create: m.create, find: () => ({ lean: async () => m.statuses.map((status) => ({ status })) }) }, User: {}, Project: { findById: () => ({ lean: async () => ({ status: m.projectStatus, startDate: new Date("2026-01-01") }) }) }, Sprint: { findById: () => ({ lean: async () => ({ projectId: "project", startDate: "2026-01-01" }) }) }, Settings: { findOne: () => ({ lean: async () => null }) } }));
 vi.mock("./auth", () => ({ UserError: class extends Error {} }));
 vi.mock("./audit", () => ({ activity: m.activity, audit: vi.fn(), notify: m.notify }));
 vi.mock("./work", () => ({ assertCanViewItem: vi.fn(), loadItem: m.item, qaSubject: m.subject, setItemStatus: m.setStatus, assertActiveQaTimer: m.timer, finishTesting: m.finish }));
 
 import { Types } from "mongoose";
-import { actOnIssue } from "./issues";
+import { actOnIssue, createIssue } from "./issues";
 
 const ISSUE = new Types.ObjectId().toString();
 const ids = { qa: new Types.ObjectId().toString(), admin: new Types.ObjectId().toString(), dev: new Types.ObjectId() };
@@ -106,5 +106,36 @@ describe("QA Done auto-passes the round", () => {
     m.statuses = ["verified"];
     await actOnIssue(qa as never, ISSUE, "verify");
     expect(m.finish).not.toHaveBeenCalled();
+  });
+});
+
+describe("QA logs extra issues on a task they sent back", () => {
+  const bug = { title: "Footer overlaps", description: "On mobile", severity: "medium" as const };
+  function sentBack(status: string, qaCycles: number, qaUserId = ids.qa) {
+    const item = { id: "w", _id: new Types.ObjectId(), projectId: "project", sprintId: "sprint", title: "Task", status, qaCycles, assigneeId: ids.dev, qaUserId: new Types.ObjectId(qaUserId) };
+    m.item.mockResolvedValue(item);
+    m.subject.mockResolvedValue({ assigneeId: ids.dev.toString(), developerIds: [ids.dev.toString()] });
+    return item;
+  }
+  it("the tester can log an extra issue on a task they sent back", async () => {
+    sentBack("qa_failed", 0);
+    await expect(createIssue(qa as never, "w", bug)).resolves.toBe(5);
+    expect(m.timer).not.toHaveBeenCalled();
+    expect(m.setStatus).not.toHaveBeenCalled();
+    expect(m.create).toHaveBeenCalled();
+    expect(m.notify).toHaveBeenCalledWith([ids.dev.toString()], expect.objectContaining({ type: "issue", text: expect.stringContaining("Another issue") }), ids.qa);
+  });
+  it("works while the developer is reworking it", async () => {
+    sentBack("in_progress", 1);
+    await expect(createIssue(qa as never, "w", bug)).resolves.toBe(5);
+  });
+  it("another QA can't log on a task someone else sent back", async () => {
+    sentBack("qa_failed", 0, new Types.ObjectId().toString());
+    await expect(createIssue(qa as never, "w", bug)).rejects.toThrow(/tested this task/);
+    expect(m.create).not.toHaveBeenCalled();
+  });
+  it("can't log on a first-time in-progress task", async () => {
+    sentBack("in_progress", 0);
+    await expect(createIssue(qa as never, "w", bug)).rejects.toThrow(/Log issues while testing/);
   });
 });

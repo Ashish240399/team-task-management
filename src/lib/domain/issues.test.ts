@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { issueTransition, issueCounts, finishTestingGate, resubmitGate, fixSummary, failSummary, lastFixedBy, qaSkipGate, ISSUE_LABEL, SEVERITIES } from "./issues";
+import { issueTransition, issueCounts, finishTestingGate, resubmitGate, fixSummary, failSummary, lastFixedBy, qaSkipGate, canLogAfterSendBack, ISSUE_LABEL, SEVERITIES } from "./issues";
 
 const dev = { isDev: true, isQa: false };
 const qa = { isDev: false, isQa: true };
@@ -73,5 +73,14 @@ describe("summaries", () => {
   it("has labels and severities", () => {
     expect(ISSUE_LABEL).toEqual({ open: "Open", fixed: "Fixed — retest", verified: "Done", reopened: "Reopened", not_a_bug: "Not a bug" });
     expect(SEVERITIES).toEqual(["low", "medium", "high", "critical"]);
+  });
+});
+
+describe("QA logs extra issues after sending a task back", () => {
+  it("allows a sent-back task and its rework", () => {
+    for (const [status, qaCycles] of [["qa_failed", 0], ["in_progress", 1], ["paused", 1], ["partial", 1]] as const) expect(canLogAfterSendBack({ status, qaCycles })).toBe(true);
+  });
+  it("refuses first-time work, testing, and finished tasks", () => {
+    for (const [status, qaCycles] of [["in_progress", 0], ["in_qa", 1], ["ready_for_qa", 1], ["done", 1]] as const) expect(canLogAfterSendBack({ status, qaCycles })).toBe(false);
   });
 });

@@ -29,6 +29,11 @@ export function issueTransition(status: IssueStatus, action: IssueAction, who: {
   return { ok: true as const, status: r.to };
 }
 
+/** QA may add issues to a task they already sent back: while it's QA failed, or being reworked. */
+export function canLogAfterSendBack(item: { status: string; qaCycles?: number }) {
+  return item.status === "qa_failed" || ((item.qaCycles ?? 0) > 0 && ["in_progress", "paused", "partial"].includes(item.status));
+}
+
 /** BUG-39: who last marked this issue fixed — they can't verify their own fix. */
 export function lastFixedBy(events: readonly { kind?: string; status?: string | null; by: unknown }[]) {
   const e = [...events].reverse().find((x) => x.status === "fixed");

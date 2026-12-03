@@ -5,7 +5,7 @@ import { UserError, type CurrentUser } from "./auth";
 import { activity, audit, notify } from "./audit";
 import { assertActiveQaTimer, assertCanViewItem, finishTesting, loadItem, qaSubject, setItemStatus } from "./work";
 import { canQaItem, canWorkOnItem } from "@/lib/domain/permissions";
-import { finishTestingGate, issueTransition, lastFixedBy, ISSUE_LABEL, type IssueAction, type IssueStatus, type Severity } from "@/lib/domain/issues";
+import { canLogAfterSendBack, finishTestingGate, issueTransition, lastFixedBy, ISSUE_LABEL, type IssueAction, type IssueStatus, type Severity } from "@/lib/domain/issues";
 import { isFinished, transition, type Status } from "@/lib/domain/workflow";
 import { assertExecution } from "./execution";
 
@@ -29,9 +29,12 @@ export async function createIssue(user: CurrentUser, itemId: string, input: { ti
     throw new UserError(subject.developerIds.includes(user.id) || user.isQa ? "You can't log issues on work you developed." : "Only QA can log issues.");
   }
   const status = item.status as Status;
-  if (status !== "in_qa" && status !== "ready_for_prod") throw new UserError("Log issues while testing (Start QA first), or on a Ready-for-prod task.");
+  // After "Send back to developer", the tester can still add issues they find later (no QA timer then).
+  const sentBack = canLogAfterSendBack(item);
+  if (status !== "in_qa" && status !== "ready_for_prod" && !sentBack) throw new UserError("Log issues while testing (Start QA first), or on a Ready-for-prod task.");
   if (status === "in_qa" && !user.isAdmin && !item.qaUserId?.equals(user.id)) throw new UserError("Someone else is testing this task.");
-  await assertActiveQaTimer(user, item);
+  if (sentBack && !user.isAdmin && !item.qaUserId?.equals(user.id)) throw new UserError("Only the person who tested this task can add issues to it.");
+  if (!sentBack) await assertActiveQaTimer(user, item);
 
   const last = await Issue.findOne({ workItemId: item._id }, { number: 1 }).sort({ number: -1 }).lean();
   const number = (last?.number ?? 0) + 1;
@@ -45,6 +48,8 @@ export async function createIssue(user: CurrentUser, itemId: string, input: { ti
     if (r.ok) await setItemStatus(item, r.status);
     await activity(item.id, user.id, "reopened the task — regression found after Ready for prod");
     await notify([item.assigneeId?.toString()], { type: "qa_failed", text: `Regression on “${item.title}”: #${number} ${input.title}`, href: href(item) }, user.id);
+  } else if (sentBack) {
+    await notify([item.assigneeId?.toString()], { type: "issue", text: `Another issue on “${item.title}”: #${number} ${input.title}`, href: href(item) }, user.id);
   } else {
     await notify([item.assigneeId?.toString()], { type: "issue", text: `New ${input.severity} issue on “${item.title}”: #${number} ${input.title}`, href: href(item) }, user.id);
   }
