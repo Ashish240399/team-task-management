@@ -180,8 +180,8 @@ it("runs the timed bug, developer fix, resubmission and QA pass loop", async () 
   expect(task.submissionCount).toBe(2);
   await expect(actOnIssue(qa as never, bugs[0].id, "verify")).rejects.toThrow(/timer/);
   await startQa(qa as never, task._id.toString());
-  await actOnIssue(qa as never, bugs[0].id, "verify");
-  expect(await finishTesting(qa as never, task._id.toString())).toEqual({ clean: true });
+  // QA marking the last issue Done passes the round by itself — no separate Finish testing.
+  expect(await actOnIssue(qa as never, bugs[0].id, "verify")).toEqual({ passed: true });
   expect(task.status).toBe("ready_for_prod");
   expect(submissions[1].qa.result).toBe("pass");
   expect(m.notify.mock.calls.some((call) => call[0].includes(dev.id) && call[1].type === "qa_failed")).toBe(true);

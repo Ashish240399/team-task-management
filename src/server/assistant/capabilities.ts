@@ -28,7 +28,7 @@ export const capabilities: readonly Capability[] = [
   ...group("Planning", "planning.ts", "item", "/items", { setBlockedByAction: "Set task blockers" }),
   ...group("Work, QA and dependencies", "work.ts", "item", "/items", {
     startTimerAction: "Start or resume work", setBranchAction: "Set a branch", markPartialAction: "Mark a task partially complete", completeAction: "Submit or complete work",
-    startQaAction: "Start QA", finishTestingAction: "Finish QA", raiseDependencyAction: "Raise a dependency",
+    startQaAction: "Start QA", finishTestingAction: "Finish QA (Done / Send back)", raiseDependencyAction: "Raise a dependency",
     dependencyAction: "Update a dependency", overrideStatusAction: "Override status with a reason",
   }),
   ...group("Work", "work.ts", "item", "/items", { pauseTimerAction: "Pause the selected task timer" }),

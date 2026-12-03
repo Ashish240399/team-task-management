@@ -20,7 +20,7 @@ describe("IssueSheet", () => {
     expect(screen.getByText("Steps to reproduce")).toBeInTheDocument();
     expect(screen.getByText(/logged it/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Comment" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Mark fixed|Verify|Log issue/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Mark fixed|Done|Log issue/ })).not.toBeInTheDocument();
   });
   it("shows how much is left to fix", () => {
     render(<IssueSheet issues={issues} can={dev} {...noop} />);
@@ -39,28 +39,28 @@ describe("IssueSheet", () => {
     expect(onAction).toHaveBeenCalledWith("i1", "fix", "Return 401");
   });
 
-  it("never offers Verify to the developer", () => {
+  it("never offers Done to the developer", () => {
     render(<IssueSheet issues={issues} can={dev} {...noop} />);
-    expect(screen.queryByRole("button", { name: "Verify" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
   });
 
   it("QA verifies a fixed issue in one tap, and reopening asks why", async () => {
     const onAction = vi.fn();
     render(<IssueSheet issues={issues} can={qa} {...noop} onAction={onAction} />);
     const row = screen.getByRole("listitem", { name: /#2 Toast missing/ });
-    await userEvent.click(within(row).getByRole("button", { name: "Verify" }));
+    await userEvent.click(within(row).getByRole("button", { name: "Done" }));
     expect(onAction).toHaveBeenCalledWith("i2", "verify", undefined);
     await userEvent.click(within(row).getByRole("button", { name: "Reopen" }));
     expect(within(row).getByLabelText("What's still wrong?")).toBeInTheDocument();
   });
 
-  it("BUG-39 hides Verify from whoever marked the issue fixed", () => {
+  it("BUG-39 hides Done from whoever marked the issue fixed", () => {
     const fixedByAdmin: IssueView = { ...mk(2, "fixed", "Toast missing"), events: [...mk(2, "open").events, { kind: "status", status: "fixed", by: "a", byName: "Admin", at: "2026-11-21T09:00:00.000Z", comment: "done" }] };
     const { unmount } = render(<IssueSheet issues={[fixedByAdmin]} can={qa} me="a" {...noop} />);
-    expect(screen.queryByRole("button", { name: "Verify" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
     unmount();
     render(<IssueSheet issues={[fixedByAdmin]} can={qa} me="q" {...noop} />);
-    expect(screen.getByRole("button", { name: "Verify" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Done" })).toBeInTheDocument();
   });
 
   it("QA logs a new issue", async () => {

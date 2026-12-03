@@ -148,7 +148,7 @@ function IssueRow({ i, can, me, busy, onAction, onComment, readOnly }: { readOnl
             <div className="flex flex-wrap gap-2">
               {can.fixIssues && unresolved && <Button size="sm" onClick={() => ask({ kind: "fix", label: "Mark fixed", prompt: "What did you change?" })}><Wrench />Mark fixed</Button>}
               {can.qaIssues && i.status === "fixed" && !ownFix && (
-                <Button size="sm" className="bg-success text-success-foreground hover:bg-success/90" loading={busy === key("verify")} onClick={() => onAction(i.id, "verify", undefined)}><CheckCircle2 />Verify</Button>
+                <Button size="sm" className="bg-success text-success-foreground hover:bg-success/90" loading={busy === key("verify")} onClick={() => onAction(i.id, "verify", undefined)}><CheckCircle2 />Done</Button>
               )}
               {can.qaIssues && (i.status === "fixed" || i.status === "verified") && (
                 <Button size="sm" variant="outline" onClick={() => ask({ kind: "reopen", label: "Reopen", prompt: "What's still wrong?" })}><RotateCcw />Reopen</Button>

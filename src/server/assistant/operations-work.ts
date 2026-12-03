@@ -84,7 +84,7 @@ export const workOperations: OperationDefinition[] = [
     execute: ({ itemId, confirmSwitch }) => work.startQaAction(itemId, confirmSwitch),
   }),
   defineOperation({
-    id: "finishTestingAction", title: "Finish QA testing", schema: itemTarget,
+    id: "finishTestingAction", title: "Finish QA (Done / Send back to developer)", schema: itemTarget,
     execute: ({ itemId }) => work.finishTestingAction(itemId),
   }),
   defineOperation({

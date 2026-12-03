@@ -83,7 +83,7 @@ export async function actOnIssue(user: CurrentUser, issueId: string, action: Iss
     const statuses = (await Issue.find({ workItemId: item._id }, { status: 1 }).lean()).map((i) => i.status as IssueStatus);
     const gate = finishTestingGate(statuses);
     if (gate.ok && gate.clean) {
-      await finishTesting(user, item.id);
+      await finishTesting(user, item._id.toString());
       return { passed: true };
     }
   }

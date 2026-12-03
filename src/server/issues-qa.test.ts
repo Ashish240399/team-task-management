@@ -81,7 +81,7 @@ describe("QA Done auto-passes the round", () => {
     const { item } = setup("in_qa", [{ status: "open", by: ids.qa }, { status: "fixed", by: ids.dev.toString() }]);
     m.statuses = ["verified"];
     await expect(actOnIssue(qa as never, ISSUE, "verify")).resolves.toEqual({ passed: true });
-    expect(m.finish).toHaveBeenCalledWith(qa, item.id);
+    expect(m.finish).toHaveBeenCalledWith(qa, item._id.toString());
   });
   it("Done leaves the task in QA while other fixes await retest", async () => {
     setup("in_qa", [{ status: "fixed", by: ids.dev.toString() }]);
