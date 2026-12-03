@@ -6,13 +6,17 @@ import { toolDefinitions } from "./tools";
 import { AssistantError, assertAssistantEnabled } from "./policy";
 import type { ModelPort } from "./agent";
 
-export function createAssistantModel(): ModelPort {
+export function configuredModel(maxTokens: number) {
   assertAssistantEnabled();
-  const model = new ChatOpenAI({
-    apiKey: process.env.OPENAI_API_KEY!, model: process.env.OPENAI_MODEL!,
-    useResponsesApi: true, maxTokens: 1500, maxRetries: 0, timeout: 45_000,
+  return new ChatOpenAI({
+    apiKey: process.env.OPENAI_API_KEY!, model: process.env.OPENAI_MODEL?.trim() || "gpt-6.2-astra",
+    useResponsesApi: true, maxTokens, maxRetries: 0, timeout: 45_000,
     modelKwargs: { store: false },
-  }).bindTools(toolDefinitions.filter(t => t.name !== "open_admin_operation").map(t => ({
+  });
+}
+
+export function createAssistantModel(): ModelPort {
+  const model = configuredModel(4000).bindTools(toolDefinitions.filter(t => t.name !== "open_admin_operation").map(t => ({
     type: "function" as const,
     function: { name: t.name, description: t.description, parameters: z.toJSONSchema(t.schema, { target: "draft-7" }) },
   })), { strict: false, parallel_tool_calls: false, include: ["reasoning.encrypted_content"] });

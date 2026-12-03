@@ -12,10 +12,10 @@ describe("availableActions", () => {
     expect(availableActions({ ...base, status: "todo" }, dev, false)).toEqual(["start", "raiseDependency"]);
   });
   it("running → Pause, Complete, Raise dependency", () => {
-    expect(availableActions({ ...base, status: "in_progress" }, dev, true)).toEqual(["pause", "complete", "raiseDependency"]);
+    expect(availableActions({ ...base, status: "in_progress" }, dev, true)).toEqual(["pause", "complete", "partial", "raiseDependency"]);
   });
   it("paused → Resume, Complete, Raise dependency", () => {
-    expect(availableActions({ ...base, status: "paused" }, dev, false)).toEqual(["resume", "complete", "raiseDependency"]);
+    expect(availableActions({ ...base, status: "paused" }, dev, false)).toEqual(["resume", "complete", "partial", "raiseDependency"]);
   });
   it("in progress but timer elsewhere → Resume first", () => {
     expect(availableActions({ ...base, status: "in_progress" }, dev, false)[0]).toBe("resume");

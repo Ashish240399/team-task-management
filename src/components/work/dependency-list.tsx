@@ -41,7 +41,7 @@ function DependencyRow({ d, me, isAdmin, showItem, readOnly }: { readOnly: boole
   const pending = busy;
   const [noteFor, setNoteFor] = useState<DepAction | null>(null);
   const [note, setNote] = useState("");
-  const amProvider = !readOnly && (d.providerId === me || isAdmin);
+  const amProvider = !readOnly && ((d.providerId ?? d.requesterId) === me || isAdmin);
   const amRequester = !readOnly && (d.requesterId === me || isAdmin);
   const overdue = d.neededBy && d.status !== "resolved" && new Date(d.neededBy) < new Date();
   const lastNote = [...d.events].reverse().find((e) => e.note)?.note;
@@ -60,7 +60,7 @@ function DependencyRow({ d, me, isAdmin, showItem, readOnly }: { readOnly: boole
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className="font-medium">{d.requesterName}</span>
         <ArrowRight className="size-3.5 text-muted-foreground" />
-        <span className="font-medium">{d.providerName}</span>
+        <span className="font-medium">{d.providerName}{!d.providerId && <span className="ml-1 text-xs text-muted-foreground">(external)</span>}</span>
         <Badge className={cn("ml-auto border-0", STYLE[d.status])}>{DEP_LABEL[d.status]}</Badge>
       </div>
       <p className="text-sm">{d.description}</p>
@@ -82,7 +82,7 @@ function DependencyRow({ d, me, isAdmin, showItem, readOnly }: { readOnly: boole
         <div className="flex flex-wrap gap-2">
           {amProvider && d.status === "open" && <Button size="sm" variant="outline" loading={isBusy("acknowledge")} disabled={busy} onClick={() => act("acknowledge")}>Acknowledge</Button>}
           {amProvider && (d.status === "open" || d.status === "acknowledged") && <Button size="sm" disabled={busy} onClick={() => setNoteFor("deliver")}>Mark delivered</Button>}
-          {!readOnly && isAdmin && !d.providerItemId && d.status !== "resolved" && <ConvertButton d={d} />}
+          {!readOnly && isAdmin && d.providerId && !d.providerItemId && d.status !== "resolved" && <ConvertButton d={d} />}
           {d.providerItemId && <Button size="sm" variant="ghost" onClick={() => w.openItem(d.providerItemId!)}>Open task</Button>}
           {amRequester && (d.status === "open" || d.status === "acknowledged") && <Button size="sm" variant="ghost" loading={isBusy("withdraw")} disabled={busy} onClick={() => act("withdraw")}>Withdraw request</Button>}
           {amRequester && d.status === "delivered" && (

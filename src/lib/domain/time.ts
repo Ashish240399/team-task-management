@@ -1,5 +1,4 @@
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
-import { addDays, parseISO } from "date-fns";
 
 export const DEFAULT_TZ = "Asia/Kolkata";
 
@@ -25,7 +24,11 @@ export function splitAtMidnight(start: Date, end: Date, tz = DEFAULT_TZ): Piece[
   let cur = start;
   while (cur < end) {
     const day = workDateOf(cur, tz);
-    const nextMidnight = startOfWorkDate(formatInTimeZone(addDays(parseISO(day), 1), "UTC", "yyyy-MM-dd"), tz);
+    // Advance the calendar date independently of the server's timezone, then
+    // resolve midnight in the work timezone (including its DST offset).
+    const tomorrow = new Date(day + "T00:00:00Z");
+    tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+    const nextMidnight = startOfWorkDate(tomorrow.toISOString().slice(0, 10), tz);
     const pieceEnd = nextMidnight < end ? nextMidnight : end;
     out.push({ startedAt: cur, endedAt: pieceEnd, workDate: day, durationMin: minutesBetween(cur, pieceEnd) });
     cur = pieceEnd;

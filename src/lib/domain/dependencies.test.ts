@@ -37,3 +37,9 @@ describe("withdraw (BUG-57)", () => {
     expect(dependencyTransition(dep("delivered"), "withdraw", "r").ok).toBe(false);
   });
 });
+
+it("lets the requester record an external contact's delivery", () => {
+  const dep = { status: "open" as const, providerId: null, requesterId: "requester" };
+  expect(dependencyTransition(dep, "deliver", "requester")).toEqual({ ok: true, status: "delivered" });
+  expect(dependencyTransition(dep, "deliver", "bystander").ok).toBe(false);
+});

@@ -1,6 +1,6 @@
 import type { Status } from "@/lib/domain/workflow";
 
-export type ItemActionKind = "start" | "resume" | "pause" | "complete" | "raiseDependency" | "startRework" | "startQa" | "resumeQa" | "logIssue" | "finishTesting";
+export type ItemActionKind = "start" | "resume" | "pause" | "partial" | "complete" | "raiseDependency" | "startRework" | "startQa" | "resumeQa" | "logIssue" | "finishTesting";
 
 /** Which buttons an item shows, in priority order (first = primary). */
 export function availableActions(
@@ -17,8 +17,9 @@ export function availableActions(
   if (!can.work) return out;
   const dep: ItemActionKind[] = (can.raise ?? true) ? ["raiseDependency"] : [];
   if (s === "todo") out.push("start", ...dep);
-  if (s === "paused" || (s === "in_progress" && !runningHere)) out.push("resume", "complete", ...dep);
-  if (s === "in_progress" && runningHere) out.push("pause", "complete", ...dep);
+  if (s === "paused" || (s === "in_progress" && !runningHere)) out.push("resume", "complete", "partial", ...dep);
+  if (s === "partial") out.push("resume", "complete", ...dep);
+  if (s === "in_progress" && runningHere) out.push("pause", "complete", "partial", ...dep);
   if (s === "qa_failed") out.push("startRework");
   return out;
 }

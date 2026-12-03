@@ -1,4 +1,6 @@
 import "server-only";
+import { STATUS_LABEL } from "@/lib/domain/workflow";
+import { fileUpdatesSchema } from "@/lib/assistant/status-file";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { formatInTimeZone } from "date-fns-tz";
@@ -30,7 +32,7 @@ const columns: Record<Kind, readonly string[]> = {
   sprints: ["projectId", "name", "startDate", "workingDates", "durationDays", "developmentDays", "qaDays", "deploymentDays"],
   issues: ["projectId", "workItemId", "number", "title", "description", "severity", "status"],
   comments: ["workItemId", "authorId", "body", "editedAt", "createdAt"],
-  dependencies: ["projectId", "workItemId", "requesterId", "providerId", "providerItemId", "description", "status", "neededBy", "keepWorking"],
+  dependencies: ["projectId", "workItemId", "requesterId", "providerId", "externalProviderName", "providerItemId", "description", "status", "neededBy", "keepWorking"],
   timeLogs: ["projectId", "workItemId", "userId", "kind", "source", "startedAt", "endedAt", "workDate", "durationMin", "approvalStatus", "needsReview", "reason"],
   timeCorrections: ["timeLogId", "workItemId", "requesterId", "reason", "status", "originalStart", "originalEnd", "requestedStart", "requestedEnd", "decidedAt", "decisionNote"],
   submissions: ["projectId", "workItemId", "developerId", "number", "commits", "submittedAt", "qaRequired", "qa"],
@@ -38,7 +40,7 @@ const columns: Record<Kind, readonly string[]> = {
 };
 const textColumns: Record<Kind, readonly string[]> = {
   projects: ["name", "code"], users: ["name", "username"], items: ["title"], sprints: ["name"], issues: ["title", "description"], comments: ["body"],
-  dependencies: ["description"], timeLogs: ["reason", "workDate"], timeCorrections: ["reason"], submissions: ["commits.url"], leaves: ["note", "from", "to"], notifications: ["text"],
+  dependencies: ["description", "externalProviderName"], timeLogs: ["reason", "workDate"], timeCorrections: ["reason"], submissions: ["commits.url"], leaves: ["note", "from", "to"], notifications: ["text"],
 };
 const settingsColumns = [...meta, ...Object.keys(settingsSchema.shape), "timezone"];
 function model(kind: Kind): ReadModel {
@@ -145,7 +147,7 @@ function references(fields: Row, depth = 0): [Kind, string][] {
   }
   return found;
 }
-const timerOperations = new Set(["startTimerAction", "startQaAction", "pauseTimerAction", "completeAction", "finishTestingAction", "getRunningTimerAction"]);
+const timerOperations = new Set(["startTimerAction", "startQaAction", "pauseTimerAction", "markPartialAction", "completeAction", "finishTestingAction", "getRunningTimerAction"]);
 async function running(user: CurrentUser): Promise<Row[]> {
   // runningTimers/getRunningLogs can auto-pause and write; previews must only read.
   const rows = await model("timeLogs").find({ userId: user.id, endedAt: null, source: "timer" }, projection([...meta, ...columns.timeLogs])).limit(201).sort({ _id: 1 }).lean();
@@ -333,6 +335,12 @@ export function createOperationContext(user: CurrentUser) {
       const details: { label: string; value: string }[] = [];
       if (["deleteProjectAction", "deleteSprintAction", "deleteItemAction"].includes(operation)) details.push({ label: "Permanent deletion", value: "Deletes this target and its contained work, including time logs, submissions, issues and comments. This cannot be undone." });
       const displayValues: Record<string, string> = {};
+      if (operation === "applyTaskStatuses") {
+        const batch = fileUpdatesSchema.safeParse(fields);
+        if (batch.success) displayValues.updates = batch.data.updates.map(row =>
+          `${row.title}: ${STATUS_LABEL[row.from]} → ${STATUS_LABEL[row.to]}\n${row.evidence}`
+        ).join("\n\n");
+      }
       if (operation === "fixCommitLinkAction" && validId(fields.submissionId) && typeof fields.commitIndex === "number") {
         const submission = visited.get(`submissions:${fields.submissionId}`);
         const commit = Array.isArray(submission?.commits) ? object(submission.commits[fields.commitIndex]) : undefined;

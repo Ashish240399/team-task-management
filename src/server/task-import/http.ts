@@ -1,3 +1,4 @@
+import { readBoundedBody } from "@/server/http/bounded-body";
 import "server-only";
 import { z } from "zod";
 import { ImportValidationError } from "@/lib/task-import";
@@ -22,19 +23,6 @@ export async function importResponse(work: () => Promise<Response>) {
 export function assertImportOrigin(request: Request) {
   if (!isSameOriginRequest(request)) throw new ImportError("Only same-origin import requests are allowed.", 403);
 }
-export async function readImportBody(request: Request, maxBytes: number) {
-  const length = request.headers.get("content-length");
-  if (length && (!/^\d+$/.test(length) || Number(length) > maxBytes)) throw new ImportError("This upload is too large. Use an XLSX file of at most 2 MiB.", 413);
-  const reader = request.body?.getReader();
-  if (!reader) throw new ImportError("The import request body is empty.");
-  const chunks: Uint8Array[] = []; let bytes = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read(); if (done) break;
-      bytes += value.byteLength;
-      if (bytes > maxBytes) { await reader.cancel(); throw new ImportError("This upload is too large. Use an XLSX file of at most 2 MiB.", 413); }
-      chunks.push(value);
-    }
-  } finally { reader.releaseLock(); }
-  return Buffer.concat(chunks);
+export function readImportBody(request: Request, maxBytes: number) {
+  return readBoundedBody(request, maxBytes, () => new ImportError("This upload is too large. Use an XLSX file of at most 2 MiB.", 413), () => new ImportError("The import request body is empty."));
 }

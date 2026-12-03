@@ -1,9 +1,10 @@
-export const STATUSES = ["todo", "in_progress", "paused", "blocked", "ready_for_qa", "in_qa", "qa_failed", "done", "ready_for_prod"] as const;
+export const STATUSES = ["todo", "in_progress", "partial", "paused", "blocked", "ready_for_qa", "in_qa", "qa_failed", "done", "ready_for_prod"] as const;
 export type Status = (typeof STATUSES)[number];
 
 export const STATUS_LABEL: Record<Status, string> = {
   todo: "To Do",
   in_progress: "In Progress",
+  partial: "Partial",
   paused: "Paused",
   blocked: "Blocked",
   ready_for_qa: "Ready for QA",
@@ -19,6 +20,7 @@ export const isFinished = (s: Status | string) => s === "done" || s === "ready_f
 
 export type Action =
   | { type: "start" }
+  | { type: "partial" }
   | { type: "pause" }
   | { type: "block" }
   | { type: "unblock" }
@@ -33,6 +35,7 @@ export type TransitionResult = { ok: true; status: Status } | { ok: false; error
 
 const ACTION_LABEL: Record<Action["type"], string> = {
   start: "start",
+  partial: "mark partial",
   pause: "pause",
   block: "block",
   unblock: "unblock",
@@ -54,15 +57,17 @@ export function transition(from: Status, action: Action): TransitionResult {
 function next(from: Status, a: Action): Status | null {
   switch (a.type) {
     case "start":
-      return from === "todo" || from === "paused" ? "in_progress" : null;
+      return from === "todo" || from === "paused" || from === "partial" ? "in_progress" : null;
+    case "partial":
+      return from === "in_progress" || from === "paused" ? "partial" : null;
     case "pause":
       return from === "in_progress" ? "paused" : null;
     case "block":
-      return from === "todo" || from === "in_progress" || from === "paused" ? "blocked" : null;
+      return from === "todo" || from === "in_progress" || from === "paused" || from === "partial" ? "blocked" : null;
     case "unblock":
       return from === "blocked" ? "paused" : null;
     case "complete":
-      return from === "in_progress" || from === "paused" ? (a.qaReady ? "ready_for_qa" : "done") : null;
+      return from === "in_progress" || from === "paused" || from === "partial" ? (a.qaReady ? "ready_for_qa" : "done") : null;
     case "startQa":
       return from === "ready_for_qa" || from === "ready_for_prod" || from === "done" ? "in_qa" : null;
     case "qaPass":
@@ -81,12 +86,13 @@ export function deriveParentStatus(children: Status[]): Status {
   if (children.length === 0) return "todo";
   const has = (s: Status) => children.includes(s);
   if (children.every(isFinished)) return children.includes("ready_for_prod") ? "ready_for_prod" : "done";
+  if (has("partial") || children.some(isFinished)) return "partial";
   if (children.every((s) => s === "todo")) return "todo";
   if (has("in_progress") || has("in_qa")) return "in_progress";
   if (has("blocked")) return "blocked";
   if (has("qa_failed")) return "qa_failed";
-  if (children.every((s) => isFinished(s) || s === "ready_for_qa")) return "ready_for_qa";
+  if (children.every((s) => s === "ready_for_qa")) return "ready_for_qa";
   // BUG-68: nothing is actively being worked on, and something was paused → the task is Paused.
-  if (has("paused") && children.every((s) => s === "paused" || s === "todo" || isFinished(s))) return "paused";
+  if (has("paused") && children.every((s) => s === "paused" || s === "todo")) return "paused";
   return "in_progress";
 }

@@ -74,6 +74,7 @@ export async function convertDependencyAction(depId: string, input: { title: str
     const admin = await adminActor();
     const dep = await Dependency.findById(depId);
     if (!dep) throw new UserError("That dependency no longer exists.");
+    if (!dep.providerId) throw new UserError("Only a project teammate can be assigned a dependency task.");
     if (dep.providerItemId) throw new UserError("This dependency already has a task.");
     if (!input.title.trim()) throw new UserError("Give the task a title.");
     if (!(input.estimateHours > 0) || !Number.isInteger(input.estimateHours * 4)) throw new UserError("Set an estimate in 0.25 h steps.");

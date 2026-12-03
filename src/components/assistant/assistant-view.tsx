@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { conversationSchema, redactSecrets, type AssistantAvailability, type ChatMessage, type Conversation } from "@/lib/assistant/contracts";
+import { FILE_ACCEPT, FILE_BYTES } from "@/lib/assistant/status-file";
 import { CommandCard, SensitiveResult } from "./command-card";
 
 const starters = [
@@ -51,9 +52,17 @@ function Message({ message, resultHref }: { message: ChatMessage; resultHref?: s
   );
 }
 
-export function AssistantView({ availability, adminName }: { availability: AssistantAvailability; adminName: string }) {
+export function AssistantView({ availability, adminName, projects = [] }: { projects?: { id: string; name: string }[]; availability: AssistantAvailability; adminName: string }) {
   const router = useRouter();
   const [conversation, setConversation] = useState<Conversation | null>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [fileMode, setFileMode] = useState<"summary" | "statuses">("statuses");
+  const [project, setProject] = useState(projects.length === 1 ? projects[0].id : "");
+  const fileInput = useRef<HTMLInputElement>(null);
+  function clearFile() {
+    setFile(null);
+    if (fileInput.current) fileInput.current.value = "";
+  }
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -84,20 +93,31 @@ export function AssistantView({ availability, adminName }: { availability: Assis
   useEffect(() => { if (messages.length || busy) end.current?.scrollIntoView({ block: "nearest" }); }, [messages.length, busy]);
 
   async function send() {
-    const message = input.trim();
+    const message = input.trim() || (file ? fileMode === "statuses" ? "Update task statuses from this file." : "Summarize this file." : "");
+    if (file && fileMode === "statuses" && !project) return;
     if (!availability.enabled || loading || inFlight.current || !message || message.length > 4000) return;
     inFlight.current = true;
     setBusy(true); setError(""); setSensitiveResult(null); setPendingText(redactSecrets(message));
     const abort = new AbortController();
     controller.current = abort;
     try {
-      const response = await authenticatedFetch("/api/admin-assistant", { method: "POST", headers: { "content-type": "application/json" }, signal: abort.signal,
-        body: JSON.stringify({ message, ...(conversation ? { conversationId: conversation.id } : {}) }) });
+      const fields = { message, ...(conversation ? { conversationId: conversation.id } : {}) };
+      let bodyInit: BodyInit = JSON.stringify(fields);
+      if (file) {
+        const form = new FormData();
+        for (const [key, value] of Object.entries(fields)) form.set(key, value);
+        form.set("file", file);
+        form.set("mode", fileMode);
+        if (fileMode === "statuses") form.set("projectId", project);
+        bodyInit = form;
+      }
+      const response = await authenticatedFetch("/api/admin-assistant", { method: "POST", signal: abort.signal,
+        headers: file ? undefined : { "content-type": "application/json" }, body: bodyInit });
       const body = await readResponse(response);
       const { sensitiveResult: secret, signedOut, ...publicConversation } = body;
       const next = conversationSchema.parse(publicConversation);
       if (!abort.signal.aborted) {
-        setConversation(next); setInput(""); setUnavailable(false);
+        setConversation(next); clearFile(); setInput(""); setUnavailable(false);
         if (typeof secret === "string") setSensitiveResult(secret);
         if (signedOut) window.location.assign("/login");
         else if (next.command?.status === "succeeded" && (conversation?.command?.id !== next.command.id || conversation.command.status !== "succeeded")) router.refresh();
@@ -154,7 +174,7 @@ export function AssistantView({ availability, adminName }: { availability: Assis
     inFlight.current = true; setClearing(true); setError("");
     try {
       await readResponse(await authenticatedFetch("/api/admin-assistant", { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ conversationId: conversation.id }) }));
-      setConversation(null); setInput(""); setSensitiveResult(null); setUnavailable(false); composer.current?.focus();
+      setConversation(null); clearFile(); setInput(""); setSensitiveResult(null); setUnavailable(false); composer.current?.focus();
     } catch (e) { setError(e instanceof Error ? e.message : "The chat could not be cleared. Please try again."); }
     finally { inFlight.current = false; setClearing(false); }
   }
@@ -196,9 +216,33 @@ export function AssistantView({ availability, adminName }: { availability: Assis
           <form className="space-y-2 border-t p-4 sm:px-6" onSubmit={event => { event.preventDefault(); void send(); }}>
             {error && <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
             {unavailable && <Button type="button" variant="outline" size="sm" onClick={() => { setConversation(null); setSensitiveResult(null); setError(""); setUnavailable(false); composer.current?.focus(); }}>Start new chat</Button>}
+            <div className="flex flex-wrap items-center gap-2">
+              <input ref={fileInput} type="file" accept={FILE_ACCEPT} aria-label="Attach an Excel, PDF or Markdown file" className="hidden" disabled={disabled}
+                onChange={event => {
+                  const chosen = event.target.files?.[0];
+                  if (!chosen) return;
+                  if (chosen.size > FILE_BYTES || !chosen.size) {
+                    clearFile(); setError("Choose a nonempty file of at most 2 MiB."); return;
+                  }
+                  setError(""); setFile(chosen);
+                }} />
+              <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={() => fileInput.current?.click()}>{file ? "Replace file" : "Attach file"}</Button>
+              {file && <><span className="break-all text-sm">{file.name}</span><Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={clearFile}>Remove file</Button></>}
+            </div>
+            {file && <fieldset disabled={disabled} className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2 text-sm"><label htmlFor="attachment-mode">Use this file to</label>
+                <select id="attachment-mode" className="rounded border bg-background p-1" value={fileMode} onChange={event => setFileMode(event.target.value as typeof fileMode)}>
+                <option value="statuses">Update task statuses</option><option value="summary">Ask about the file</option>
+              </select></div>
+              {fileMode === "statuses" && <div className="flex flex-wrap items-center gap-2 text-sm"><label htmlFor="attachment-project">Project</label>
+                <select id="attachment-project" className="max-w-full rounded border bg-background p-1" value={project} onChange={event => setProject(event.target.value)}>
+                <option value="">Choose a project</option>{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select></div>}
+              <p className="text-xs text-muted-foreground">The attachment is sent to OpenAI. For status updates, include up to 30 task names. Excel analysis covers the first 1,000 rows per sheet.</p>
+            </fieldset>}
             <div className="relative">
               <Textarea ref={composer} aria-label="Message the assistant" placeholder="Ask about a project, your team, or an admin task…" value={input} onChange={event => setInput(event.target.value)} disabled={disabled} maxLength={4000} rows={3} className="min-h-24 resize-none rounded-xl pr-14" onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} />
-              <Button type="submit" aria-label="Send message" size="icon" className="absolute bottom-3 right-3 size-8 rounded-lg" disabled={disabled || !input.trim()}>{busy ? <Loader2 className="size-4 animate-spin" /> : <ArrowUp className="size-4" />}</Button>
+              <Button type="submit" aria-label="Send message" size="icon" className="absolute bottom-3 right-3 size-8 rounded-lg" disabled={disabled || (!input.trim() && !file) || (!!file && fileMode === "statuses" && !project)}>{busy ? <Loader2 className="size-4 animate-spin" /> : <ArrowUp className="size-4" />}</Button>
             </div>
             <div className="flex justify-between gap-3 text-[11px] text-muted-foreground"><span>Enter to send · Shift + Enter for a new line</span><span>{input.length.toLocaleString()} / 4,000</span></div>
           </form>

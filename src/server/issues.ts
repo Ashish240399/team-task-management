@@ -57,7 +57,7 @@ export async function actOnIssue(user: CurrentUser, issueId: string, action: Iss
   await assertExecution(item);
   const isDev = canWorkOnItem(user, { assigneeId: item.assigneeId?.toString() });
   const isQa = canQaItem(user, await qaSubject(item));
-  if (action === "fix" && isDev && !["qa_failed", "in_progress", "paused"].includes(item.status)) throw new UserError("Finish the QA round and return this task for rework before marking issues fixed.");
+  if (action === "fix" && isDev && !["qa_failed", "in_progress", "partial", "paused"].includes(item.status)) throw new UserError("Finish the QA round and return this task for rework before marking issues fixed.");
   if (action === "verify" && lastFixedBy(issue.events) === user.id) throw new UserError("Someone else has to verify your fix.");
   const r = issueTransition(issue.status as IssueStatus, action, { isDev, isQa }, comment);
   if (!r.ok) throw new UserError(r.error);

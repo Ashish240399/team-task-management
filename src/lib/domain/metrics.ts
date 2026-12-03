@@ -9,7 +9,7 @@ export type MetricItem = {
 };
 export type MetricDep = {
   requesterId: string;
-  providerId: string;
+  providerId: string | null;
   keepWorking: boolean;
   createdAt: number;
   ackAt: number | null;

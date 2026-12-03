@@ -118,10 +118,13 @@ export const taskProposalSchema = proposeSchema.safeExtend({
 }).strict();
 
 export const dependencySchema = z.object({
-  providerId: objectId("Pick a person"),
+  providerId: objectId("Pick a teammate").optional(),
+  externalProviderName: z.string().trim().min(1, "Enter the contact name").max(120).optional().describe("Name of a person or team outside the project. Supply this or providerId."),
   description: z.string().trim().min(1, "Describe what you need"),
   neededBy: z.union([isoDate("Pick a date"), z.literal("")]).optional(),
   keepWorking: z.boolean().default(false),
+}).refine(input => Boolean(input.providerId) !== Boolean(input.externalProviderName), {
+  path: ["externalProviderName"], message: "Choose a teammate or enter one external contact name.",
 });
 
 export const commentSchema = z.object({ body: z.string().trim().min(1, "Write something").max(5000) });

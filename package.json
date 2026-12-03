@@ -14,6 +14,7 @@
     "seed": "tsx --env-file=.env.local scripts/seed.ts",
     "reset:project-data": "tsx --env-file=.env.local scripts/reset-project-data.ts",
     "reset:all-data": "tsx --env-file=.env.local scripts/reset-all-data.ts",
+    "test:e2e:assistant-status": "tsx tests/e2e/assistant-status.ts",
     "test:e2e:task-import": "tsx tests/e2e/task-import.ts"
   },
   "dependencies": {

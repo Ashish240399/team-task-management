@@ -222,3 +222,21 @@ it("keeps a generated password out of conversation requests and submits it only 
   expect(JSON.parse(fetcher.mock.calls.at(-1)![1].body).secretValues).toEqual({ password: "generated-private-123" });
   expect(screen.getByRole("log")).not.toHaveTextContent("generated-private-123");
 });
+
+it("sends a status attachment and the chosen project from the composer", async () => {
+  const user = userEvent.setup();
+  render(<AssistantView availability={{ enabled: true }} adminName="Admin" projects={[{ id, name: "Payments" }]} />);
+  const fileInput = screen.getByLabelText("Attach an Excel, PDF or Markdown file");
+  await waitFor(() => expect(fileInput).toBeEnabled());
+  const file = new File(["Checkout: frontend done"], "progress.md", { type: "text/markdown" });
+  await user.upload(fileInput, file);
+  expect(screen.getByLabelText("Project")).toHaveValue(id);
+  fetcher.mockResolvedValueOnce(json({ id, messages: [{ role: "assistant", text: "Review Checkout", handoffs: [] }] }));
+  await user.click(screen.getByRole("button", { name: "Send message" }));
+  expect(await screen.findByText("Review Checkout")).toBeInTheDocument();
+  const body = fetcher.mock.lastCall?.[1].body as FormData;
+  expect(body.get("projectId")).toBe(id);
+  expect(body.get("mode")).toBe("statuses");
+  expect((body.get("file") as File).name).toBe("progress.md");
+  expect(screen.queryByText("progress.md")).not.toBeInTheDocument();
+});

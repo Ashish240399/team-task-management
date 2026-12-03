@@ -1,8 +1,9 @@
 import type { NextConfig } from "next";
 import { randomUUID } from "node:crypto";
 
-// Inlined into both bundles so a deployment has one public client/server marker.
-const appVersion = process.env.VERCEL_DEPLOYMENT_ID || randomUUID();
+// Next evaluates this config in multiple build workers. Share the local build marker
+// through their inherited environment so both bundles identify the same release.
+const appVersion = process.env.VERCEL_DEPLOYMENT_ID || (process.env.TEAMTRACK_LOCAL_BUILD_ID ??= randomUUID());
 
 const nextConfig: NextConfig = {
   env: { NEXT_PUBLIC_APP_VERSION: appVersion },

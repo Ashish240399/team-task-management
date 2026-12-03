@@ -9,6 +9,7 @@ import { isCalendarDate } from "@/lib/domain/sprints";
 import type { Metrics, Sampled } from "@/lib/domain/metrics";
 import { defineOperation, type OperationDefinition } from "./operation-definition";
 import { projectOperations } from "./operations-projects";
+import { fileStatusOperation } from "./file-statuses";
 import { workOperations } from "./operations-work";
 import { accessOperations } from "./operations-access";
 import { csvReportOperations } from "./report-download";
@@ -113,6 +114,7 @@ const reportOperations: OperationDefinition[] = [
 ];
 
 const definitions = [
+  fileStatusOperation,
   ...projectOperations, ...workOperations, ...accessOperations, ...reportOperations, ...csvReportOperations,
   defineOperation({
     id: "listNotificationsAction", title: "List my notifications", readOnly: true,

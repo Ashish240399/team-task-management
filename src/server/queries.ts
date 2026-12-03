@@ -277,7 +277,7 @@ export type DepRow = {
   projectId: string;
   requesterId: string;
   requesterName: string;
-  providerId: string;
+  providerId: string | null;
   providerName: string;
   description: string;
   neededBy: string | null;
@@ -301,7 +301,7 @@ export async function depRows(filter: Record<string, unknown>): Promise<DepRow[]
     ...serialize<DepRow>(d),
     itemTitle: it.get(d.workItemId.toString()) ?? "",
     requesterName: un.get(d.requesterId.toString()) ?? "",
-    providerName: un.get(d.providerId.toString()) ?? "",
+    providerName: d.providerId ? un.get(d.providerId.toString()) ?? "" : d.externalProviderName ?? "",
   }));
 }
 
@@ -503,7 +503,7 @@ export async function itemDetail(user: CurrentUser, id: string) {
     can: {
       readOnly: isReadOnly(user),
       reschedule: !item.dateChangeRequest && !item.isProposed && !row.hasSubtasks && !isFinished(item.status) && (canWorkOnItem(user, { assigneeId }) || (canDevelop(user) && !assigneeId)),
-      fixIssues: !row.executionBlockedReason && canWorkOnItem(user, { assigneeId }) && ["qa_failed", "in_progress", "paused"].includes(item.status),
+      fixIssues: !row.executionBlockedReason && canWorkOnItem(user, { assigneeId }) && ["qa_failed", "in_progress", "partial", "paused"].includes(item.status),
       qaIssues: !row.executionBlockedReason && qaTimerActive && canQaItem(user, qaSubj) && (canViewAll(user) || item.qaUserId?.toString() === user.id),
       logIssue: !row.executionBlockedReason && qaTimerActive && canQaItem(user, qaSubj) && (canViewAll(user) || item.qaUserId?.toString() === user.id),
       work: canWorkOnItem(user, { assigneeId }) || canTakeItem(user, { assigneeId, status: item.status, isProposed: item.isProposed }),

@@ -18,8 +18,8 @@ export const metadata = { title: "My work" };
 
 const GROUPS: { title: string; statuses: Status[]; hint?: string }[] = [
   { title: "Fix these first — QA failed", statuses: ["qa_failed"] },
-  { title: "In progress", statuses: ["in_progress", "paused"] },
-  { title: "Blocked", statuses: ["blocked"], hint: "Waiting on a teammate" },
+  { title: "In progress", statuses: ["in_progress", "partial", "paused"] },
+  { title: "Blocked", statuses: ["blocked"], hint: "Waiting on a dependency" },
   { title: "To do", statuses: ["todo"] },
   { title: "With QA", statuses: ["ready_for_qa", "in_qa"] },
 ];

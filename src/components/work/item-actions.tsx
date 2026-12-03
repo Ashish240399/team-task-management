@@ -28,7 +28,7 @@ export function ItemActions({ item, can, size = "sm", className }: Props) {
 
   const btn = (a: ItemActionKind, primary: boolean) => {
     const variant = primary ? "default" : "outline";
-    const key = { start: `start:${item.id}`, resume: `start:${item.id}`, resumeQa: `start:${item.id}`, startRework: `start:${item.id}`, startQa: `qa:${item.id}`, pause: `pause:${item.id}`, complete: `complete:${item.id}`, raiseDependency: `dep:${item.id}`, logIssue: `log:${item.id}`, finishTesting: `finish:${item.id}` }[a];
+    const key = { start: `start:${item.id}`, resume: `start:${item.id}`, resumeQa: `start:${item.id}`, startRework: `start:${item.id}`, startQa: `qa:${item.id}`, pause: `pause:${item.id}`, partial: `partial:${item.id}`, complete: `complete:${item.id}`, raiseDependency: `dep:${item.id}`, logIssue: `log:${item.id}`, finishTesting: `finish:${item.id}` }[a];
     const loading = w.isBusy(key);
     const blocked = !!item.executionBlockedReason && !["pause", "raiseDependency", "logIssue"].includes(a);
     const common = { disabled: (w.pending && !loading) || blocked, loading, title: blocked ? item.executionBlockedReason! : undefined, className: cn(h, big && "flex-1 sm:flex-none") };
@@ -45,6 +45,8 @@ export function ItemActions({ item, can, size = "sm", className }: Props) {
         return <Button key={a} variant={variant} {...common} onClick={() => w.startQa(item.id)}><TestTube2 />Start QA</Button>;
       case "pause":
         return <PauseButton key={a} itemId={item.id} className={common.className} variant={variant} />;
+      case "partial":
+        return <Button key={a} variant="outline" {...common} onClick={() => w.partial(item.id)}>Mark partial</Button>;
       case "complete":
         return <Button key={a} variant={variant} {...common} onClick={() => w.complete(item.id)}><CheckCircle2 />Mark complete</Button>;
       case "raiseDependency":

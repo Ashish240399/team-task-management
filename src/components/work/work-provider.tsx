@@ -15,6 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { SubmitForm, type SubmitPayload } from "./submit-form";
 import {
   completeAction,
+  markPartialAction,
   confirmTimerAction,
   getRunningTimerAction,
   getItemDetailAction,
@@ -49,6 +50,7 @@ type Ctx = {
   pause: (reason?: string, itemId?: string) => void;
   confirm: (itemId: string) => void;
   decline: (itemId: string) => void;
+  partial: (itemId: string) => void;
   complete: (itemId: string) => void;
   finishTesting: (itemId: string) => void;
   logIssue: (itemId: string) => void;
@@ -139,6 +141,10 @@ export function WorkProvider({ children, userId, running: serverRunning }: { chi
     isBusy,
     version,
     running,
+    partial: id => call(`partial:${id}`, () => markPartialAction(id), () => {
+      removeRunning(id);
+      after(`partial:${id}`, "Marked partial");
+    }),
     start: (id) => startWith(id),
     startQa: (id) => call(`qa:${id}`, () => startQaAction(id), () => after(`qa:${id}`, "QA started — timer running")),
     pause: (reason, itemId = running.length === 1 ? running[0].itemId : undefined) => {
@@ -300,25 +306,29 @@ export function ResponsiveDialog({ open, onOpenChange, title, description, child
   );
 }
 
-function DependencyDialog({ detail, me, pending, onClose, onSubmit }: { detail: Detail; me: string; pending: boolean; onClose: () => void; onSubmit: (i: { providerId: string; description: string; neededBy?: string; keepWorking: boolean }) => void }) {
+function DependencyDialog({ detail, me, pending, onClose, onSubmit }: { detail: Detail; me: string; pending: boolean; onClose: () => void; onSubmit: (i: { providerId?: string; externalProviderName?: string; description: string; neededBy?: string; keepWorking: boolean }) => void }) {
   const [providerId, setProvider] = useState("");
+  const [externalName, setExternalName] = useState("");
+  const external = providerId === "external";
   const [description, setDescription] = useState("");
   const [neededBy, setNeededBy] = useState("");
   const [keepWorking, setKeep] = useState(false);
   const people = detail.members.filter((m) => m.id !== me && !isReadOnly(m));
   return (
     <ResponsiveDialog open onOpenChange={onClose} title="Raise a dependency" description={`You need something to continue “${detail.item.title}”.`}>
-      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); onSubmit({ providerId, description, neededBy, keepWorking }); }}>
+      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); onSubmit({ ...(external ? { externalProviderName: externalName.trim() } : { providerId }), description, neededBy, keepWorking }); }}>
         <div className="space-y-2">
-          <Label>Who do you need it from?</Label>
+          <Label htmlFor="dependency-provider">Who do you need it from?</Label>
           <Select value={providerId} onValueChange={setProvider}>
-            <SelectTrigger className="h-10 w-full"><SelectValue placeholder="Pick a teammate" /></SelectTrigger>
+            <SelectTrigger id="dependency-provider" className="h-10 w-full"><SelectValue placeholder="Choose a teammate or external contact" /></SelectTrigger>
             <SelectContent>
+              <SelectItem value="external">Someone outside the project</SelectItem>
               {people.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
             </SelectContent>
           </Select>
         </div>
         <div className="space-y-2">
+          {external && <div className="space-y-2"><Label htmlFor="external-contact">Person or team name</Label><Input id="external-contact" required maxLength={120} value={externalName} onChange={e => setExternalName(e.target.value)} placeholder="e.g. Priya from DevOps" /></div>}
           <Label htmlFor="need">What do you need?</Label>
           <Textarea id="need" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="e.g. The /orders API response format" />
         </div>
@@ -333,7 +343,7 @@ function DependencyDialog({ detail, me, pending, onClose, onSubmit }: { detail: 
             <span className="block text-xs text-muted-foreground">Otherwise the item becomes Blocked and your timer pauses.</span>
           </span>
         </Label>
-        <Button type="submit" size="lg" className="h-11 w-full" disabled={!providerId || !description.trim()} loading={pending}>Raise dependency</Button>
+        <Button type="submit" size="lg" className="h-11 w-full" disabled={!providerId || (external && !externalName.trim()) || !description.trim()} loading={pending}>Raise dependency</Button>
       </form>
     </ResponsiveDialog>
   );

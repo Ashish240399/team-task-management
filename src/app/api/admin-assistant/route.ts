@@ -1,4 +1,9 @@
 import { z } from "zod";
+import { readFileRequest, analyzeFile } from "@/server/assistant/file-input";
+import { matchFileTasks, projectCandidates } from "@/server/assistant/file-statuses";
+import { readBoundedBody } from "@/server/http/bounded-body";
+import { withMutationTransaction } from "@/server/planning-transaction";
+import { Project } from "@/server/models";
 import { sessionUnauthorized } from "@/lib/session-response";
 import { chatRequestSchema, conversationIdSchema, redactSecrets } from "@/lib/assistant/contracts";
 import { UserError } from "@/server/auth";
@@ -39,20 +44,10 @@ function sameOrigin(request: Request) {
 
 async function readBody(request: Request) {
   if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) throw new AssistantError("Send a JSON request.", 415);
-  const reader = request.body?.getReader();
-  if (!reader) throw new AssistantError("Enter a message.");
-  let size = 0;
-  const chunks: Uint8Array[] = [];
-  try {
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > 16384) { await reader.cancel(); throw new AssistantError("This request is too large. Keep messages under 4,000 characters.", 413); }
-      chunks.push(value);
-    }
-  } finally { reader.releaseLock(); }
-  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  const bytes = await readBoundedBody(request, 16384,
+    () => new AssistantError("This request is too large. Keep messages under 4,000 characters.", 413),
+    () => new AssistantError("Enter a message."));
+  return JSON.parse(bytes.toString("utf8"));
 }
 
 export async function GET() {
@@ -67,11 +62,14 @@ export async function POST(request: Request) {
   return respond(async () => {
     sameOrigin(request);
     const identity = await assistantIdentity();
-    const parsed = chatRequestSchema.safeParse(await readBody(request));
+    const multipart = request.headers.get("content-type")?.toLowerCase().startsWith("multipart/form-data;");
+    if (multipart) assertAssistantEnabled();
+    const file = multipart ? await readFileRequest(request) : null;
+    const parsed = chatRequestSchema.safeParse(file ? { message: file.message, conversationId: file.conversationId } : await readBody(request));
     if (!parsed.success) throw new AssistantError(parsed.error.issues.some(issue => issue.path[0] === "message" && issue.code === "too_small") ? "Enter a message." : "Check your message (up to 4,000 characters) and conversation details.");
     const input = parsed.data;
     assertAssistantEnabled();
-    const explicitDecision = /^(confirm(?: action)?|cancel(?: action)?|never mind)[.!]?$/i.test(input.message);
+    const explicitDecision = !file && /^(confirm(?: action)?|cancel(?: action)?|never mind)[.!]?$/i.test(input.message);
     const conversation = await acquireConversation(identity, input.conversationId, explicitDecision);
     let saved = false;
     try {
@@ -79,6 +77,37 @@ export async function POST(request: Request) {
       const message = redactSecrets(input.message);
       const commands = await commandsFor(identity);
       const pending = await commands.current(conversation.id);
+      if (file) {
+        if (pending && ["ready", "running", "needs_input", "unknown", "awaiting_browser"].includes(pending.status)) {
+          throw new AssistantError("Finish the current action or clear the chat before attaching a file.", 409);
+        }
+        const project = file.mode === "statuses" ? await Project.findOne({ _id: file.projectId, archived: false }, { name: 1 }).lean() : null;
+        if (file.mode === "statuses" && !project) throw new AssistantError("Choose an available project.");
+        const result = await analyzeFile(file, AbortSignal.any([request.signal, AbortSignal.timeout(50_000)]));
+        await verifyAssistantIdentity(identity);
+        const fileMessage = redactSecrets(`${message}\nAttachment: ${file.name}`);
+        const turn = await withMutationTransaction(async () => {
+          let command = pending;
+          let text = result.summary || "The file contains no readable task information.";
+          if (project) {
+            const projectId = String(project._id);
+            const { updates, skipped } = matchFileTasks(result.findings, await projectCandidates(projectId));
+            if (updates.length) {
+              command = await commands.prepare(conversation.id, "applyTaskStatuses", { projectId, updates }, true);
+              text = `Review ${updates.length} proposed status change${updates.length === 1 ? "" : "s"} for ${project.name} below.`;
+            } else {
+              text = `No status changes proposed for ${project.name}.`;
+              if (!result.findings.length && result.summary) text += `\n${result.summary}`;
+            }
+            if (skipped.length) text += "\n\nSkipped\n" + skipped.map(line => "• " + line).join("\n");
+          }
+          const reply: AssistantReply = { text: redactSecrets(text).slice(0, 12000), handoffs: [] };
+          await saveReply(identity, conversation.id, conversation.leaseId, fileMessage, reply);
+          return { id: conversation.id, messages: [...conversation.messages, { role: "user", text: fileMessage, handoffs: [] }, { role: "assistant", ...reply }], command };
+        });
+        saved = true;
+        return json(turn);
+      }
       const queued = conversation.messages.findLast(entry => entry.role === "assistant")?.nextSteps;
       if (explicitDecision && (!pending || ["cancelled", "stale", "needs_input"].includes(pending.status))) {
         const reply: AssistantReply = { ...(!/^(cancel|never mind)/i.test(message) && queued?.length ? { nextSteps: queued } : {}), text: pending && !/^(cancel|never mind)/i.test(message) ? "There is no ready action to confirm. Reply with the missing or corrected details first." : "There is nothing to confirm or cancel. Tell me what you would like to do next.", handoffs: [] };

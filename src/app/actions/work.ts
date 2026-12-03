@@ -9,7 +9,7 @@ import { dependencySchema } from "@/lib/validation";
 import type { CommitInput } from "@/lib/domain/submission";
 import type { DepAction } from "@/lib/domain/dependencies";
 import type { Status } from "@/lib/domain/workflow";
-import { withItemPlanning } from "@/server/planning-transaction";
+import { withDependencyPlanning, withItemPlanning } from "@/server/planning-transaction";
 
 const ctx = async (allowReadOnly = false) => {
   await connectDb();
@@ -36,6 +36,10 @@ export async function confirmTimerAction(itemId: string, stillWorking = true) {
   return run(async () => done(await work.confirmTimer(await ctx(), itemId, stillWorking)));
 }
 
+export async function markPartialAction(itemId: string) {
+  return run(async () => done(await withItemPlanning(itemId, async () => work.markPartial(await ctx(), itemId))));
+}
+
 export async function completeAction(itemId: string, input: { commits: CommitInput[]; fixDescription?: string; note?: string; qaReady: boolean; branch?: string }) {
   return run(async () => done(await withItemPlanning(itemId, async () => work.completeWork(await ctx(), itemId, input))));
 }
@@ -48,16 +52,20 @@ export async function finishTestingAction(itemId: string) {
   return run(async () => done(await withItemPlanning(itemId, async () => work.finishTesting(await ctx(), itemId))));
 }
 
-export async function raiseDependencyAction(itemId: string, input: { providerId: string; description: string; neededBy?: string; keepWorking: boolean }) {
+export async function raiseDependencyAction(itemId: string, input: { providerId?: string; externalProviderName?: string; description: string; neededBy?: string; keepWorking: boolean }) {
   return run(async () => {
     const v = dependencySchema.parse(input);
-    await work.raiseDependency(await ctx(), itemId, { ...v, neededBy: v.neededBy ? new Date(`${v.neededBy}T12:00:00Z`) : null });
+    const user = await ctx();
+    await withItemPlanning(itemId, () => work.raiseDependency(user, itemId, { ...v, neededBy: v.neededBy ? new Date(`${v.neededBy}T12:00:00Z`) : null }));
     return done(undefined);
   });
 }
 
 export async function dependencyAction(depId: string, action: DepAction, note?: string) {
-  return run(async () => done(await work.actOnDependency(await ctx(), depId, action, note)));
+  return run(async () => {
+    const user = await ctx();
+    return done(await withDependencyPlanning(depId, () => work.actOnDependency(user, depId, action, note)));
+  });
 }
 
 export async function overrideStatusAction(itemId: string, status: Status, reason: string) {

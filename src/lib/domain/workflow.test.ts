@@ -15,6 +15,13 @@ describe("transition", () => {
     expect(transition("in_progress", { type: "complete", qaReady: true })).toEqual(ok("ready_for_qa"));
     expect(transition("paused", { type: "complete", qaReady: false })).toEqual(ok("done"));
   });
+  it("keeps partial work unfinished, resumable and eligible for submission", () => {
+    expect(transition("in_progress", { type: "partial" })).toEqual(ok("partial"));
+    expect(isFinished("partial")).toBe(false);
+    expect(transition("partial", { type: "start" })).toEqual(ok("in_progress"));
+    expect(transition("partial", { type: "complete", qaReady: true })).toEqual(ok("ready_for_qa"));
+    expect(deriveParentStatus(["partial", "todo"])).toBe("partial");
+  });
   it("WF-4..6 QA loop", () => {
     expect(transition("ready_for_qa", { type: "startQa" })).toEqual(ok("in_qa"));
     expect(transition("in_qa", { type: "qaPass" })).toEqual(ok("ready_for_prod"));
@@ -53,17 +60,17 @@ describe("deriveParentStatus (WF-10)", () => {
   });
   it("is In Progress when any subtask is being worked on", () => {
     expect(deriveParentStatus(["todo", "in_progress", "blocked"])).toBe("in_progress");
-    expect(deriveParentStatus(["done", "in_qa"])).toBe("in_progress");
+    expect(deriveParentStatus(["done", "in_qa"])).toBe("partial");
   });
   it("surfaces Blocked and QA Failed when nothing is moving", () => {
     expect(deriveParentStatus(["todo", "blocked"])).toBe("blocked");
-    expect(deriveParentStatus(["done", "qa_failed"])).toBe("qa_failed");
+    expect(deriveParentStatus(["done", "qa_failed"])).toBe("partial");
   });
-  it("is Ready for QA when the rest is done", () => {
-    expect(deriveParentStatus(["done", "ready_for_qa"])).toBe("ready_for_qa");
+  it("is Partial until the remaining subtask finishes QA", () => {
+    expect(deriveParentStatus(["done", "ready_for_qa"])).toBe("partial");
   });
-  it("is In Progress for a partly done mix", () => {
-    expect(deriveParentStatus(["done", "todo"])).toBe("in_progress");
+  it("is Partial for a partly done mix", () => {
+    expect(deriveParentStatus(["done", "todo"])).toBe("partial");
   });
 });
 
@@ -85,7 +92,7 @@ describe("Ready for prod (QA issue lists)", () => {
   it("parents finish as Ready for prod when any subtask went through QA", () => {
     expect(deriveParentStatus(["done", "ready_for_prod"])).toBe("ready_for_prod");
     expect(deriveParentStatus(["done", "done"])).toBe("done");
-    expect(deriveParentStatus(["ready_for_prod", "todo"])).toBe("in_progress");
+    expect(deriveParentStatus(["ready_for_prod", "todo"])).toBe("partial");
   });
 });
 
@@ -93,7 +100,7 @@ describe("deriveParentStatus paused (BUG-68)", () => {
   it("shows Paused when the only active-ish subtask is paused", async () => {
     const { deriveParentStatus } = await import("./workflow");
     expect(deriveParentStatus(["paused"])).toBe("paused");
-    expect(deriveParentStatus(["paused", "todo", "done"])).toBe("paused");
+    expect(deriveParentStatus(["paused", "todo", "done"])).toBe("partial");
     expect(deriveParentStatus(["paused", "in_progress"])).toBe("in_progress");
     expect(deriveParentStatus(["paused", "ready_for_qa"])).toBe("in_progress");
   });

@@ -119,7 +119,7 @@ async function metricsForUsers(userIds: string[], from: string, to: string) {
       items,
       deps: deps.map((d) => ({
         requesterId: d.requesterId.toString(),
-        providerId: d.providerId.toString(),
+        providerId: d.providerId?.toString() ?? null,
         keepWorking: d.keepWorking,
         createdAt: (d.createdAt as Date).getTime(),
         ackAt: at(d.events, "acknowledged"),

@@ -11,7 +11,7 @@ it("uses server configuration, bounded output, no retries, and Responses without
   m.invoke.mockResolvedValue(new AIMessage({ content: "hello", tool_calls: [] }));
   const signal = AbortSignal.timeout(1000);
   expect(await createAssistantModel().invoke([{ role: "user", text: "hi" }], signal)).toMatchObject({ text: "hello", calls: [] });
-  expect(m.config).toHaveBeenCalledWith(expect.objectContaining({ model: "configured-model", maxRetries: 0, maxTokens: 1500, useResponsesApi: true, modelKwargs: { store: false } }));
+  expect(m.config).toHaveBeenCalledWith(expect.objectContaining({ model: "configured-model", maxRetries: 0, maxTokens: 4000, useResponsesApi: true, modelKwargs: { store: false } }));
   expect(m.bind).toHaveBeenCalledWith(expect.arrayContaining([expect.objectContaining({ function: expect.objectContaining({ name: "search_team" }) })]), expect.objectContaining({ parallel_tool_calls: false }));
   expect(m.invoke).toHaveBeenCalledWith(expect.any(Array), expect.objectContaining({ signal, callbacks: [] }));
 });

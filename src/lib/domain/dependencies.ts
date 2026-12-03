@@ -9,7 +9,7 @@ export const DEP_LABEL: Record<DepStatus, string> = {
   resolved: "Resolved",
 };
 
-type Dep = { status: DepStatus; requesterId: string; providerId: string };
+type Dep = { status: DepStatus; requesterId: string; providerId: string | null };
 
 const RULES: Record<DepAction, { from: DepStatus[]; to: DepStatus; who: "provider" | "requester" }> = {
   acknowledge: { from: ["open"], to: "acknowledged", who: "provider" },
@@ -23,7 +23,7 @@ const RULES: Record<DepAction, { from: DepStatus[]; to: DepStatus; who: "provide
 /** DEP-3: Open → Acknowledged → Delivered → Resolved (reject → Acknowledged). */
 export function dependencyTransition(dep: Dep, action: DepAction, actorId: string, actorIsAdmin = false) {
   const rule = RULES[action];
-  const owner = rule.who === "provider" ? dep.providerId : dep.requesterId;
+  const owner = rule.who === "provider" ? dep.providerId ?? dep.requesterId : dep.requesterId;
   if (!actorIsAdmin && actorId !== owner) {
     return { ok: false as const, error: `Only the ${rule.who} can ${action} this dependency.` };
   }

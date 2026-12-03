@@ -5,6 +5,7 @@ import { STATUS_LABEL, type Status } from "@/lib/domain/workflow";
 const STATUS_STYLE: Record<Status, string> = {
   todo: "bg-muted text-muted-foreground",
   in_progress: "bg-primary/10 text-primary",
+  partial: "bg-amber-500/15 text-amber-800 dark:text-amber-300",
   paused: "bg-warning/15 text-warning-foreground dark:text-warning",
   blocked: "bg-destructive/10 text-destructive",
   ready_for_qa: "bg-violet-500/10 text-violet-700 dark:text-violet-300",
@@ -17,6 +18,7 @@ const STATUS_STYLE: Record<Status, string> = {
 const DOT: Record<Status, string> = {
   todo: "bg-muted-foreground/50",
   in_progress: "bg-primary animate-pulse",
+  partial: "bg-amber-500",
   paused: "bg-warning",
   blocked: "bg-destructive",
   ready_for_qa: "bg-violet-500",

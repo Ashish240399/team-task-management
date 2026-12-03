@@ -68,6 +68,10 @@ export const workOperations: OperationDefinition[] = [
     execute: ({ reason, itemId }) => work.pauseTimerAction(reason, itemId),
   }),
   defineOperation({
+    id: "markPartialAction", title: "Mark task partially complete", schema: itemTarget,
+    execute: ({ itemId }) => work.markPartialAction(itemId),
+  }),
+  defineOperation({
     id: "completeAction", title: "Submit completed work",
     schema: itemTarget.extend({
       commits: z.array(z.object({ url: commitUrl, description: requiredNote }).strict()).default([]).describe("Optional commit links. Leave empty when the completed work has no commits."),
@@ -84,7 +88,7 @@ export const workOperations: OperationDefinition[] = [
     execute: ({ itemId }) => work.finishTestingAction(itemId),
   }),
   defineOperation({
-    id: "raiseDependencyAction", title: "Raise dependency", schema: dependencySchema.extend({ itemId: id }).strict(),
+    id: "raiseDependencyAction", title: "Raise dependency", schema: dependencySchema.safeExtend({ itemId: id }).strict(),
     execute: ({ itemId, ...input }) => work.raiseDependencyAction(itemId, input),
   }),
   defineOperation({

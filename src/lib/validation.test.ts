@@ -61,6 +61,12 @@ describe("dateChangeSchema (PRJ-3)", () => {
 });
 
 describe("dependencySchema (DEP-1)", () => {
+  it("accepts exactly one contact and trims the external name", () => {
+    const external = { description: "API", externalProviderName: "  Priya (DevOps)  " };
+    expect(dependencySchema.parse(external).externalProviderName).toBe("Priya (DevOps)");
+    expect(dependencySchema.safeParse({ ...external, providerId: "64b7f0c2a1b2c3d4e5f60718" }).success).toBe(false);
+    expect(dependencySchema.safeParse({ ...external, externalProviderName: " " }).success).toBe(false);
+  });
   it("needs a person and a description", () => {
     expect(dependencySchema.safeParse({ providerId: "", description: "API", keepWorking: false }).success).toBe(false);
     expect(dependencySchema.safeParse({ providerId: "64b7f0c2a1b2c3d4e5f60718", description: "", keepWorking: false }).success).toBe(false);

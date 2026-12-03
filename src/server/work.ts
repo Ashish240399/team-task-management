@@ -361,6 +361,20 @@ export async function pauseTimer(user: CurrentUser, reason?: string, itemId?: st
 
 // ── submissions & QA ───────────────────────────────────
 
+export async function markPartial(user: CurrentUser, itemId: string) {
+  const item = await loadItem(itemId);
+  await assertCanViewItem(user, item);
+  await assertExecution(item);
+  if (!canWorkOnItem(user, { assigneeId: item.assigneeId?.toString() })) throw new UserError("Only the assignee can mark this task partial.");
+  if (await hasSubtasks(item._id)) throw new UserError("Update the individual subtasks of this task.");
+  const before = item.status;
+  const next = apply(item, { type: "partial" });
+  await closeItemTimers(item, await TimeLog.find(runningWorkTimers(item._id)));
+  await setStatus(item, next);
+  await activity(item.id, user.id, "marked the task partially complete");
+  await audit(user.id, "workItem", item.id, "mark_partial", { status: before }, { status: next });
+}
+
 export async function completeWork(
   user: CurrentUser,
   itemId: string,
@@ -516,14 +530,15 @@ export async function finishTesting(user: CurrentUser, itemId: string) {
 
 // ── dependencies ───────────────────────────────────────
 
-export async function raiseDependency(user: CurrentUser, itemId: string, input: { providerId: string; description: string; neededBy?: Date | null; keepWorking: boolean }) {
+export async function raiseDependency(user: CurrentUser, itemId: string, input: { providerId?: string; externalProviderName?: string; description: string; neededBy?: Date | null; keepWorking: boolean }) {
   const item = await loadItem(itemId);
   const project = await assertCanView(user, item.projectId);
   if (item.isProposed) throw new UserError("Wait for admin approval before raising dependencies on this task.");
   if (!canWorkOnItem(user, { assigneeId: item.assigneeId?.toString() })) throw new UserError("You can only raise dependencies on your own items.");
   if (input.providerId === user.id) throw new UserError("Pick someone other than yourself.");
-  if (!(project.memberIds ?? []).some((m: Types.ObjectId) => m.equals(input.providerId))) throw new UserError("That person isn't on this project.");
-  const provider = await User.findById(input.providerId, { name: 1, roles: 1 }).lean();
+  if (input.providerId && !(project.memberIds ?? []).some((m: Types.ObjectId) => m.equals(input.providerId))) throw new UserError("That person isn't on this project.");
+  const provider = input.providerId ? await User.findById(input.providerId, { name: 1, roles: 1 }).lean() : null;
+  if (input.providerId && !provider) throw new UserError("That teammate no longer exists.");
   if (provider && isReadOnly({ roles: provider.roles ?? [] })) throw new UserError("Product Managers are read-only. Choose a teammate who can deliver this dependency.");
 
   const dep = await Dependency.create({
@@ -531,17 +546,18 @@ export async function raiseDependency(user: CurrentUser, itemId: string, input: 
     projectId: item.projectId,
     requesterId: user.id,
     providerId: input.providerId,
+    externalProviderName: input.externalProviderName,
     description: input.description.trim(),
     neededBy: input.neededBy ?? null,
     keepWorking: input.keepWorking,
     events: [{ status: "open", by: user.id, at: new Date() }],
   });
-  if (!input.keepWorking && ["todo", "in_progress", "paused"].includes(item.status)) {
+  if (!input.keepWorking && ["todo", "in_progress", "partial", "paused"].includes(item.status)) {
     await closeItemTimers(item, await TimeLog.find(runningWorkTimers(item._id)), "Other");
     await setStatus(item, "blocked");
   }
-  await activity(item.id, user.id, `raised a dependency on ${provider?.name}: "${dep.description}"`);
-  await notify([input.providerId], { type: "dependency_raised", text: `${user.name} needs something from you: "${dep.description}"`, href: itemHref(item) });
+  await activity(item.id, user.id, `raised a dependency on ${provider?.name ?? input.externalProviderName}: "${dep.description}"`);
+  if (input.providerId) await notify([input.providerId], { type: "dependency_raised", text: `${user.name} needs something from you: "${dep.description}"`, href: itemHref(item) });
   return dep;
 }
 
@@ -550,7 +566,7 @@ export async function actOnDependency(user: CurrentUser, depId: string, action: 
   if (!dep) throw new UserError("That dependency no longer exists.");
   await assertCanView(user, dep.projectId);
   const r = dependencyTransition(
-    { status: dep.status as never, requesterId: dep.requesterId.toString(), providerId: dep.providerId.toString() },
+    { status: dep.status as never, requesterId: dep.requesterId.toString(), providerId: dep.providerId?.toString() ?? null },
     action,
     user.id,
     user.isAdmin,
@@ -571,10 +587,11 @@ export async function actOnDependency(user: CurrentUser, depId: string, action: 
   const item = await WorkItem.findById(dep.workItemId);
   if (!item) return;
   const href = itemHref(item);
-  if (action === "deliver") await notify([dep.requesterId.toString()], { type: "dependency_delivered", text: `${user.name} delivered: "${note}". Please confirm.`, href });
-  if (action === "acknowledge") await notify([dep.requesterId.toString()], { type: "dependency_ack", text: `${user.name} is on it: "${dep.description}"`, href });
-  if (action === "reject") await notify([dep.providerId.toString()], { type: "dependency_rejected", text: `${user.name} says it's not done yet: "${note}"`, href });
-  if (action === "withdraw") await notify([dep.providerId.toString()], { type: "dependency_withdrawn", text: `${user.name} no longer needs: "${dep.description}"`, href }, user.id);
+  const providerName = dep.externalProviderName ?? user.name;
+  if (action === "deliver") await notify([dep.requesterId.toString()], { type: "dependency_delivered", text: `${providerName} delivered: "${note}". Please confirm.`, href }, user.id);
+  if (action === "acknowledge") await notify([dep.requesterId.toString()], { type: "dependency_ack", text: `${providerName} is on it: "${dep.description}"`, href }, user.id);
+  if (action === "reject" && dep.providerId) await notify([dep.providerId.toString()], { type: "dependency_rejected", text: `${user.name} says it's not done yet: "${note}"`, href });
+  if (action === "withdraw" && dep.providerId) await notify([dep.providerId.toString()], { type: "dependency_withdrawn", text: `${user.name} no longer needs: "${dep.description}"`, href }, user.id);
   if (action === "resolve" || action === "withdraw") {
     const stillBlocking = await Dependency.exists({ workItemId: item._id, status: { $ne: "resolved" }, keepWorking: false });
     if (!stillBlocking && item.status === "blocked") {
@@ -591,8 +608,12 @@ export async function overrideStatus(user: CurrentUser, itemId: string, status: 
   if (!user.isAdmin) throw new UserError("Only the admin can override a status.");
   if (!reason.trim()) throw new UserError("Give a reason for the override.");
   const item = await loadItem(itemId);
-  if (["in_progress", "ready_for_qa", "in_qa", "qa_failed", "done", "ready_for_prod"].includes(status)) await assertExecution(item);
+  if (["in_progress", "partial", "ready_for_qa", "in_qa", "qa_failed", "done", "ready_for_prod"].includes(status)) await assertExecution(item);
   const before = item.status;
+  if (before !== status) {
+    const incompatibleKind = status === "in_qa" ? { $ne: "qa" } : status === "in_progress" ? "qa" : undefined;
+    await closeItemTimers(item, await TimeLog.find({ workItemId: item._id, source: "timer", endedAt: null, ...(incompatibleKind ? { kind: incompatibleKind } : {}) }));
+  }
   await setStatus(item, status);
   await audit(user.id, "workItem", item.id, "status_override", { status: before }, { status, reason });
   await activity(item.id, user.id, `changed status ${STATUS_LABEL[before as Status]} → ${STATUS_LABEL[status]} (${reason})`);

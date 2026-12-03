@@ -21,6 +21,7 @@ const COLUMNS: { id: string; title: string; statuses: Status[]; target: Status }
   { id: "todo", title: "To Do", statuses: ["todo"], target: "todo" },
   // BUG-51: the column says it holds paused work; dropping here pauses (In Progress needs a running timer).
   { id: "progress", title: "In Progress / Paused", statuses: ["in_progress", "paused", "qa_failed"], target: "paused" },
+  { id: "partial", title: "Partial", statuses: ["partial"], target: "partial" },
   { id: "blocked", title: "Blocked", statuses: ["blocked"], target: "blocked" },
   { id: "qa", title: "QA", statuses: ["ready_for_qa", "in_qa"], target: "ready_for_qa" },
   { id: "done", title: "Ready for prod / Done", statuses: ["ready_for_prod", "done"], target: "ready_for_prod" },
@@ -43,8 +44,8 @@ export function ProjectBoard({ items, memberName, canDrag }: { items: ItemRow[];
   return (
     <>
       <DndContext sensors={sensors} onDragEnd={onDragEnd}>
-        {/* BUG-24: readable columns that scroll sideways until there's room for all five. */}
-        <div className="-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-2 md:mx-0 md:px-0 2xl:grid 2xl:grid-cols-5">
+        {/* BUG-24: readable columns that scroll sideways until there's room for all six. */}
+        <div className="-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-2 md:mx-0 md:px-0 2xl:grid 2xl:grid-cols-6">
           {COLUMNS.map((col) => (
             <Column key={col.id} id={col.id} title={col.title} count={items.filter((i) => col.statuses.includes(i.status)).length}>
               {items.filter((i) => col.statuses.includes(i.status)).map((i) => <BoardCard key={i.id} i={i} memberName={memberName} canDrag={canDrag} />)}
