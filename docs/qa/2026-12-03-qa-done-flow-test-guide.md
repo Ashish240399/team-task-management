@@ -10,7 +10,7 @@ Plan: `docs/superpowers/plans/2026-12-03-qa-done-button.md`
 |---|---|
 | Issue button **Verify**, status **Verified** | Issue button **Done**, status **Done** (database value is still `verified`) |
 | QA had to click **Finish testing** after verifying | Clicking **Done** on the last outstanding issue passes the task automatically: **Ready for prod**, QA timer closed, QA hours recorded, developer + admins notified |
-| **Finish testing** button on the task | **Done** when there are no open issues · **Send back to developer** when issues are open · neither while fixes still wait for retest |
+| **Finish testing** button on the task | **Done** when there are no open issues · **Send back to developer** when issues are open · neither while any fix still waits for retest |
 | QA could only log issues while testing (or on Ready for prod) | QA can also log **extra issues on a task they already sent back** (QA failed, or while the developer is reworking it) |
 
 ## Accounts you need
@@ -51,7 +51,7 @@ Use a fresh task in an **Active** project/sprint for each scenario.
 5. Click **Done** on issue #6. Expected: toast "Done — task is Ready for prod ✅", task **Ready for prod**, QA timer closed, QA history shows a pass for submission #2.
 
 ## Scenario 5 — Mixed outcomes
-- Mark one fixed issue **Reopen** (with a reason) and the rest **Done** → task stays **In QA**; header shows **Send back to developer**.
+- Mark one fixed issue **Reopen** (with a reason) and the rest **Done** → task stays **In QA**; header shows **Send back to developer**. (While any fix still waits for retest, neither Done nor Send back is shown — retest those first.)
 - Mark the last remaining issue **Not a bug** → task does **not** auto-pass; header shows **Done**; clicking it passes the task.
 - The person who marked an issue fixed (e.g. an admin who is also QA) does **not** see **Done** on that issue.
 

@@ -58,7 +58,9 @@ describe("QA Done / Send back to developer", () => {
   });
   it("open issues → Send back to developer", () => {
     expect(availableActions(qaItem, can, true, { unresolved: 2, awaitingRetest: 0 })).toEqual(["logIssue", "sendBack", "pause"]);
-    expect(availableActions(qaItem, can, true, { unresolved: 1, awaitingRetest: 1 })).toEqual(["logIssue", "sendBack", "pause"]);
+  });
+  it("open issues plus fixes awaiting retest → retest first, no Send back yet", () => {
+    expect(availableActions(qaItem, can, true, { unresolved: 1, awaitingRetest: 1 })).toEqual(["logIssue", "pause"]);
   });
   it("only retests left → neither (QA marks those issues Done or Reopen)", () => {
     expect(availableActions(qaItem, can, true, { unresolved: 0, awaitingRetest: 1 })).toEqual(["logIssue", "pause"]);

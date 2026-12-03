@@ -16,7 +16,7 @@ export function availableActions(
   const s = item.status;
   if (can.recordQa && s === "in_qa") {
     if (!runningHere) return ["resumeQa"];
-    const finish: ItemActionKind[] = issues.unresolved ? ["sendBack"] : issues.awaitingRetest ? [] : ["qaDone"];
+    const finish: ItemActionKind[] = issues.awaitingRetest ? [] : issues.unresolved ? ["sendBack"] : ["qaDone"];
     return ["logIssue", ...finish, "pause"];
   }
   if (can.qa && ["ready_for_qa", "ready_for_prod", "done"].includes(s)) out.push("startQa");
