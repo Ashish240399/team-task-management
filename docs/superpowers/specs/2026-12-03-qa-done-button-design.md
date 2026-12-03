@@ -17,6 +17,13 @@ that says "this is done" and lets the task move on to Ready for prod by itself.
 4. When QA has logged issues that are still open/reopened, the task header shows
    **Send back to developer** instead. QA logs every issue, clicks it once; the timer stops and the
    developer gets the task back as **QA failed** with the full list (today's failing Finish testing).
+6. **QA can log extra issues on a task they already sent back** (user decision, 2026-12-03). Example:
+   QA logs 4 issues, sends back, later finds 2 more — they can log those straight away without waiting
+   for the next round. Allowed while the task is `qa_failed`, or in rework (`in_progress` / `paused` /
+   `partial` with `qaCycles > 0`), for the QA who tested it (`item.qaUserId`) or an admin, who must
+   still pass `canQaItem` (not their own work). No QA timer is required (none is running then), so these
+   minutes aren't counted as QA time. The developer is notified at once; the existing resubmit gate
+   already blocks resubmitting until all issues are fixed. The task's status does not change.
 5. The **Finish testing** button goes away. The Assistant's "Finish QA" operation keeps working and is
    relabelled to match.
 

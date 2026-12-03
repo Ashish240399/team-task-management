@@ -79,3 +79,23 @@
 - [ ] **Step 2: Implement.** Button text `Done`. `onAction` toast for verify: `(r) => r?.passed ? "Done — task is Ready for prod ✅" : "Done ✅"` (go() already accepts a function message). Assistant: operation title "Finish QA (Done / Send back to developer)", capability label "Finish QA (Done / Send back)", issue action description mentions verify = Done.
 - [ ] **Step 3:** `npm test && npm run typecheck && npm run lint` → all PASS (fix any remaining tests asserting old copy).
 - [ ] **Step 4: Commit** `feat: rename Verify to Done in the issue sheet and Assistant`.
+
+### Task 4: QA logs extra issues after sending back
+
+**Files:**
+- Modify: `src/lib/domain/issues.ts` (new pure helper), `src/server/issues.ts` (`createIssue`), `src/server/queries.ts:518` (`can.logIssue`)
+- Test: `src/lib/domain/issues.test.ts`, `src/server/issues-qa.test.ts`
+
+**Interfaces:**
+- Produces: `canLogAfterSendBack(item: { status: string; qaCycles: number }): boolean` in `src/lib/domain/issues.ts` — true when `status === "qa_failed"`, or `qaCycles > 0 && ["in_progress","paused","partial"].includes(status)`.
+
+- [ ] **Step 1: Failing tests.**
+  - `issues.test.ts`: `canLogAfterSendBack` true for `{qa_failed,0}`, `{in_progress,1}`, `{paused,1}`, `{partial,1}`; false for `{in_progress,0}`, `{in_qa,1}`, `{ready_for_qa,1}`, `{done,1}`.
+  - `issues-qa.test.ts` (add `Issue.findOne`/`Issue.create` to the models mock as needed):
+    - `"the tester can log an extra issue on a task they sent back"` — item `qa_failed`, `qaUserId` = qa → resolves; `m.timer` NOT called; `m.setStatus` not called; `m.notify` called with the assignee.
+    - `"another QA can't log on a task someone else sent back"` — `qaUserId` = other id → rejects.
+    - `"can't log on a first-time in-progress task"` — `in_progress`, `qaCycles: 0` → rejects with existing "Log issues while testing" message.
+- [ ] **Step 2:** run both test files → FAIL.
+- [ ] **Step 3: Implement.** In `createIssue`, compute `const sentBack = canLogAfterSendBack(item)`. Allowed statuses become `in_qa`, `ready_for_prod`, or `sentBack`. When `sentBack`: require `user.isAdmin || item.qaUserId?.equals(user.id)` (error "Only the person who tested this task can add issues to it.") and skip `assertActiveQaTimer`; otherwise behaviour unchanged. Notification text for sentBack: `Another issue on “${title}”: #${n} ${title}` (type `issue`). In `queries.ts`, `logIssue` = existing condition `|| (!row.executionBlockedReason && canLogAfterSendBack(item) && canQaItem(user, qaSubj) && (user.isAdmin || item.qaUserId?.toString() === user.id))`. Confirm the issue sheet shows its "Log issue" button from `can.logIssue` alone (it does today: `issue-sheet.tsx:54`).
+- [ ] **Step 4:** rerun → PASS; then `npm test && npm run typecheck && npm run lint`.
+- [ ] **Step 5: Commit** `feat: QA can log extra issues after sending a task back`.
