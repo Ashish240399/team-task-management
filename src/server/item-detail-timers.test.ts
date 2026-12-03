@@ -27,7 +27,7 @@ const tester = { id: String(testerId), roles: ["qa"], isQa: true, isAdmin: false
 beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-11-30T17:30:00Z")); m.confirmed = false; });
 afterEach(() => vi.useRealTimers());
 
-it.each([false, true])("allows QA issue actions only while the late timer is confirmed: %s", async confirmed => {
+it.each([false, true])("lets QA record individual issue results independently of the late timer confirmation (%s)", async confirmed => {
   m.confirmed = confirmed;
-  expect((await itemDetail(tester, String(itemId))).can).toMatchObject({ logIssue: confirmed, qaIssues: confirmed });
+  expect((await itemDetail(tester, String(itemId))).can).toMatchObject({ logIssue: true, qaIssues: true });
 });

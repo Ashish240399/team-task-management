@@ -11,8 +11,8 @@ import { rollupSchedule } from "@/lib/domain/sprints";
 import { closeSegment, eveningCheckIn, timerSnapshot } from "@/lib/domain/timer";
 import { workDateOf } from "@/lib/domain/time";
 import { crossedThresholds } from "@/lib/domain/workload";
-import { failSummary, finishTestingGate, qaSkipGate, resubmitGate, type IssueStatus } from "@/lib/domain/issues";
-import { validateSubmission, type CommitInput } from "@/lib/domain/submission";
+import { failSummary, finishTestingGate, fixSummary, qaSkipGate, resubmitGate, type IssueStatus } from "@/lib/domain/issues";
+import { validateSubmission, type CommitInput, type ValidCommit } from "@/lib/domain/submission";
 import { dependencyTransition, type DepAction } from "@/lib/domain/dependencies";
 import { shortSha } from "@/lib/domain/commits";
 import { parseBranch } from "@/lib/domain/branch";
@@ -404,33 +404,11 @@ export async function completeWork(
   const v = validateSubmission({ number, commits: input.commits, fixDescription: input.fixDescription, usedCommitIds: prev.flatMap((s) => s.commits.map((c: { commitId?: string | null }) => c.commitId ?? "")) });
   if (!v.ok) throw new UserError(v.errors.join(" · "));
 
-  await closeItemTimers(item, await TimeLog.find(runningWorkTimers(item._id)));
-
-  const logs = await TimeLog.find({ workItemId: item._id, submissionNumber: number, kind: { $ne: "qa" }, approvalStatus: "approved" }, { durationMin: 1 }).lean();
-  const devHours = logs.reduce((s, l) => s + l.durationMin, 0) / 60;
-
-  await Submission.create({
-    workItemId: item._id,
-    projectId: item.projectId,
-    number,
-    developerId: user.id,
-    commits: v.commits,
-    fixDescription: input.fixDescription?.trim() || null,
-    note: input.note?.trim() || null,
-    devHoursSinceLast: Math.round(devHours * 100) / 100,
-    submittedAt: new Date(),
-    qaRequired: input.qaReady,
-    qa: { result: input.qaReady ? "pending" : "not_required" },
-  });
-  item.submissionCount = number;
-  const statusBefore = item.status;
-  await setStatus(item, next);
-  await audit(user.id, "submission", item.id, "submit", { status: statusBefore }, { status: next, number, qaRequired: input.qaReady, commits: v.commits.map((c) => shortSha(c.commitId)) });
+  await recordSubmission(user, item, next, { ...input, commits: v.commits });
   if (item.branch !== branchBefore) {
     await activity(item.id, user.id, `set the branch to ${item.branch}`);
     await audit(user.id, "workItem", item.id, "set_branch", { branch: branchBefore }, { branch: item.branch });
   }
-  await activity(item.id, user.id, `submitted #${number}${v.commits.length ? ` (${v.commits.map((c) => shortSha(c.commitId)).join(", ")})` : ""}${input.qaReady ? " — ready for QA" : " — no QA needed"}`);
 
   if (input.qaReady) {
     const project = await Project.findById(item.projectId, { memberIds: 1, name: 1 }).lean();
@@ -446,6 +424,51 @@ export async function completeWork(
     }
   }
   return { noQaTester: false };
+}
+
+async function recordSubmission(
+  user: CurrentUser,
+  item: InstanceType<typeof WorkItem>,
+  next: Status,
+  input: { commits: ValidCommit[]; fixDescription?: string; note?: string; qaReady: boolean },
+) {
+  const number = item.submissionCount + 1;
+  await closeItemTimers(item, await TimeLog.find(runningWorkTimers(item._id)));
+
+  const logs = await TimeLog.find({ workItemId: item._id, submissionNumber: number, kind: { $ne: "qa" }, approvalStatus: "approved" }, { durationMin: 1 }).lean();
+  const devHours = logs.reduce((s, l) => s + l.durationMin, 0) / 60;
+
+  await Submission.create({
+    workItemId: item._id,
+    projectId: item.projectId,
+    number,
+    developerId: user.id,
+    commits: input.commits,
+    fixDescription: input.fixDescription?.trim() || null,
+    note: input.note?.trim() || null,
+    devHoursSinceLast: Math.round(devHours * 100) / 100,
+    submittedAt: new Date(),
+    qaRequired: input.qaReady,
+    qa: { result: input.qaReady ? "pending" : "not_required" },
+  });
+  item.submissionCount = number;
+  const statusBefore = item.status;
+  await setStatus(item, next);
+  await audit(user.id, "submission", item.id, "submit", { status: statusBefore }, { status: next, number, qaRequired: input.qaReady, commits: input.commits.map((c) => shortSha(c.commitId)) });
+  await activity(item.id, user.id, `submitted #${number}${input.commits.length ? ` (${input.commits.map((c) => shortSha(c.commitId)).join(", ")})` : ""}${input.qaReady ? " — ready for QA" : " — no QA needed"}`);
+}
+
+/** Resubmit returned work after the last outstanding fix. Individual fixes can be retested earlier. */
+export async function submitFixedIssues(user: CurrentUser, item: InstanceType<typeof WorkItem>) {
+  const issues = await Issue.find({ workItemId: item._id }, { number: 1, title: 1, status: 1, events: 1 }).sort({ number: 1 }).lean();
+  if (!resubmitGate(issues.map((issue) => issue.status as IssueStatus)).ok) return;
+  const fixDescription = fixSummary(issues.map((issue) => ({
+    number: issue.number, title: issue.title, status: issue.status as IssueStatus,
+    lastFixComment: [...issue.events].reverse().find((event) => event.status === "fixed")?.comment ?? undefined,
+  })));
+  // Start Rework normally counts this cycle. A direct fix has no developer timer.
+  if (item.status === "qa_failed") item.qaCycles += 1;
+  await recordSubmission(user, item, "ready_for_qa", { commits: [], fixDescription, qaReady: true });
 }
 
 /** BUG-41: people newly added to a project hear about items already waiting for QA there. */
@@ -482,12 +505,18 @@ export async function startQa(user: CurrentUser, itemId: string, _confirmSwitch 
   return { needsConfirm: false as const };
 }
 
-/** Testing mutations require this tester's live timer for the current submission. */
-export async function assertActiveQaTimer(user: CurrentUser, item: { _id: Types.ObjectId; status: string; submissionCount: number; qaUserId?: Types.ObjectId | null }) {
+type QaTimerItem = { _id: Types.ObjectId; status: string; submissionCount: number; qaUserId?: Types.ObjectId | null };
+
+export async function activeQaTimer(user: CurrentUser, item: QaTimerItem) {
+  if (item.status !== "in_qa" || (!user.isAdmin && !item.qaUserId?.equals(user.id))) return null;
   const running = await getRunningLog(user.id, String(item._id));
-  if (item.status !== "in_qa" || (!user.isAdmin && !item.qaUserId?.equals(user.id)) || !running || running.kind !== "qa" || !running.workItemId.equals(item._id) || running.submissionNumber !== item.submissionCount) {
-    throw new UserError("Start or resume the QA timer on this task before recording testing results or issues.");
-  }
+  return running?.kind === "qa" && running.workItemId.equals(item._id) && running.submissionNumber === item.submissionCount ? running : null;
+}
+
+/** Finishing a full testing round requires its assigned tester's live timer. */
+export async function assertActiveQaTimer(user: CurrentUser, item: QaTimerItem) {
+  const running = await activeQaTimer(user, item);
+  if (!running) throw new UserError("Start or resume the QA timer on this task before finishing the testing round.");
   return running;
 }
 
@@ -502,9 +531,22 @@ export async function finishTesting(user: CurrentUser, itemId: string) {
   const issues = await Issue.find({ workItemId: item._id }, { number: 1, title: 1, status: 1 }).sort({ number: 1 }).lean();
   const gate = finishTestingGate(issues.map((i) => i.status as IssueStatus));
   if (!gate.ok) throw new UserError(gate.error);
-  const result = gate.clean ? "pass" : "fail";
   const reason = gate.clean ? null : failSummary(issues.map((i) => ({ number: i.number, title: i.title, status: i.status as IssueStatus })));
-  const next = apply(item, { type: gate.clean ? "qaPass" : "qaFail" });
+  await recordQaResult(user, item, reason);
+  if (gate.clean) {
+    const admins = (await User.find({ roles: "admin", isActive: true }, { _id: 1 }).lean()).map((a) => a._id.toString());
+    await notify([item.assigneeId?.toString(), ...admins], { type: "qa_passed", text: `“${item.title}” is Ready for prod 🎉`, href: itemHref(item) }, user.id);
+  } else {
+    await notify([item.assigneeId?.toString()], { type: "qa_failed", text: `“${item.title}” needs fixes — ${reason}`, href: itemHref(item) }, user.id);
+  }
+  return { clean: gate.clean };
+}
+
+/** Finish an authorized, active QA round, including when a reopen ends it early. */
+export async function recordQaResult(user: CurrentUser, item: InstanceType<typeof WorkItem>, reason: string | null) {
+  const clean = reason === null;
+  const result = clean ? "pass" : "fail";
+  const next = apply(item, { type: clean ? "qaPass" : "qaFail" });
 
   const round = { workItemId: item._id, kind: "qa", submissionNumber: item.submissionCount };
   await closeItemTimers(item, await TimeLog.find({ ...round, endedAt: null, source: "timer" }));
@@ -517,15 +559,8 @@ export async function finishTesting(user: CurrentUser, itemId: string) {
   );
   const finishBefore = item.status;
   await setStatus(item, next);
-  await audit(user.id, "qa", item.id, gate.clean ? "pass" : "fail", { status: finishBefore }, { status: next, submission: item.submissionCount, reason });
-  await activity(item.id, user.id, gate.clean ? `finished testing #${item.submissionCount} — Ready for prod` : `finished testing #${item.submissionCount} — ${reason}`);
-  if (gate.clean) {
-    const admins = (await User.find({ roles: "admin", isActive: true }, { _id: 1 }).lean()).map((a) => a._id.toString());
-    await notify([item.assigneeId?.toString(), ...admins], { type: "qa_passed", text: `“${item.title}” is Ready for prod 🎉`, href: itemHref(item) }, user.id);
-  } else {
-    await notify([item.assigneeId?.toString()], { type: "qa_failed", text: `“${item.title}” needs fixes — ${reason}`, href: itemHref(item) }, user.id);
-  }
-  return { clean: gate.clean };
+  await audit(user.id, "qa", item.id, clean ? "pass" : "fail", { status: finishBefore }, { status: next, submission: item.submissionCount, reason });
+  await activity(item.id, user.id, clean ? `finished testing #${item.submissionCount} — Ready for prod` : `finished testing #${item.submissionCount} — ${reason}`);
 }
 
 // ── dependencies ───────────────────────────────────────

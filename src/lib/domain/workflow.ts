@@ -73,9 +73,9 @@ function next(from: Status, a: Action): Status | null {
     case "qaPass":
       return from === "in_qa" ? "ready_for_prod" : null;
     case "qaFail":
-      return from === "in_qa" ? "qa_failed" : null;
+      return from === "in_qa" || from === "ready_for_qa" ? "qa_failed" : null;
     case "regression":
-      return from === "ready_for_prod" ? "qa_failed" : null;
+      return isFinished(from) ? "qa_failed" : null;
     case "startRework":
       return from === "qa_failed" ? "in_progress" : null;
   }

@@ -164,10 +164,8 @@ it("runs the timed bug, developer fix, resubmission and QA pass loop", async () 
   expect(m.logCreate).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "qa", submissionNumber: 1, userId: qaId }));
   await createIssue(qa as never, task._id.toString(), { title: "Invalid input crashes", description: "Enter an invalid email", severity: "high" });
   expect(bugs).toHaveLength(1);
-  await expect(actOnIssue(dev as never, bugs[0].id, "fix", "Added validation")).rejects.toThrow(/rework/);
   await stopRunning(qa as never, "Break");
   await expect(finishTesting(qa as never, task._id.toString())).rejects.toThrow(/timer/);
-  await expect(createIssue(qa as never, task._id.toString(), { title: "Another issue", description: "Paused", severity: "low" })).rejects.toThrow(/timer/);
   await startTimer(qa as never, task._id.toString());
   expect(await finishTesting(qa as never, task._id.toString())).toEqual({ clean: false });
   expect(task.status).toBe("qa_failed");
@@ -176,9 +174,9 @@ it("runs the timed bug, developer fix, resubmission and QA pass loop", async () 
   await startTimer(dev as never, task._id.toString());
   await actOnIssue(dev as never, bugs[0].id, "fix", "Added email validation");
   expect(bugs[0].status).toBe("fixed");
-  await completeWork(dev as never, task._id.toString(), { commits: [{ ...commit, url: "https://github.com/acme/web/commit/b1b2c3d4e5" }], fixDescription: "Added email validation", qaReady: true });
+  expect(task.status).toBe("ready_for_qa");
+  expect(task.qaCycles).toBe(1);
   expect(task.submissionCount).toBe(2);
-  await expect(actOnIssue(qa as never, bugs[0].id, "verify")).rejects.toThrow(/timer/);
   await startQa(qa as never, task._id.toString());
   // QA marking the last issue Done passes the round by itself — no separate Finish testing.
   expect(await actOnIssue(qa as never, bugs[0].id, "verify")).toEqual({ passed: true });

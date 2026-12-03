@@ -9,7 +9,7 @@ vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error(
 vi.mock("@/server/queries", () => ({
   adminDashboard: async () => ({ projects: [], people: [], openDeps: [], overEstimate: [], staleDeps: [], needsReview: [], proposed: [], blocked: [], retest: [] }),
   usersAdmin: async () => [], allUsersLite: m.users, dailyWorkReport: m.report,
-  qaHome: async () => ({ inQa: [], queue: [], recentlyFailed: [] }),
+  qaHome: async () => ({ inQa: [], queue: [], retests: [], recentlyFailed: [] }),
 }));
 vi.mock("@/server/insights", () => ({ workloadNext2Weeks: async () => [], personQueues: async () => [], approvals: async () => ({}), settingsPage: async () => ({}), auditLog: async () => ({ entities: [], rows: [], pages: 1 }), scorecard: async () => ({ rows: [], prevFrom: "2026-10-01", prevTo: "2026-10-30" }), timesheet: async () => ({ rows: [] }), metricsFor: async () => ({}), userProfile: async () => ({}) }));
 vi.mock("@/server/work", () => ({ getSettings: async () => ({ timezone: "Asia/Kolkata" }) }));

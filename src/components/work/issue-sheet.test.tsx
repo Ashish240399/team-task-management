@@ -51,7 +51,11 @@ describe("IssueSheet", () => {
     await userEvent.click(within(row).getByRole("button", { name: "Done" }));
     expect(onAction).toHaveBeenCalledWith("i2", "verify", undefined);
     await userEvent.click(within(row).getByRole("button", { name: "Reopen" }));
-    expect(within(row).getByLabelText("What's still wrong?")).toBeInTheDocument();
+    const save = within(row).getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+    await userEvent.type(within(row).getByLabelText("What's still wrong?"), "Toast still missing");
+    await userEvent.click(save);
+    expect(onAction).toHaveBeenCalledWith("i2", "reopen", "Toast still missing");
   });
 
   it("BUG-39 hides Done from whoever marked the issue fixed", () => {

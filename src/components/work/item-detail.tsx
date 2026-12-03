@@ -90,8 +90,13 @@ function DrawerIssues({ d, me, onDone, autoAdd }: { d: Detail; me: string; onDon
       can={{ fixIssues: d.can.fixIssues, qaIssues: d.can.qaIssues, logIssue: d.can.logIssue }}
       busy={key}
       autoAdd={autoAdd}
-      onCreate={(v) => go("create", () => createIssueAction(d.item.id, v), (n) => (d.item.status === "ready_for_prod" ? `Issue #${n} logged — task sent back to the developer` : `Issue #${n} logged`))}
-      onAction={(id, a, c) => go(`${a}:${id}`, () => issueAction(id, a, c), (r) => (a === "verify" && r?.passed ? "Done — task is Ready for prod ✅" : { fix: "Marked fixed — QA will retest", verify: "Done ✅", reopen: "Reopened", notABug: "Closed as not a bug" }[a]))}
+      onCreate={(v) => go("create", () => createIssueAction(d.item.id, v), (n) => (isFinished(d.item.status) ? `Issue #${n} logged — task sent back to the developer` : `Issue #${n} logged`))}
+      onAction={(id, action, comment) => go(`${action}:${id}`, () => issueAction(id, action, comment), (result) => ({
+        fix: "Issue sent to QA for retest",
+        verify: result.passed ? "Done — task is Ready for prod ✅" : "Done ✅",
+        reopen: "Reopened and sent back to the developer",
+        notABug: "Closed as not a bug",
+      })[action])}
       onComment={(id, c) => go(`comment:${id}`, () => issueCommentAction(id, c), "Comment added")}
     />
   );

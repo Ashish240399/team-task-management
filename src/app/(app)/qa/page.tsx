@@ -1,4 +1,5 @@
 import { canViewAll, isReadOnly } from "@/lib/domain/permissions";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { TestTube2 } from "lucide-react";
 import { requireUser } from "@/server/auth";
@@ -20,8 +21,22 @@ export default async function QaPage() {
         <Section title={teamView ? "In testing" : "I’m testing"} count={d.inQa.length}>
           {d.inQa.length ? <ItemList items={d.inQa} me={me.id} mode="testing" readOnly={isReadOnly(me)} /> : <p className="text-sm text-muted-foreground">{teamView ? "No tasks are being tested." : "Nothing in progress. Pick one from the queue below."}</p>}
         </Section>
+        {d.retests.length > 0 && (
+          <Section title="Issues to retest" count={d.retests.length}>
+            <ul className="divide-y rounded-lg border">
+              {d.retests.map(issue => (
+                <li key={issue.id}>
+                  <Link className="block p-3 hover:bg-muted focus-visible:outline-ring" href={`/items/${issue.itemId}?tab=issues#issue-${issue.id}`}>
+                    <span className="block text-sm font-medium">#{issue.number} {issue.title}</span>
+                    <span className="text-xs text-muted-foreground">{issue.itemTitle}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </Section>
+        )}
         <Section title="Ready for QA" count={d.queue.length}>
-          {d.queue.length ? <ItemList items={d.queue} me={me.id} mode="qa" readOnly={isReadOnly(me)} /> : <Empty icon={<TestTube2 className="size-8" />} title="The queue is empty" hint={teamView ? "No tasks are waiting for QA." : "You’ll get a notification when something is ready."} />}
+          {d.queue.length ? <ItemList items={d.queue} me={me.id} mode="qa" readOnly={isReadOnly(me)} /> : <Empty icon={<TestTube2 className="size-8" />} title="No tasks waiting for QA" hint={d.retests.length ? "Individual fixes are listed above." : teamView ? "No tasks are waiting for QA." : "You’ll get a notification when something is ready."} />}
         </Section>
         {d.recentlyFailed.length > 0 && (
           <Section title={teamView ? "Recent QA failures" : "Recently failed by me"} count={d.recentlyFailed.length}>

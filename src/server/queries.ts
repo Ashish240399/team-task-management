@@ -5,7 +5,7 @@ import { FINISHED, deriveParentStatus, isFinished } from "@/lib/domain/workflow"
 import { Types } from "mongoose";
 import { connectDb } from "./db";
 import { Activity, ChangeRequest, Comment, Dependency, Issue, Leave, Notification, Project, Sprint, Submission, TimeCorrection, TimeLog, User, WorkItem } from "./models";
-import { canLogAfterSendBack, issueCounts, type IssueStatus } from "@/lib/domain/issues";
+import { issueCounts, lastFixedBy, type IssueStatus } from "@/lib/domain/issues";
 import { UserError, type CurrentUser } from "./auth";
 import { serialize } from "./serialize";
 import { assertCanView, assertCanViewItem, developerIdsOf, getRunningLogs, getSettings } from "./work";
@@ -315,15 +315,18 @@ export async function qaHome(user: CurrentUser) {
     projectIdsFor(user),
     Submission.find({ ...(!teamView ? { "qa.userId": new Types.ObjectId(user.id) } : {}), "qa.result": "fail" }).sort({ "qa.at": -1 }).limit(10).lean(),
   ]);
-  const [ready, inQa, failedItems] = await Promise.all([
+  const [ready, inQa, failedItems, fixedIssues] = await Promise.all([
     WorkItem.find({ projectId: { $in: projectIds }, status: "ready_for_qa" }).sort({ updatedAt: 1 }).lean(),
     WorkItem.find({ projectId: { $in: projectIds }, status: "in_qa", ...(teamView ? {} : { qaUserId: user.id }) }).lean(),
     WorkItem.find({ _id: { $in: failedSubs.map((s) => s.workItemId) }, projectId: { $in: projectIds } }).lean(),
+    Issue.find({ projectId: { $in: projectIds }, status: "fixed" }, { workItemId: 1, number: 1, title: 1, events: 1 }).sort({ updatedAt: 1 }).lean(),
   ]);
+  const retestItems = fixedIssues.length ? await WorkItem.find({ _id: { $in: fixedIssues.map(issue => issue.workItemId) }, projectId: { $in: projectIds }, isProposed: false }, { title: 1, assigneeId: 1 }).lean() : [];
+  const retestTasks = new Map(retestItems.map(item => [String(item._id), item]));
   const rowsOf = async (docs: Record<string, unknown>[]) => withProjectInfo(await toRows(docs));
   const testerIds = teamView ? inQa.map((item) => item.qaUserId).filter(Boolean) : [];
   const [devs, readyRows, inQaRows, failedRows, testers] = await Promise.all([
-    developerIdsOf([...ready, ...inQa].map((item) => item._id)),
+    developerIdsOf([...ready, ...inQa, ...retestItems].map((item) => item._id)),
     rowsOf(ready), rowsOf(inQa), rowsOf(failedItems),
     testerIds.length ? User.find({ _id: { $in: testerIds } }, { name: 1 }).lean() : [],
   ]);
@@ -332,6 +335,14 @@ export async function qaHome(user: CurrentUser) {
     ...row, canTest: canQaItem(user, { assigneeId: row.assigneeId, developerIds: devs.get(row.id) ?? [] }),
   });
   return {
+    retests: fixedIssues.flatMap(issue => {
+      const itemId = String(issue.workItemId);
+      const task = retestTasks.get(itemId);
+      if (!task) return [];
+      const eligible = canQaItem(user, { assigneeId: task.assigneeId?.toString(), developerIds: devs.get(itemId) });
+      if (!teamView && (!eligible || lastFixedBy(issue.events) === user.id)) return [];
+      return [{ id: String(issue._id), number: issue.number, title: issue.title, itemId, itemTitle: task.title }];
+    }),
     queue: readyRows.map(withEligibility).filter((row) => teamView || row.canTest),
     inQa: inQaRows.map((row) => ({ ...withEligibility(row), testerName: testerNames.get(row.qaUserId ?? "") })),
     recentlyFailed: failedRows.map((r) => ({
@@ -435,7 +446,7 @@ export async function itemDetail(user: CurrentUser, id: string) {
   const item = await WorkItem.findById(id).lean();
   if (!item) throw new UserError("That item no longer exists.");
   const project = await assertCanViewItem(user, item);
-  const { timezone, autoPauseHours } = await getSettings();
+  const { timezone } = await getSettings();
   const [subtasks, submissions, deps, comments, acts, logs, parent] = await Promise.all([
     WorkItem.find({ parentId: item._id, ...itemVisibilityFilter(user) }).sort({ createdAt: 1 }).lean(),
     Submission.find({ workItemId: item._id }).sort({ number: -1 }).lean(),
@@ -458,7 +469,6 @@ export async function itemDetail(user: CurrentUser, id: string) {
   const closed = logs.filter((l) => l.endedAt);
   const assigneeId = item.assigneeId?.toString() ?? null;
   const qaSubj = { assigneeId, developerIds: [...new Set(submissions.map((s) => s.developerId?.toString()).filter((d): d is string => !!d))] };
-  const qaTimerActive = item.status === "in_qa" && logs.some((log) => String(log.userId) === user.id && log.kind === "qa" && log.source === "timer" && !log.endedAt && log.submissionNumber === item.submissionCount && !timerSnapshot(log, new Date(), autoPauseHours, timezone).autoPaused);
   // BUG-08: these lookups don't depend on each other, so run them in one round.
   const [[row], subtaskRows, proj, siblings, blockers, users, requesters, admin, issues] = await Promise.all([
     toRows([item], user),
@@ -513,9 +523,9 @@ export async function itemDetail(user: CurrentUser, id: string) {
     can: {
       readOnly: isReadOnly(user),
       reschedule: !item.dateChangeRequest && !item.isProposed && !row.hasSubtasks && !isFinished(item.status) && (canWorkOnItem(user, { assigneeId }) || (canDevelop(user) && !assigneeId)),
-      fixIssues: !row.executionBlockedReason && canWorkOnItem(user, { assigneeId }) && ["qa_failed", "in_progress", "partial", "paused"].includes(item.status),
-      qaIssues: !row.executionBlockedReason && qaTimerActive && canQaItem(user, qaSubj) && (canViewAll(user) || item.qaUserId?.toString() === user.id),
-      logIssue: !row.executionBlockedReason && canQaItem(user, qaSubj) && ((qaTimerActive && (canViewAll(user) || item.qaUserId?.toString() === user.id)) || (canLogAfterSendBack(item) && (user.isAdmin || item.qaUserId?.toString() === user.id))),
+      fixIssues: !row.executionBlockedReason && canWorkOnItem(user, { assigneeId }),
+      qaIssues: !row.executionBlockedReason && canQaItem(user, qaSubj),
+      logIssue: !row.executionBlockedReason && canQaItem(user, qaSubj),
       work: canWorkOnItem(user, { assigneeId }) || canTakeItem(user, { assigneeId, status: item.status, isProposed: item.isProposed }),
       raise: canWorkOnItem(user, { assigneeId }) && assigneeId === user.id,
       qa: canQaItem(user, qaSubj) && ["ready_for_qa", "ready_for_prod", "done"].includes(item.status) && item.submissionCount > 0,

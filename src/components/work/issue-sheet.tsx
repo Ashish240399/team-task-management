@@ -108,7 +108,7 @@ function IssueRow({ i, can, me, busy, onAction, onComment, readOnly }: { readOnl
   const key = (a: string) => `${a}:${i.id}`;
 
   return (
-    <li aria-label={`#${i.number} ${i.title}`} className={cn("rounded-lg border bg-card", unresolved && "border-destructive/30")}>
+    <li id={`issue-${i.id}`} aria-label={`#${i.number} ${i.title}`} className={cn("rounded-lg border bg-card", unresolved && "border-destructive/30")}>
       <button className="flex w-full items-start gap-2 p-3 text-left" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
         <span className="pt-0.5 font-mono text-xs text-muted-foreground">#{i.number}</span>
         <span className="min-w-0 flex-1">
