@@ -24,7 +24,7 @@ export function ScorecardView({ sc, from, to }: { sc: SC; from: string; to: stri
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b bg-muted/40">
-                <th className="sticky left-0 z-10 bg-muted/40 px-3 py-2 text-left font-medium">Person</th>
+                <th className="sticky left-0 z-10 bg-popover px-3 py-2 text-left font-medium backdrop-blur-xl">Person</th>
                 {METRICS.map((m, i) => (
                   <th key={m.label} className="px-2 py-2 text-right font-medium" title={m.hint}>
                     <button className="inline-flex items-center gap-1 whitespace-nowrap hover:text-primary" onClick={() => setSort({ i, dir: sort?.i === i ? (-sort.dir as 1 | -1) : -1 })}>
@@ -37,7 +37,7 @@ export function ScorecardView({ sc, from, to }: { sc: SC; from: string; to: stri
             <tbody>
               {rows.map((r) => (
                 <tr key={r.id} className="border-b hover:bg-muted/30">
-                  <td className="sticky left-0 z-10 bg-card px-3 py-2 font-medium"><Link href={`/users/${r.id}?from=${from}&to=${to}`} className="hover:underline">{r.name}</Link></td>
+                  <td className="sticky left-0 z-10 bg-popover px-3 py-2 font-medium backdrop-blur-xl"><Link href={`/users/${r.id}?from=${from}&to=${to}`} className="hover:underline">{r.name}</Link></td>
                   {METRICS.map((m) => {
                     const v = m.value(r.current);
                     return (

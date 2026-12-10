@@ -6,6 +6,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { ServiceWorkerRegister } from "@/components/shell/sw-register";
 import { ThemeProvider } from "@/components/theme-provider";
 import { DeploymentUpdates } from "@/components/shell/deployment-updates";
+import { MotionLayer } from "@/components/motion/motion-layer";
 import { APP_VERSION } from "@/lib/build-version";
 import "./globals.css";
 
@@ -36,6 +37,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
           <TooltipProvider delayDuration={200}>{children}</TooltipProvider>
           <Toaster richColors position="top-center" />
           <DeploymentUpdates />
+          <MotionLayer />
         </ThemeProvider>
         <ServiceWorkerRegister />
       </body>

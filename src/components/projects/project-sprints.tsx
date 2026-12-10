@@ -29,7 +29,7 @@ export function ProjectSprints({ sprints, items, today, memberName, onCreate, on
     const rollupParents = new Set(tree.filter((task) => task.hasSubtasks || task.children.some((child) => !child.isProposed)).map((task) => task.id));
     const misses = mine.filter((i) => !i.isContext && !rollupParents.has(i.id) && !i.isProposed && !isFinished(i.status) && plan[i.id] && (!plan[i.id].finish || plan[i.id].finish! > (i.plannedFinishDate ?? phases.devEnd ?? phases.endDate)));
     const missIds = new Set(misses.map((i) => i.id));
-    return <section key={s.id} aria-label={s.name} className="overflow-hidden rounded-xl border bg-card shadow-xs">
+    return <section key={s.id} aria-label={s.name} data-reveal className="glass overflow-hidden rounded-xl border border-(--glass-edge)">
       <div className="space-y-4 p-4 sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-lg font-semibold">{s.name}</h2><p className="text-sm text-muted-foreground">{shortDate(s.startDate)} – {shortDate(phases.endDate)} · {s.workingDates.length} working {s.workingDates.length === 1 ? "day" : "days"}</p></div><div className="flex flex-wrap items-center gap-2"><Badge variant={phase === "development" ? "default" : "secondary"}>{SPRINT_PHASE_LABEL[phase]}</Badge>{onEdit && <Button variant="ghost" size="sm" onClick={() => onEdit(s)} aria-label={`Edit ${s.name}`}><Pencil />Edit</Button>}{canExport && <SprintExportButton projectId={s.projectId} sprintId={s.id} sprintName={s.name} />}{renderDelete?.(s)}{onAddTask && <Button variant="outline" size="sm" onClick={() => onAddTask(s.id)}><Plus />{taskActionLabel}</Button>}</div></div>
         <div className="grid gap-2 sm:grid-flow-col sm:auto-cols-fr">

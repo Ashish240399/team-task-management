@@ -31,6 +31,7 @@ import { guardDiscard } from "@/lib/discard";
 import type { RunningTimers } from "@/server/queries";
 import { parseBranch } from "@/lib/domain/branch";
 import { isReadOnly } from "@/lib/domain/permissions";
+import { cheer, type Reaction } from "@/components/motion/companion-events";
 
 type Detail = Extract<Awaited<ReturnType<typeof getItemDetailAction>>, { ok: true }>["data"];
 type Dlg =
@@ -60,6 +61,14 @@ type Ctx = {
   /** Bumps whenever a work action succeeds, so open views can reload. */
   version: number;
 };
+
+/** What each kind of work action looks like when it succeeds, by its busy key. */
+const REACTIONS: [RegExp, Reaction][] = [
+  [/^submit$/, { mood: "celebrate", effect: "complete" }],
+  [/^(start|qa):/, { mood: "bounce", effect: "start" }],
+  [/^(pause|decline):/, { mood: "wave", effect: "pause" }],
+  [/^dep-submit$/, { mood: "nod", effect: "create" }],
+];
 
 const WorkCtx = createContext<Ctx | null>(null);
 export const useWork = () => {
@@ -106,7 +115,10 @@ export function WorkProvider({ children, userId, running: serverRunning }: { chi
   const [version, setVersion] = useState(0);
   // BUG-07: every work action revalidates on the server and its response already carries the
   // refreshed page, so the UI updates with the toast. A second router.refresh() only delayed it.
-  const after = useCallback((_key: string, msg?: string) => {
+  const after = useCallback((key: string, msg?: string, reaction?: Reaction) => {
+    // The hero and the screen effects react to what really happened: finishing work is worth a celebration.
+    const { mood, effect } = reaction ?? REACTIONS.find(([pattern]) => pattern.test(key))?.[1] ?? { mood: "nod", effect: "success" };
+    cheer(mood, effect);
     if (msg) toast.success(msg);
     setVersion((v) => v + 1);
   }, []);
@@ -186,7 +198,7 @@ export function WorkProvider({ children, userId, running: serverRunning }: { chi
 
   const close = () => { setDlg(null); setSubmitDirty(false); };
   function finishNow(id: string) {
-    call(`finish:${id}`, () => finishTestingAction(id), (r) => after(`finish:${id}`, r.clean ? "Ready for prod ✅" : "Sent back to the developer with the issues"));
+    call(`finish:${id}`, () => finishTestingAction(id), (r) => after(`finish:${id}`, r.clean ? "Ready for prod ✅" : "Sent back to the developer with the issues", r.clean ? { mood: "celebrate", effect: "complete" } : { mood: "nod", effect: "success" }));
   }
 
   const confirmationTimer = running.find(timer => timer.confirmationDeadline);

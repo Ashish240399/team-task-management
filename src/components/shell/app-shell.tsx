@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { canViewAll, isReadOnly } from "@/lib/domain/permissions";
 import { usePathname } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Bell, BarChart3, CalendarRange, FolderKanban, GanttChart, Home, Inbox, ListTodo, LogOut, Menu, ScrollText, Settings2, Sparkles, TestTube2, Trophy, Users, Timer } from "lucide-react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { PushToggle } from "@/components/shell/push-toggle";
@@ -18,6 +18,7 @@ import { logoutAction } from "@/app/actions/auth";
 import { unreadCountAction } from "@/app/actions/notifications";
 import { initials } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { useGlide } from "@/components/motion/glide";
 
 type Me = { name: string; username: string; roles: string[]; isAdmin: boolean; isQa: boolean };
 
@@ -61,7 +62,7 @@ function navFor(me: Me, approvals: number): { tabs: NavItem[]; groups: { title?:
 
 function SideLink({ n, active }: { n: NavItem; active: boolean }) {
   return (
-    <Link href={n.href} aria-current={active ? "page" : undefined} className={cn("flex h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground", active && "bg-sidebar-accent text-sidebar-accent-foreground")}>
+    <Link href={n.href} aria-current={active ? "page" : undefined} className={cn("relative flex h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground", active && "bg-sidebar-accent text-sidebar-accent-foreground in-data-[glide=ready]:bg-transparent in-data-[glide=ready]:hover:bg-transparent")}>
       <LinkIcon icon={n.icon} className="size-4.5" />
       <span className="flex-1">{n.label}</span>
       {!!n.badge && <span className="rounded-full bg-destructive px-1.5 text-[11px] font-semibold leading-5 text-white">{n.badge}</span>}
@@ -137,18 +138,26 @@ export function AppShell({ me, unread, approvals = 0, children }: { me: Me; unre
   const matches = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
   const best = hrefs.filter(matches).sort((a, b) => b.length - a.length)[0];
   const active = (href: string) => href === best;
+  // One highlight glides between the tabs instead of each tab lighting up on its own.
+  const sideNav = useRef<HTMLElement>(null);
+  const sidePill = useRef<HTMLSpanElement>(null);
+  const tabNav = useRef<HTMLElement>(null);
+  const tabPill = useRef<HTMLSpanElement>(null);
+  useGlide(sideNav, sidePill, best, "y");
+  useGlide(tabNav, tabPill, best, "x", 0.25);
 
   return (
     <div className="min-h-dvh md:pl-60">
       {/* BUG-64: keyboard users can jump past the navigation. */}
       <a href="#main" className="sr-only z-50 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground focus:not-sr-only focus:fixed focus:left-3 focus:top-3">Skip to content</a>
       {/* Desktop sidebar */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r bg-sidebar md:flex">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r bg-sidebar shadow-[inset_-1px_0_0_0_var(--glass-highlight)] backdrop-blur-2xl backdrop-saturate-150 md:flex">
         <Link href="/" className="flex h-16 items-center gap-2 px-5 font-semibold">
-          <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground"><Timer className="size-4.5" /></span>
+          <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-[0_6px_18px_-6px_var(--primary)]"><Timer className="size-4.5" /></span>
           TeamTrack
         </Link>
-        <nav className="flex-1 space-y-4 overflow-y-auto px-3 pb-4">
+        <nav ref={sideNav} className="relative flex-1 space-y-4 overflow-y-auto px-3 pb-4">
+          <span ref={sidePill} aria-hidden="true" className="pointer-events-none absolute inset-x-3 top-0 h-10 rounded-lg bg-sidebar-accent opacity-0 shadow-[inset_0_1px_0_0_var(--glass-highlight),0_10px_24px_-12px_var(--primary)] before:absolute before:inset-y-2 before:left-0 before:w-1 before:rounded-full before:bg-primary before:shadow-[0_0_10px_1px_var(--primary)]" />
           {nav.groups.map((g, gi) => (
             <div key={gi} className="space-y-1">
               {g.title && <p className="px-3 pt-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70">{g.title}</p>}
@@ -160,9 +169,9 @@ export function AppShell({ me, unread, approvals = 0, children }: { me: Me; unre
       </aside>
 
       {/* Top bar */}
-      <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/85 px-4 backdrop-blur md:h-16 md:px-6">
+      <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/45 px-4 backdrop-blur-2xl backdrop-saturate-150 md:h-16 md:px-6">
         <Link href="/" className="flex items-center gap-2 font-semibold md:hidden">
-          <span className="flex size-7 items-center justify-center rounded-lg bg-primary text-primary-foreground"><Timer className="size-4" /></span>
+          <span className="flex size-7 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-[0_6px_18px_-6px_var(--primary)]"><Timer className="size-4" /></span>
           TeamTrack
         </Link>
         <div className="ml-auto flex items-center gap-1">
@@ -178,7 +187,8 @@ export function AppShell({ me, unread, approvals = 0, children }: { me: Me; unre
       <main id="main" tabIndex={-1} className="mx-auto max-w-6xl px-4 pb-[calc(12rem+env(safe-area-inset-bottom))] pt-4 outline-none md:px-6 md:pb-12 md:pt-6">{children}</main>
 
       {/* Mobile bottom tabs */}
-      <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t bg-background pb-[env(safe-area-inset-bottom)] md:hidden">
+      <nav ref={tabNav} className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t bg-background/55 pb-[env(safe-area-inset-bottom)] shadow-[inset_0_1px_0_0_var(--glass-highlight)] backdrop-blur-2xl backdrop-saturate-150 md:hidden">
+        <span ref={tabPill} aria-hidden="true" className="pointer-events-none absolute left-0 top-0 h-0.5 w-10 rounded-full bg-primary opacity-0 shadow-[0_0_12px_2px_var(--primary)]" />
         {nav.tabs.map((n) => (
           <Link key={n.href} href={n.href} aria-current={active(n.href) ? "page" : undefined} className={cn("relative flex h-16 flex-col items-center justify-center gap-1 text-[11px] font-medium text-muted-foreground", active(n.href) && "text-primary")}>
             <LinkIcon icon={n.icon} className="size-5" />

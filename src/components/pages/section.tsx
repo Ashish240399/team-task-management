@@ -28,7 +28,7 @@ export function Section({ title, count, children, className, action }: { title: 
 
 export function Empty({ icon, title, hint }: { icon?: ReactNode; title: string; hint?: ReactNode }) {
   return (
-    <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed p-8 text-center">
+    <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed bg-card/40 p-8 text-center">
       {icon && <div className="text-muted-foreground">{icon}</div>}
       <p className="font-medium">{title}</p>
       {hint && <p className="max-w-sm text-sm text-muted-foreground">{hint}</p>}
@@ -38,7 +38,7 @@ export function Empty({ icon, title, hint }: { icon?: ReactNode; title: string; 
 
 export function StatCard({ label, value, hint, className }: { label: string; value: ReactNode; hint?: ReactNode; className?: string }) {
   return (
-    <div className={cn("rounded-xl border bg-card p-4", className)}>
+    <div data-reveal className={cn("glass rounded-xl border border-(--glass-edge) p-4", className)}>
       <p className="text-xs font-medium text-muted-foreground">{label}</p>
       <p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p>
       {hint && <div className="mt-0.5 text-xs text-muted-foreground">{hint}</div>}

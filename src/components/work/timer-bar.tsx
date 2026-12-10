@@ -29,8 +29,9 @@ export function TimerBar() {
   return (
     <section
       aria-label="Running timers"
+      data-slot="timer-bar"
       className={cn(
-        "fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-40 max-h-[min(8rem,28dvh)] overflow-y-auto overscroll-contain border-t bg-primary text-primary-foreground shadow-lg",
+        "fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-40 max-h-[min(8rem,28dvh)] overflow-y-auto overscroll-contain border-t bg-primary/90 text-primary-foreground shadow-lg backdrop-blur-xl backdrop-saturate-150",
         "md:sticky md:bottom-auto md:top-16 md:z-20 md:max-h-[min(12rem,32dvh)] md:border-t-0 md:border-b md:shadow-none",
       )}
     >

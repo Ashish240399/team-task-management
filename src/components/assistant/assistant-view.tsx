@@ -33,7 +33,7 @@ function Message({ message, resultHref }: { message: ChatMessage; resultHref?: s
   const isUser = message.role === "user";
   return (
     <div className={cn("flex min-w-0 gap-3", isUser && "justify-end")}>
-      {!isUser && <span className="mt-1 flex size-8 shrink-0 items-center justify-center rounded-lg border bg-background text-primary"><Bot className="size-4" aria-hidden="true" /></span>}
+      {!isUser && <span className="mt-1 flex size-8 shrink-0 items-center justify-center rounded-lg border bg-card text-primary"><Bot className="size-4" aria-hidden="true" /></span>}
       <div className={cn("min-w-0 max-w-[90%] space-y-3", isUser && "max-w-[85%]")}>
         <p className="text-xs font-medium text-muted-foreground">{isUser ? "You" : "Assistant"}</p>
         <div className={cn("whitespace-pre-wrap break-words rounded-2xl rounded-tl-sm bg-muted/60 px-4 py-3 text-sm leading-relaxed [overflow-wrap:anywhere]", isUser && "rounded-tl-2xl rounded-tr-sm bg-primary text-primary-foreground")}>
@@ -41,7 +41,7 @@ function Message({ message, resultHref }: { message: ChatMessage; resultHref?: s
         </div>
         {resultHref && !isUser && <Link href={resultHref} className="inline-block text-sm font-medium text-primary hover:underline">Open result</Link>}
         {message.handoffs.map(handoff => (
-          <div key={`${handoff.operation}:${handoff.href}`} className="space-y-2 rounded-xl border bg-background p-4">
+          <div key={`${handoff.operation}:${handoff.href}`} className="space-y-2 rounded-xl border bg-card p-4">
             <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground"><ShieldCheck className="size-3.5" aria-hidden="true" />Review in the application</div>
             <Link href={handoff.href} className="flex items-center justify-between gap-3 text-sm font-semibold text-primary hover:underline">{handoff.title}<ArrowRight className="size-4 shrink-0" aria-hidden="true" /></Link>
             <p className="text-xs leading-relaxed text-muted-foreground">{handoff.instructions}</p>
@@ -191,7 +191,7 @@ export function AssistantView({ availability, adminName, projects = [] }: { proj
       </div>
 
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_16rem]">
-        <section aria-label="Assistant chat" className="flex min-w-0 flex-col overflow-hidden rounded-2xl border bg-card shadow-sm">
+        <section aria-label="Assistant chat" className="glass flex min-w-0 flex-col overflow-hidden rounded-2xl border border-(--glass-edge)">
           <div className="flex items-center justify-between gap-3 border-b px-4 py-3 sm:px-6">
             <div className="flex items-center gap-2 text-sm font-medium"><span className={cn("size-2 rounded-full", availability.enabled ? "bg-emerald-500" : "bg-muted-foreground")} />{availability.enabled ? "Your admin workspace" : "Setup required"}</div>
             {conversation && <Button variant="ghost" size="sm" onClick={clear} disabled={loading || busy || clearing} aria-label="Clear chat">{clearing ? <Loader2 className="animate-spin" /> : <Trash2 />}Clear chat</Button>}

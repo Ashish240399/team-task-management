@@ -53,23 +53,23 @@
 }
 
 :root {
-  --background: oklch(0.985 0.003 265);
+  --background: oklch(0.965 0.014 275);
   --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
+  --card: oklch(1 0 0 / 0.58);
   --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
+  --popover: oklch(0.995 0.004 275 / 0.8);
   --popover-foreground: oklch(0.145 0 0);
   --primary: oklch(0.51 0.21 268);
   --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.97 0 0);
+  --secondary: oklch(0.5 0.04 275 / 0.08);
   --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.96 0.02 268);
+  --muted: oklch(0.5 0.04 275 / 0.07);
+  --muted-foreground: oklch(0.48 0.02 275);
+  --accent: oklch(0.55 0.18 275 / 0.12);
   --accent-foreground: oklch(0.36 0.15 268);
   --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
+  --border: oklch(0.45 0.05 275 / 0.14);
+  --input: oklch(0.45 0.05 275 / 0.22);
   --ring: oklch(0.62 0.17 268);
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
@@ -77,34 +77,41 @@
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
   --radius: 0.625rem;
-  --sidebar: oklch(1 0 0);
+  --sidebar: oklch(1 0 0 / 0.42);
   --sidebar-foreground: oklch(0.145 0 0);
   --sidebar-primary: oklch(0.51 0.21 268);
   --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.96 0.02 268);
+  --sidebar-accent: oklch(0.55 0.18 275 / 0.13);
   --sidebar-accent-foreground: oklch(0.36 0.15 268);
-  --sidebar-border: oklch(0.922 0 0);
+  --sidebar-border: oklch(0.45 0.05 275 / 0.12);
   --sidebar-ring: oklch(0.708 0 0);
   --success: oklch(0.6 0.15 155);
   --success-foreground: oklch(0.99 0 0);
   --warning: oklch(0.75 0.15 75);
   --warning-foreground: oklch(0.25 0.05 75);
+  /* Glass surfaces */
+  --glass-blur: 22px;
+  --glass-saturate: 165%;
+  --glass-edge: oklch(1 0 0 / 0.65);
+  --glass-highlight: oklch(1 0 0 / 0.75);
+  --glass-shadow: 0 10px 36px -14px oklch(0.35 0.12 275 / 0.28);
+  --board-shadow: oklch(0.35 0.12 275 / 0.42);
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
+  --background: oklch(0.14 0.025 275);
   --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
+  --card: oklch(0.25 0.03 275 / 0.46);
   --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
+  --popover: oklch(0.2 0.03 275 / 0.8);
   --popover-foreground: oklch(0.985 0 0);
   --primary: oklch(0.68 0.16 268);
   --primary-foreground: oklch(0.15 0.03 268);
-  --secondary: oklch(0.269 0 0);
+  --secondary: oklch(1 0 0 / 0.08);
   --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.3 0.06 268);
+  --muted: oklch(1 0 0 / 0.07);
+  --muted-foreground: oklch(0.75 0.015 275);
+  --accent: oklch(0.68 0.16 275 / 0.2);
   --accent-foreground: oklch(0.92 0.03 268);
   --destructive: oklch(0.704 0.191 22.216);
   --border: oklch(1 0 0 / 10%);
@@ -115,11 +122,11 @@
   --chart-3: oklch(0.439 0 0);
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
+  --sidebar: oklch(0.18 0.03 275 / 0.42);
   --sidebar-foreground: oklch(0.985 0 0);
   --sidebar-primary: oklch(0.488 0.243 264.376);
   --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
+  --sidebar-accent: oklch(0.68 0.16 275 / 0.18);
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.556 0 0);
@@ -127,6 +134,10 @@
   --success-foreground: oklch(0.15 0.03 155);
   --warning: oklch(0.8 0.14 75);
   --warning-foreground: oklch(0.2 0.05 75);
+  --glass-edge: oklch(1 0 0 / 0.11);
+  --glass-highlight: oklch(1 0 0 / 0.1);
+  --glass-shadow: 0 14px 44px -14px oklch(0 0 0 / 0.65);
+  --board-shadow: oklch(0.08 0.04 275 / 0.7);
 }
 
 @layer base {
@@ -135,6 +146,22 @@
   }
   body {
     @apply bg-background text-foreground;
+    /* Painted until the WebGL aurora loads, and kept if WebGL is unavailable. */
+    background-image:
+      radial-gradient(40rem 32rem at 12% 8%, var(--aurora-1), transparent 70%),
+      radial-gradient(36rem 30rem at 88% 18%, var(--aurora-2), transparent 70%),
+      radial-gradient(44rem 36rem at 70% 92%, var(--aurora-3), transparent 70%);
+    background-attachment: fixed;
+  }
+  :root {
+    --aurora-1: oklch(0.78 0.13 280 / 0.55);
+    --aurora-2: oklch(0.85 0.1 220 / 0.5);
+    --aurora-3: oklch(0.82 0.12 340 / 0.45);
+  }
+  .dark {
+    --aurora-1: oklch(0.45 0.2 280 / 0.45);
+    --aurora-2: oklch(0.45 0.13 230 / 0.35);
+    --aurora-3: oklch(0.42 0.18 330 / 0.3);
   }
   html {
     @apply font-sans;
@@ -145,3 +172,183 @@
     transform: translateX(100%);
   }
 }
+
+/* Frosted glass for every shared surface: cards, dialogs, sheets, menus, toasts. */
+@layer components {
+  .glass,
+  [data-slot="card"],
+  [data-slot="dialog-content"],
+  [data-slot="sheet-content"],
+  [data-slot="popover-content"],
+  [data-slot="dropdown-menu-content"],
+  [data-slot="dropdown-menu-sub-content"],
+  [data-slot="select-content"],
+  [data-sonner-toast] {
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+    backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+    --tw-inset-shadow: inset 0 1px 0 0 var(--glass-highlight);
+    --tw-shadow: var(--glass-shadow);
+    box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+  }
+  .glass {
+    background-color: var(--card);
+  }
+  /* A soft sheen across the top edge of each glass card. */
+  [data-slot="card"] {
+    background-image: linear-gradient(180deg, oklch(1 0 0 / 0.14), transparent 42%);
+  }
+}
+
+@media (max-width: 767px) {
+  :root { --glass-blur: 14px; }
+}
+
+/* People who ask for less transparency get solid surfaces. */
+@media (prefers-reduced-transparency: reduce) {
+  :root { --card: oklch(1 0 0); --popover: oklch(1 0 0); --sidebar: oklch(1 0 0); }
+  .dark { --card: oklch(0.22 0.02 275); --popover: oklch(0.22 0.02 275); --sidebar: oklch(0.2 0.02 275); }
+}
+
+/* The dashboard's 3D view: the board becomes a glowing grid table under the glass panels. */
+@utility board-3d {
+  padding: 1.5rem;
+  background-color: oklch(from var(--primary) l c h / 0.06);
+  background-image:
+    linear-gradient(oklch(from var(--primary) l c h / 0.16) 1px, transparent 1px),
+    linear-gradient(90deg, oklch(from var(--primary) l c h / 0.16) 1px, transparent 1px);
+  background-size: 40px 40px;
+  box-shadow: 0 0 0 1px oklch(from var(--primary) l c h / 0.35), 0 40px 90px -30px oklch(from var(--primary) l c h / 0.55);
+}
+
+/* In the 3D view the panels float above the table: depth passes through every wrapper on the board
+   and stops at the cards, which lift off the grid and cast a shadow on it. */
+@media (min-width: 768px) {
+  @layer components {
+    [data-board3d="on"],
+    [data-board3d="on"] *:not(:where([data-slot="card"], [data-reveal]) *) {
+      transform-style: preserve-3d;
+    }
+    [data-board3d="on"] [data-slot="card"],
+    [data-board3d="on"] [data-reveal] {
+      transform: translateZ(28px);
+      --tw-shadow: 0 30px 44px -18px var(--board-shadow);
+    }
+    [data-board3d="on"] h2 {
+      transform: translateZ(12px);
+    }
+  }
+}
+
+/* Scrollbars: a slim rounded thumb in the theme colour on a clear track, the same on every
+   scrolling area (page, sidebar, dialogs, wide tables) in both themes.
+   Chrome, Edge and Safari take the ::-webkit-scrollbar rules, which allow the rounded, inset
+   thumb. Firefox has no such rules and takes the standard two properties instead; they are
+   limited to it because Chrome and Safari drop the richer styling once those are set.
+   Phones and tablets keep their own overlay scrollbars. */
+:root {
+  --scroll-thumb: oklch(from var(--primary) l c h / 0.38);
+  --scroll-thumb-hover: oklch(from var(--primary) l c h / 0.62);
+  --scroll-thumb-active: oklch(from var(--primary) l c h / 0.85);
+}
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scroll-thumb) transparent;
+  }
+}
+*::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+*::-webkit-scrollbar-track,
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  min-height: 44px;
+  min-width: 44px;
+  /* A clear border insets the thumb, so it floats inside the track. */
+  border: 3px solid transparent;
+  border-radius: 9999px;
+  background-color: var(--scroll-thumb);
+  background-clip: padding-box;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scroll-thumb-hover);
+}
+*::-webkit-scrollbar-thumb:active {
+  background-color: var(--scroll-thumb-active);
+}
+*::-webkit-scrollbar-button {
+  display: none;
+}
+
+/* Page transitions: a band of light that sweeps across the page as it changes. */
+.tt-sweep {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background: linear-gradient(180deg, transparent 30%, oklch(from var(--primary) l c h / 0.16) 46%, oklch(1 0 0 / 0.12) 50%, oklch(from var(--primary) l c h / 0.16) 54%, transparent 70%);
+}
+
+/* Action effects (see motion/effects.ts): a badge with a drawn icon, a ring, a streak and a flash. */
+.tt-fx {
+  position: fixed;
+  inset: 0;
+  z-index: 2147482000;
+  overflow: clip;
+  pointer-events: none;
+}
+.tt-fx-badge,
+.tt-fx-ring {
+  position: absolute;
+  width: 6.5rem;
+  height: 6.5rem;
+  margin: -3.25rem 0 0 -3.25rem;
+  border-radius: 9999px;
+}
+.tt-fx-badge {
+  display: grid;
+  place-items: center;
+  color: var(--fx);
+  border: 1px solid oklch(from var(--fx) l c h / 0.45);
+  box-shadow: inset 0 1px 0 0 var(--glass-highlight), 0 0 44px -6px var(--fx);
+}
+.tt-fx-badge svg {
+  width: 3.25rem;
+  height: 3.25rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 6px var(--fx));
+}
+.tt-fx-badge path { stroke-dasharray: 1; }
+.tt-fx-ring { border: 2px solid var(--fx); }
+.tt-fx-streak {
+  position: absolute;
+  inset-inline: 0;
+  height: 3px;
+  transform-origin: left;
+  background: linear-gradient(90deg, transparent, var(--fx) 25%, oklch(1 0 0 / 0.95) 50%, var(--fx) 75%, transparent);
+  box-shadow: 0 0 18px 2px var(--fx);
+}
+.tt-fx-flash {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background: radial-gradient(ellipse at center, transparent 50%, oklch(from var(--fx) l c h / 0.38));
+}
+
+/* The WebGL layers sit outside the React tree. */
+.tt-aurora,
+.tt-burst {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  pointer-events: none;
+}
+.tt-aurora { z-index: -1; }
+.tt-burst { z-index: 2147483000; }

@@ -12,6 +12,7 @@ import { OpenItemButton } from "@/components/pages/open-item-button";
 import { DependencyList } from "@/components/work/dependency-list";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Board3D } from "@/components/pages/board-3d";
 import { formatDuration } from "@/lib/domain/time";
 import { hoursLabel } from "@/lib/format";
 
@@ -32,6 +33,7 @@ export default async function DashboardPage() {
         actions={me.isAdmin && <Button asChild><Link href="/projects?new=1"><FolderPlus />New project</Link></Button>}
       />
 
+      <Board3D>
       <div className="mb-8 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label="Working now" value={`${working} / ${d.people.length}`} />
         <StatCard label="Active projects" value={d.projects.filter((p) => p.status === "active").length} hint={risky ? <span className="font-medium text-destructive">{risky} at risk</span> : "All on track"} />
@@ -89,6 +91,7 @@ export default async function DashboardPage() {
           </Section>
         </aside>
       </div>
+      </Board3D>
     </>
   );
 }

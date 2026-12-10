@@ -100,7 +100,7 @@ export function DeploymentUpdates() {
   return <DialogPrimitive.Root key={modalRevision} open onOpenChange={() => {}}>
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fixed inset-0 z-[1000] bg-black/60 backdrop-blur-sm" />
-      <DialogPrimitive.Content data-deployment-update role="alertdialog" className="fixed left-1/2 top-1/2 z-[1001] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 space-y-4 rounded-xl border bg-card p-6 text-card-foreground shadow-xl outline-none"
+      <DialogPrimitive.Content data-deployment-update role="alertdialog" className="fixed left-1/2 top-1/2 z-[1001] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 space-y-4 glass rounded-xl border border-(--glass-edge) p-6 text-card-foreground outline-none"
         onEscapeKeyDown={event => event.preventDefault()} onPointerDownOutside={event => event.preventDefault()} onInteractOutside={event => event.preventDefault()}>
         <div className="flex size-11 items-center justify-center rounded-full bg-primary/10 text-primary"><RefreshCw aria-hidden="true" className="size-5" /></div>
         <DialogPrimitive.Title className="text-lg font-semibold">A new version is available</DialogPrimitive.Title>

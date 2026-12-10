@@ -76,7 +76,7 @@ function CommandCardBody({ command, busy = false, conversationId, onDecision, on
   }
 
   return (
-    <section aria-label={`Command: ${command.title}`} className="space-y-4 rounded-xl border bg-background p-4">
+    <section aria-label={`Command: ${command.title}`} className="space-y-4 rounded-xl border bg-card p-4">
       <div className="space-y-1"><h3 className="text-sm font-semibold">{command.title}</h3><p className="text-xs font-medium text-muted-foreground">{statusText[command.status]}</p></div>
       {visibleFields.length > 0 && <dl className="grid gap-2 text-sm">{visibleFields.map((field, index) => <div key={`${field.label}:${index}`} className="grid gap-1 sm:grid-cols-[minmax(7rem,1fr)_2fr]"><dt className="text-muted-foreground">{field.label}</dt><dd className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{field.value}</dd></div>)}</dl>}
       {command.missing.length > 0 && <div className="space-y-2 text-sm"><p>Reply in chat with the missing information:</p><ul className="list-inside list-disc space-y-1">{command.missing.map((field, index) => <li key={`${field.field}:${index}`}>{field.message}</li>)}</ul></div>}
@@ -155,7 +155,7 @@ function SensitiveResultBody({ value, onClose }: { value: string; onClose: () =>
     catch { setCopyStatus("The password could not be copied."); }
   }
   if (closed) return null;
-  return <section aria-label="Private password result" className="space-y-3 rounded-xl border bg-background p-4">
+  return <section aria-label="Private password result" className="space-y-3 rounded-xl border bg-card p-4">
     <div className="space-y-1"><h3 className="text-sm font-semibold">Private password result</h3><p className="text-xs text-muted-foreground">Clears after 30 seconds. This value is not saved in your chat.</p></div>
     <p className="break-all rounded-lg bg-muted p-3 font-mono text-sm" aria-label={revealed ? undefined : "Hidden password"}>{revealed ? value : "••••••••••••"}</p>
     <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" onClick={() => setRevealed(current => !current)}>{revealed ? "Hide password" : "Reveal password"}</Button><Button type="button" variant="outline" onClick={() => void copy()}>Copy password</Button><Button type="button" variant="ghost" onClick={clear}>Clear password</Button></div>
