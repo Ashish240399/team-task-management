@@ -153,11 +153,11 @@ export function AppShell({ me, unread, approvals = 0, children }: { me: Me; unre
       {/* Desktop sidebar */}
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r bg-sidebar shadow-[inset_-1px_0_0_0_var(--glass-highlight)] backdrop-blur-2xl backdrop-saturate-150 md:flex">
         <Link href="/" className="flex h-16 items-center gap-2 px-5 font-semibold">
-          <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-[0_6px_18px_-6px_var(--primary)]"><Timer className="size-4.5" /></span>
+          <span className="flex size-8 items-center justify-center rounded-lg bg-pop text-pop-foreground shadow-[0_6px_18px_-6px_var(--pop)]"><Timer className="size-4.5" /></span>
           TeamTrack
         </Link>
         <nav ref={sideNav} className="relative flex-1 space-y-4 overflow-y-auto px-3 pb-4">
-          <span ref={sidePill} aria-hidden="true" className="pointer-events-none absolute inset-x-3 top-0 h-10 rounded-lg bg-sidebar-accent opacity-0 shadow-[inset_0_1px_0_0_var(--glass-highlight),0_10px_24px_-12px_var(--primary)] before:absolute before:inset-y-2 before:left-0 before:w-1 before:rounded-full before:bg-primary before:shadow-[0_0_10px_1px_var(--primary)]" />
+          <span ref={sidePill} aria-hidden="true" className="pointer-events-none absolute inset-x-3 top-0 h-10 rounded-lg bg-sidebar-accent opacity-0 shadow-[inset_0_1px_0_0_var(--glass-highlight),0_10px_24px_-12px_var(--primary)] before:absolute before:inset-y-2 before:left-0 before:w-1 before:rounded-full before:bg-pop before:shadow-[0_0_10px_1px_var(--pop)]" />
           {nav.groups.map((g, gi) => (
             <div key={gi} className="space-y-1">
               {g.title && <p className="px-3 pt-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70">{g.title}</p>}
@@ -171,7 +171,7 @@ export function AppShell({ me, unread, approvals = 0, children }: { me: Me; unre
       {/* Top bar */}
       <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/75 px-4 backdrop-blur-2xl md:bg-background/45 backdrop-saturate-150 md:h-16 md:px-6">
         <Link href="/" className="flex items-center gap-2 font-semibold md:hidden">
-          <span className="flex size-7 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-[0_6px_18px_-6px_var(--primary)]"><Timer className="size-4" /></span>
+          <span className="flex size-7 items-center justify-center rounded-lg bg-pop text-pop-foreground shadow-[0_6px_18px_-6px_var(--pop)]"><Timer className="size-4" /></span>
           TeamTrack
         </Link>
         <div className="ml-auto flex items-center gap-1">
@@ -188,7 +188,7 @@ export function AppShell({ me, unread, approvals = 0, children }: { me: Me; unre
 
       {/* Mobile bottom tabs */}
       <nav ref={tabNav} className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t bg-background/80 pb-[env(safe-area-inset-bottom)] shadow-[inset_0_1px_0_0_var(--glass-highlight)] backdrop-blur-2xl backdrop-saturate-150 md:hidden">
-        <span ref={tabPill} aria-hidden="true" className="pointer-events-none absolute left-0 top-0 h-0.5 w-10 rounded-full bg-primary opacity-0 shadow-[0_0_12px_2px_var(--primary)]" />
+        <span ref={tabPill} aria-hidden="true" className="pointer-events-none absolute left-0 top-0 h-0.5 w-10 rounded-full bg-pop opacity-0 shadow-[0_0_12px_2px_var(--pop)]" />
         {nav.tabs.map((n) => (
           <Link key={n.href} href={n.href} aria-current={active(n.href) ? "page" : undefined} className={cn("relative flex h-16 flex-col items-center justify-center gap-1 text-[11px] font-medium text-muted-foreground", active(n.href) && "text-primary")}>
             <LinkIcon icon={n.icon} className="size-5" />

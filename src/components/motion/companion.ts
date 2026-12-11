@@ -62,7 +62,7 @@ export function createCompanion(stage: Stage, burst: Burst | null): Companion {
     if (atHome) hero.root.position.set(home().x, home().y, 0);
     if (atSeat) reseat();
   };
-  hero.setColor(themeColor("--primary"));
+  hero.setColor(themeColor("--pop"));
 
   let awake = false;
   let perched = false;
@@ -305,7 +305,7 @@ export function createCompanion(stage: Stage, burst: Burst | null): Companion {
   window.addEventListener("pointermove", look, { passive: true });
   place();
   const removeResize = stage.onResize(place);
-  const theme = new MutationObserver(() => { hero.setColor(themeColor("--primary")); stage.draw(); });
+  const theme = new MutationObserver(() => { hero.setColor(themeColor("--pop")); stage.draw(); });
   theme.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
 
   // Say hello once on arrival, then take a seat if a timer is already running.
