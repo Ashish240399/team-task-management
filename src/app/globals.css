@@ -60,9 +60,10 @@
   --sky: #5aa9e6;
   --mist: #eaf4f4;
   --ink: #222831;
-  /* The odd one out: a single lime used only for the brand mark, the "you are here" marker and
-     the companion, so it always reads as the accent and never as a status. */
-  --pop: #c8f03c;
+  /* The odd one out: one accent outside the palette, kept to the brand mark, the "you are here"
+     marker, page titles, main actions and the companion. Lime glows on the dark theme but washes
+     out on a pale page, so the light theme uses a tangerine instead. */
+  --pop: #ff6b2c;
   --pop-foreground: var(--ink);
 
   --background: var(--mist);
@@ -112,6 +113,7 @@
 
 .dark {
   --background: var(--ink);
+  --pop: #c8f03c;
   --foreground: var(--mist);
   --card: rgb(31 58 95 / 0.42);
   --card-foreground: var(--mist);
@@ -298,7 +300,7 @@
   }
 }
 
-/* A page's main actions take the accent: inside this group the standard button is lime. */
+/* A page's main actions take the accent: inside this group the standard button takes the accent colour. */
 @utility pop-actions {
   --primary: var(--pop);
   --primary-foreground: var(--pop-foreground);
