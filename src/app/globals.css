@@ -62,9 +62,9 @@
   --ink: #222831;
   /* The odd one out: one accent outside the palette, kept to the brand mark, the "you are here"
      marker, page titles, main actions and the companion. Lime glows on the dark theme but washes
-     out on a pale page, so the light theme uses a tangerine instead. */
-  --pop: #ff6b2c;
-  --pop-foreground: var(--ink);
+     out on a pale page, so the light theme uses a hot pink instead. */
+  --pop: #e8257d;
+  --pop-foreground: #fff;
 
   --background: var(--mist);
   --foreground: var(--ink);
@@ -114,6 +114,7 @@
 .dark {
   --background: var(--ink);
   --pop: #c8f03c;
+  --pop-foreground: var(--ink);
   --foreground: var(--mist);
   --card: rgb(31 58 95 / 0.42);
   --card-foreground: var(--mist);
