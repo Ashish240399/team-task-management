@@ -298,6 +298,12 @@
   }
 }
 
+/* A page's main actions take the accent: inside this group the standard button is lime. */
+@utility pop-actions {
+  --primary: var(--pop);
+  --primary-foreground: var(--pop-foreground);
+}
+
 /* Strips that scroll sideways by touch or wheel (tab rows) show no bar at all. */
 @utility no-scrollbar {
   scrollbar-width: none;
