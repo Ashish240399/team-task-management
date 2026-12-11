@@ -29,7 +29,7 @@ export type Companion = {
 };
 
 /**
- * The masked hero. It lives in the bottom-right corner and goes wherever the person presses: it
+ * The masked hero. It lives in the bottom-right corner (in the top bar on a phone) and goes wherever the person presses: it
  * runs to anything close, rides a bike a little further and flies a plane across the screen, then
  * presses the control too. It reacts to every action's real result, greets each new page, and while a timer runs it sits on the timer's
  * Pause button and does something every so often to catch the eye.
@@ -43,7 +43,18 @@ export function createCompanion(stage: Stage, burst: Burst | null): Companion {
   const mobile = () => window.innerWidth < 768;
   const size = () => (mobile() ? 34 : 44);
   // Stage coordinates have y pointing up; screen coordinates have y pointing down.
-  const home = () => ({ x: window.innerWidth - (mobile() ? 40 : 64), y: mobile() ? 96 : 26 });
+  const home = () => {
+    if (!mobile()) return { x: window.innerWidth - 64, y: 26 };
+    // A phone has no empty corner: wherever it stood on the page it covered text or a button. It
+    // stands in the top bar instead, in the gap between the logo and the bar's buttons.
+    const bar = document.querySelector("header");
+    const logo = bar?.firstElementChild?.getBoundingClientRect();
+    const buttons = bar?.lastElementChild?.getBoundingClientRect();
+    if (bar && logo && buttons && bar.childElementCount > 1 && buttons.left - logo.right >= size() + 8) {
+      return { x: buttons.left - size() / 2 - 4, y: window.innerHeight - bar.getBoundingClientRect().bottom + 3 };
+    }
+    return { x: window.innerWidth - 40, y: 96 };
+  };
   let atHome = true;
   let atSeat = false;
   const place = () => {

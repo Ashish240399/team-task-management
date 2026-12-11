@@ -41,8 +41,8 @@ export default async function DashboardPage() {
         <StatCard label="Needs attention" value={attention} className={attention ? "border-warning/50 bg-warning/5" : ""} />
       </div>
 
-      <div className="grid gap-8 lg:grid-cols-[1fr_360px]">
-        <div className="space-y-8">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="min-w-0 space-y-8">
           <Section title="Projects" count={d.projects.length}>
             {d.projects.length ? (
               <div className="grid gap-3 sm:grid-cols-2">{d.projects.map((p) => <ProjectCard key={p.id} p={p} />)}</div>
@@ -79,7 +79,7 @@ export default async function DashboardPage() {
           </Section>
         </div>
 
-        <aside className="space-y-8">
+        <aside className="min-w-0 space-y-8">
           <Section title="Today" count={d.people.length}>
             <LiveNow people={d.people} />
           </Section>

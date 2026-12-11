@@ -169,7 +169,7 @@ export function AppShell({ me, unread, approvals = 0, children }: { me: Me; unre
       </aside>
 
       {/* Top bar */}
-      <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/45 px-4 backdrop-blur-2xl backdrop-saturate-150 md:h-16 md:px-6">
+      <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/75 px-4 backdrop-blur-2xl md:bg-background/45 backdrop-saturate-150 md:h-16 md:px-6">
         <Link href="/" className="flex items-center gap-2 font-semibold md:hidden">
           <span className="flex size-7 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-[0_6px_18px_-6px_var(--primary)]"><Timer className="size-4" /></span>
           TeamTrack
@@ -187,7 +187,7 @@ export function AppShell({ me, unread, approvals = 0, children }: { me: Me; unre
       <main id="main" tabIndex={-1} className="mx-auto max-w-6xl px-4 pb-[calc(12rem+env(safe-area-inset-bottom))] pt-4 outline-none md:px-6 md:pb-12 md:pt-6">{children}</main>
 
       {/* Mobile bottom tabs */}
-      <nav ref={tabNav} className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t bg-background/55 pb-[env(safe-area-inset-bottom)] shadow-[inset_0_1px_0_0_var(--glass-highlight)] backdrop-blur-2xl backdrop-saturate-150 md:hidden">
+      <nav ref={tabNav} className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t bg-background/80 pb-[env(safe-area-inset-bottom)] shadow-[inset_0_1px_0_0_var(--glass-highlight)] backdrop-blur-2xl backdrop-saturate-150 md:hidden">
         <span ref={tabPill} aria-hidden="true" className="pointer-events-none absolute left-0 top-0 h-0.5 w-10 rounded-full bg-primary opacity-0 shadow-[0_0_12px_2px_var(--primary)]" />
         {nav.tabs.map((n) => (
           <Link key={n.href} href={n.href} aria-current={active(n.href) ? "page" : undefined} className={cn("relative flex h-16 flex-col items-center justify-center gap-1 text-[11px] font-medium text-muted-foreground", active(n.href) && "text-primary")}>

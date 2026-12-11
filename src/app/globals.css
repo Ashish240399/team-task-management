@@ -244,7 +244,8 @@
    Chrome, Edge and Safari take the ::-webkit-scrollbar rules, which allow the rounded, inset
    thumb. Firefox has no such rules and takes the standard two properties instead; they are
    limited to it because Chrome and Safari drop the richer styling once those are set.
-   Phones and tablets keep their own overlay scrollbars. */
+   Phones and tablets keep their own overlay scrollbars: mobile Chrome would otherwise draw the
+   12px bar inside the page, so the ::-webkit-scrollbar rules apply to mouse pointers only. */
 :root {
   --scroll-thumb: oklch(from var(--primary) l c h / 0.38);
   --scroll-thumb-hover: oklch(from var(--primary) l c h / 0.62);
@@ -256,31 +257,41 @@
     scrollbar-color: var(--scroll-thumb) transparent;
   }
 }
-*::-webkit-scrollbar {
-  width: 12px;
-  height: 12px;
+@media (hover: hover) and (pointer: fine) {
+  *::-webkit-scrollbar {
+    width: 12px;
+    height: 12px;
+  }
+  *::-webkit-scrollbar-track,
+  *::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  *::-webkit-scrollbar-thumb {
+    min-height: 44px;
+    min-width: 44px;
+    /* A clear border insets the thumb, so it floats inside the track. */
+    border: 3px solid transparent;
+    border-radius: 9999px;
+    background-color: var(--scroll-thumb);
+    background-clip: padding-box;
+  }
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: var(--scroll-thumb-hover);
+  }
+  *::-webkit-scrollbar-thumb:active {
+    background-color: var(--scroll-thumb-active);
+  }
+  *::-webkit-scrollbar-button {
+    display: none;
+  }
 }
-*::-webkit-scrollbar-track,
-*::-webkit-scrollbar-corner {
-  background: transparent;
-}
-*::-webkit-scrollbar-thumb {
-  min-height: 44px;
-  min-width: 44px;
-  /* A clear border insets the thumb, so it floats inside the track. */
-  border: 3px solid transparent;
-  border-radius: 9999px;
-  background-color: var(--scroll-thumb);
-  background-clip: padding-box;
-}
-*::-webkit-scrollbar-thumb:hover {
-  background-color: var(--scroll-thumb-hover);
-}
-*::-webkit-scrollbar-thumb:active {
-  background-color: var(--scroll-thumb-active);
-}
-*::-webkit-scrollbar-button {
-  display: none;
+
+/* Strips that scroll sideways by touch or wheel (tab rows) show no bar at all. */
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 /* Page transitions: a band of light that sweeps across the page as it changes. */

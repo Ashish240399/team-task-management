@@ -136,11 +136,11 @@ export function ProjectView({ d, plan, report, users, me }: { d: D; plan: Plan; 
 
         <div className="flex items-center gap-2">
           <Users className="size-4 text-muted-foreground" />
-          <div className="flex -space-x-2">
+          <div className="flex flex-wrap gap-1.5">
             {d.members.map((m) => (
               <Tooltip key={m.id}>
                 <TooltipTrigger asChild>
-                  <Avatar tabIndex={0} title={m.name} aria-label={m.name} className="size-7 ring-2 ring-background"><AvatarFallback className="text-[10px] font-semibold">{initials(m.name)}</AvatarFallback></Avatar>
+                  <Avatar tabIndex={0} title={m.name} aria-label={m.name} className="size-7 ring-1 ring-(--glass-edge)"><AvatarFallback className="text-[10px] font-semibold">{initials(m.name)}</AvatarFallback></Avatar>
                 </TooltipTrigger>
                 <TooltipContent>{m.name}{m.roles.includes("qa") ? " · QA" : ""}</TooltipContent>
               </Tooltip>
@@ -152,7 +152,7 @@ export function ProjectView({ d, plan, report, users, me }: { d: D; plan: Plan; 
 
       {!me.isAdmin && !me.readOnly && <p className="mb-3 text-xs text-muted-foreground">Task views and work totals show the assignments you can access.{viewer.canDevelop && " Tasks you create require admin approval before work can begin."}</p>}
       <Tabs value={tab} onValueChange={setTab}>
-        <div className="-mx-4 overflow-x-auto overflow-y-hidden px-4 md:mx-0 md:px-0">
+        <div className="no-scrollbar -mx-4 overflow-x-auto overflow-y-hidden px-4 md:mx-0 md:px-0">
           <TabsList>
             <TabsTrigger value="sprints">Sprints</TabsTrigger>
             <TabsTrigger value="list">List</TabsTrigger>
