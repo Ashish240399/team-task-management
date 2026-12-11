@@ -4,8 +4,8 @@ import { themeColor } from "./gsap";
 type RGB = [number, number, number];
 const hex = (value: number): RGB => [(value >> 16 & 255) / 255, (value >> 8 & 255) / 255, (value & 255) / 255];
 const PALETTES: Record<"light" | "dark", { blobs: RGB[]; strength: number }> = {
-  light: { blobs: [hex(0xa5b4fc), hex(0xbae6fd), hex(0xfbcfe8), hex(0xddd6fe)], strength: 0.85 },
-  dark: { blobs: [hex(0x4338ca), hex(0x0e7490), hex(0x86198f), hex(0x5b21b6)], strength: 0.55 },
+  light: { blobs: [hex(0xa9d3f3), hex(0xffffff), hex(0xc3d3e6), hex(0xcfe7f7)], strength: 0.85 },
+  dark: { blobs: [hex(0x1f3a5f), hex(0x2f6497), hex(0x1b2a40), hex(0x27507f)], strength: 0.6 },
 };
 
 const vertexShader = /* glsl */ `

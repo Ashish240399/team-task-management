@@ -58,7 +58,7 @@ export class Hero {
 
   constructor() {
     const suit = this.suit = this.own(new THREE.MeshPhysicalMaterial({ color: SUIT, roughness: 0.42, metalness: 0.15, clearcoat: 0.9, clearcoatRoughness: 0.25 }));
-    const accent = this.accent = this.own(new THREE.MeshPhysicalMaterial({ color: 0x6366f1, roughness: 0.3, metalness: 0.25, clearcoat: 1, clearcoatRoughness: 0.15 }));
+    const accent = this.accent = this.own(new THREE.MeshPhysicalMaterial({ color: 0x5aa9e6, roughness: 0.3, metalness: 0.25, clearcoat: 1, clearcoatRoughness: 0.15 }));
     const glass = this.own(new THREE.MeshPhysicalMaterial({ color: 0x07080f, roughness: 0.05, metalness: 0.6, clearcoat: 1 }));
     this.own(this.glow);
     const visor = this.visor = this.own(new THREE.MeshBasicMaterial({ color: VISOR.calm, side: THREE.DoubleSide }));
