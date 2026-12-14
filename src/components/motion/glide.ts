@@ -39,15 +39,17 @@ export function useGlide(container: RefObject<HTMLElement | null>, pill: RefObje
   }, { dependencies: [current, axis, inset] });
 }
 
-/** Sidebar order, so a new page knows whether it was reached by going down the list or up. */
+/** Every page in navigation order (the bar's pages, then the menu's), so a new page knows whether it was reached by going forward or back. */
+let navOrder: string[] = [];
+export function setNavOrder(hrefs: string[]) { navOrder = hrefs; }
 let lastIndex = -1;
 let lastAnswer: { pathname: string; step: -1 | 0 | 1 } | null = null;
 
-/** 1 when `pathname` is further down the sidebar than the page before it, -1 when above, 0 when unknown. */
+/** 1 when `pathname` is further along the navigation than the page before it, -1 when above, 0 when unknown. */
 export function navStep(pathname: string): -1 | 0 | 1 {
   // The same page asking twice (React re-running an effect) gets the same answer.
   if (lastAnswer?.pathname === pathname) return lastAnswer.step;
-  const hrefs = [...document.querySelectorAll<HTMLAnchorElement>("aside nav a[href]")].map((a) => a.getAttribute("href")!);
+  const hrefs = navOrder;
   const best = hrefs.filter((href) => pathname === href || pathname.startsWith(`${href}/`)).sort((a, b) => b.length - a.length)[0];
   const index = best ? hrefs.indexOf(best) : -1;
   const step = lastIndex < 0 || index < 0 || index === lastIndex ? 0 : index > lastIndex ? 1 : -1;

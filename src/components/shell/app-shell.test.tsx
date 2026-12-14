@@ -14,8 +14,14 @@ import { AppShell } from "./app-shell";
 it("gives Product Managers admin business navigation and read-only status without Assistant in the menu", async () => {
   render(<AppShell me={{ name: "Product Manager", username: "pm", roles: ["product_manager"], isAdmin: false, isQa: false }} unread={0}>PM</AppShell>);
   const sidebar = within(screen.getByRole("complementary"));
-  for (const label of ["Dashboard", "Projects", "QA queue", "Approvals", "Workload & queues", "Daily report", "Timesheet", "Team scorecard", "Team & logins", "Settings", "Audit log"]) {
+  // The bar carries the four main pages; the menu behind the app carries the rest, with no repeats.
+  const bar = within(screen.getByRole("navigation", { name: "Main" }));
+  expect(bar.getAllByRole("link").map(link => link.getAttribute("href"))).toEqual(["/dashboard", "/projects", "/qa", "/approvals"]);
+  for (const label of ["My work", "Workload & queues", "Daily report", "Timesheet", "Team scorecard", "Team & logins", "Settings", "Audit log"]) {
     expect(sidebar.getByRole("link", { name: label })).toBeInTheDocument();
+  }
+  for (const href of ["/dashboard", "/projects", "/qa", "/approvals"]) {
+    expect(sidebar.getAllByRole("link").map(link => link.getAttribute("href"))).not.toContain(href);
   }
   expect(screen.getByText("Read-only access")).toBeInTheDocument();
   expect(screen.queryByRole("link", { name: "Assistant" })).not.toBeInTheDocument();

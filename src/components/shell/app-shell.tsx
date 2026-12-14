@@ -17,7 +17,7 @@ import { logoutAction } from "@/app/actions/auth";
 import { unreadCountAction } from "@/app/actions/notifications";
 import { initials } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { useGlide } from "@/components/motion/glide";
+import { setNavOrder, useGlide } from "@/components/motion/glide";
 import { usePushDrawer } from "@/components/motion/push-drawer";
 import { WarpedGrid } from "@/components/motion/warped-grid";
 import { Rift } from "@/components/motion/rift";
@@ -135,6 +135,12 @@ export function AppShell({ me, unread, approvals = 0, children }: { me: Me; unre
   const pathname = usePathname();
   const nav = navFor(me, approvals);
   const hrefs = nav.groups.flatMap((g) => g.items.map((i) => i.href));
+  // The bar and the dock carry the main pages; the menu behind the app carries only the rest,
+  // so no page is listed twice.
+  const inBar = new Set(nav.tabs.map((n) => n.href));
+  const menuGroups = nav.groups.map((g) => ({ ...g, items: g.items.filter((n) => !inBar.has(n.href)) })).filter((g) => g.items.length);
+  const order = [...nav.tabs.map((n) => n.href), ...menuGroups.flatMap((g) => g.items.map((n) => n.href))].join(" ");
+  useEffect(() => setNavOrder(order.split(" ")), [order]);
   const matches = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
   const best = hrefs.filter(matches).sort((a, b) => b.length - a.length)[0];
   const active = (href: string) => href === best;
@@ -180,9 +186,9 @@ export function AppShell({ me, unread, approvals = 0, children }: { me: Me; unre
               <p className="truncate text-xs text-muted-foreground">@{me.username}</p>
             </div>
           </div>
-          <nav ref={sideNav} aria-label="All pages" className="no-scrollbar relative flex-1 space-y-4 overflow-y-auto px-4 pb-24 md:pb-4">
+          <nav ref={sideNav} aria-label="More pages" className="no-scrollbar relative flex-1 space-y-4 overflow-y-auto px-4 pb-24 md:pb-4">
             <span ref={sidePill} aria-hidden="true" className="pointer-events-none absolute inset-x-4 top-0 h-10 rounded-lg bg-sidebar-accent opacity-0 shadow-[inset_0_1px_0_0_var(--glass-highlight),0_10px_24px_-12px_var(--primary)] before:absolute before:inset-y-2 before:left-0 before:w-1 before:rounded-full before:bg-pop before:shadow-[0_0_10px_1px_var(--pop)]" />
-            {nav.groups.map((g, gi) => (
+            {menuGroups.map((g, gi) => (
               <div key={gi} className="space-y-1">
                 {g.title && <p data-drawer-item className="px-3 pt-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70">{g.title}</p>}
                 {g.items.map((n) => <SideLink key={n.href} n={n} active={active(n.href)} />)}
@@ -210,7 +216,7 @@ export function AppShell({ me, unread, approvals = 0, children }: { me: Me; unre
                 {!!n.badge && <span className="rounded-full bg-destructive px-1.5 text-[11px] font-semibold leading-5 text-white">{n.badge}</span>}
               </Link>
             ))}
-            <button type="button" aria-expanded={menuOpen} aria-label="More pages" title="All pages" onClick={toggleMenu} className="relative flex items-center gap-2 rounded-full px-3.5 text-sm font-medium text-muted-foreground transition-colors duration-300 hover:text-foreground xl:px-4">
+            <button type="button" aria-expanded={menuOpen} aria-label="More pages" title="More pages" onClick={toggleMenu} className="relative flex items-center gap-2 rounded-full px-3.5 text-sm font-medium text-muted-foreground transition-colors duration-300 hover:text-foreground xl:px-4">
               <Menu className="size-4.5" />
               <span aria-hidden="true" className="hidden lg:inline">More</span>
             </button>
