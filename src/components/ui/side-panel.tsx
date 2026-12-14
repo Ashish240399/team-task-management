@@ -11,7 +11,7 @@ import { usePanelPush } from "@/components/motion/push-drawer"
 /**
  * A full-height panel that slides in from the right, for forms too big for a dialog: creating and
  * editing projects, tasks, sprints and people. On a wide screen the app swings aside behind it,
- * like the "More" menu does from the left; on a phone it takes the whole screen.
+ * like the "More" menu does from the left, blurred out of reach; on a phone it takes the whole screen.
  */
 function SidePanel({
   open,
@@ -34,11 +34,15 @@ function SidePanel({
       <PanelPrimitive.Portal>
         <PanelPrimitive.Overlay
           data-slot="side-panel-overlay"
-          className="fixed inset-0 z-50 bg-black/25 duration-300 supports-backdrop-filter:backdrop-blur-[2px] data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 lg:bg-black/10 lg:supports-backdrop-filter:backdrop-blur-none"
+          className="fixed inset-0 z-50 bg-black/30 duration-300 supports-backdrop-filter:bg-black/15 supports-backdrop-filter:backdrop-blur-md data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0"
         />
         <PanelPrimitive.Content
           data-slot="side-panel"
           {...(description ? {} : { "aria-describedby": undefined })}
+          // A press on the blurred page behind does nothing: the panel closes only from its own
+          // close button, Escape, or by submitting, so a half-filled form is never lost by a stray click.
+          onPointerDownOutside={(event) => event.preventDefault()}
+          onInteractOutside={(event) => event.preventDefault()}
           className={cn(
             "tt-glass-panel fixed inset-0 z-50 flex flex-col text-sm text-popover-foreground outline-none duration-300 ease-out data-open:animate-in data-open:slide-in-from-right data-closed:animate-out data-closed:slide-out-to-right md:inset-y-3 md:right-3 md:left-auto md:w-[min(46rem,calc(100vw-1.5rem))] md:rounded-3xl",
             className
