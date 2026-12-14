@@ -34,7 +34,7 @@ function SidePanel({
       <PanelPrimitive.Portal>
         <PanelPrimitive.Overlay
           data-slot="side-panel-overlay"
-          className="fixed inset-0 z-50 bg-black/30 duration-300 supports-backdrop-filter:bg-black/15 supports-backdrop-filter:backdrop-blur-md data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0"
+          className="fixed inset-0 z-50 bg-black/30 duration-300 supports-backdrop-filter:bg-black/10 supports-backdrop-filter:backdrop-blur-[3px] data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0"
         />
         <PanelPrimitive.Content
           data-slot="side-panel"
