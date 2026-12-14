@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Bug, CheckCircle2, ChevronDown, MessageSquare, RotateCcw, Wrench, XCircle } from "lucide-react";
-import { DropCount, Liquid, type GlyphKind, type Motion, type Tone } from "@/components/marks";
+import { DropCount, Pill, type Fx, type Lead, type Tone } from "@/components/marks";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -28,18 +28,18 @@ type Props = {
   me?: string;
 };
 
-/** An issue's state: open ones ping for attention, a fix waiting for retest is being scanned. */
-const ISSUE_MARK: Record<IssueStatus, { fill: number; tone: Tone; motion?: Motion; glyph?: GlyphKind; struck?: boolean }> = {
-  open: { fill: 0.25, tone: "danger", motion: "beacon" },
-  reopened: { fill: 0.25, tone: "danger", motion: "jolt" },
-  fixed: { fill: 0.75, tone: "flow", motion: "scan", glyph: "inspect" },
-  verified: { fill: 1, tone: "success", motion: "draw", glyph: "done" },
-  not_a_bug: { fill: 0, tone: "muted", glyph: "struck", struck: true },
+/** An issue's state: an open one pings, a reopened one sounds the alarm, a fix awaiting retest is scanned. */
+const ISSUE_PILL: Record<IssueStatus, { tone: Tone; lead: Lead; fx?: Fx; struck?: boolean }> = {
+  open: { tone: "danger", lead: { kind: "dot", motion: "ping" } },
+  reopened: { tone: "danger", lead: { kind: "dot", motion: "ping" }, fx: "alarm" },
+  fixed: { tone: "info", lead: { kind: "scan" } },
+  verified: { tone: "success", lead: { kind: "glyph", glyph: "check", draw: true }, fx: "shimmer-once" },
+  not_a_bug: { tone: "muted", lead: { kind: "glyph", glyph: "slash" }, struck: true },
 };
 
 export function IssueStatusMark({ status, className }: { status: IssueStatus; className?: string }) {
-  const m = ISSUE_MARK[status];
-  return <Liquid fill={m.fill} tone={m.tone} motion={m.motion} glyph={m.glyph} struck={m.struck} className={className}>{ISSUE_LABEL[status]}</Liquid>;
+  const p = ISSUE_PILL[status];
+  return <Pill tone={p.tone} lead={p.lead} fx={p.fx} struck={p.struck} className={className}>{ISSUE_LABEL[status]}</Pill>;
 }
 const SEV_STYLE: Record<Severity, string> = { low: "text-muted-foreground", medium: "text-foreground/70", high: "text-orange-600 dark:text-orange-400", critical: "font-semibold text-destructive" };
 
