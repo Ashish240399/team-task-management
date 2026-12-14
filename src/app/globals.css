@@ -105,6 +105,7 @@
   --warning-foreground: oklch(0.25 0.05 75);
   /* Glass surfaces */
   --glass-blur: 30px;
+  --card-blur: 5px;
   --glass-saturate: 160%;
   --glass-edge: rgb(255 255 255 / 0.75);
   --glass-highlight: rgb(255 255 255 / 0.95);
@@ -232,6 +233,13 @@
     --tw-inset-shadow: inset 0 1px 0 0 var(--glass-highlight), inset 1px 0 0 0 var(--glass-edge), inset 0 -1px 0 0 var(--glass-low), inset 0 0 28px -10px var(--glass-inner);
     --tw-shadow: var(--glass-shadow);
     box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+  }
+  /* Cards sit on the page itself, so they frost lightly: the water drops drifting behind them stay
+     visible as soft shapes. Menus, dialogs and panels float over text and keep the heavy frost. */
+  .glass,
+  [data-slot="card"] {
+    -webkit-backdrop-filter: blur(var(--card-blur)) saturate(var(--glass-saturate));
+    backdrop-filter: blur(var(--card-blur)) saturate(var(--glass-saturate));
   }
   .glass {
     background-color: var(--card);
