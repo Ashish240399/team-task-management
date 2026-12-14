@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { SidePanel } from "@/components/ui/side-panel";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -225,7 +226,7 @@ export function WorkProvider({ children, userId, running: serverRunning }: { chi
       </Dialog>
 
       {dlg?.type === "complete" && (
-        <ResponsiveDialog open onOpenChange={guardDiscard(submitDirty, close)} title={`Mark complete · Submission #${dlg.detail.item.submissionCount + 1}`} description={dlg.detail.item.title}>
+        <ResponsiveDialog panel open onOpenChange={guardDiscard(submitDirty, close)} title={`Mark complete · Submission #${dlg.detail.item.submissionCount + 1}`} description={dlg.detail.item.title}>
           <SubmitForm
             submissionNumber={dlg.detail.item.submissionCount + 1}
             qaRequiredDefault={dlg.detail.item.qaRequired}
@@ -289,9 +290,13 @@ export function WorkProvider({ children, userId, running: serverRunning }: { chi
   );
 }
 
-/** Bottom sheet on phones, centred dialog on desktop. */
-export function ResponsiveDialog({ open, onOpenChange, title, description, children }: { open: boolean; onOpenChange: (o: boolean) => void; title: string; description?: string; children: ReactNode }) {
+/**
+ * Bottom sheet on phones, centred dialog on desktop — for short questions and confirmations.
+ * Forms pass `panel` instead: a full-height side panel with room for every field.
+ */
+export function ResponsiveDialog({ open, onOpenChange, title, description, panel, children }: { open: boolean; onOpenChange: (o: boolean) => void; title: string; description?: string; panel?: boolean; children: ReactNode }) {
   const mobile = useIsMobile();
+  if (panel) return <SidePanel open={open} onOpenChange={onOpenChange} title={title} description={description}>{children}</SidePanel>;
   if (mobile) {
     return (
       <Sheet open={open} onOpenChange={onOpenChange}>
@@ -327,7 +332,7 @@ function DependencyDialog({ detail, me, pending, onClose, onSubmit }: { detail: 
   const [keepWorking, setKeep] = useState(false);
   const people = detail.members.filter((m) => m.id !== me && !isReadOnly(m));
   return (
-    <ResponsiveDialog open onOpenChange={onClose} title="Raise a dependency" description={`You need something to continue “${detail.item.title}”.`}>
+    <ResponsiveDialog panel open onOpenChange={onClose} title="Raise a dependency" description={`You need something to continue “${detail.item.title}”.`}>
       <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); onSubmit({ ...(external ? { externalProviderName: externalName.trim() } : { providerId }), description, neededBy, keepWorking }); }}>
         <div className="space-y-2">
           <Label htmlFor="dependency-provider">Who do you need it from?</Label>

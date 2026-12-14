@@ -64,3 +64,32 @@ export function usePushDrawer(app: RefObject<HTMLElement | null>, layer: RefObje
     if (card) { gsap.killTweensOf(card); card.classList.remove("tt-pushed"); }
   }, [app]);
 }
+
+/**
+ * The mirror of the 3D menu, for side panels (ui/side-panel.tsx): while a panel is open on a wide
+ * screen, the app swings aside on its right edge so the panel slides in over it, like "More" does
+ * from the other side. Phones and tablets get the panel full width instead, so the app stays put.
+ */
+export function usePanelPush(open: boolean) {
+  useEffect(() => {
+    if (!open || typeof window === "undefined" || window.innerWidth < 1024) return;
+    const card = document.querySelector<HTMLElement>("[data-app-card]");
+    // The menu (or another panel) already holds the app aside.
+    if (!card || card.classList.contains("tt-pushed")) return;
+    const instant = reducedMotion();
+    const scroll = window.scrollY;
+    card.classList.add("tt-pushed", "tt-pushed-right");
+    card.scrollTop = scroll;
+    gsap.set(card, { transformPerspective: 1400, transformOrigin: "100% 50%" });
+    gsap.to(card, { x: 0, scale: 0.9, rotationY: 12, borderRadius: 28, duration: instant ? 0 : 0.9, ease: "elastic.out(1, 0.85)", overwrite: true });
+    return () => {
+      const settle = () => {
+        card.classList.remove("tt-pushed", "tt-pushed-right");
+        gsap.set(card, { clearProps: "transform,transformPerspective,transformOrigin,borderRadius" });
+        window.scrollTo(0, scroll);
+      };
+      if (!card.isConnected) return settle();
+      gsap.to(card, { x: 0, scale: 1, rotationY: 0, borderRadius: 0, duration: instant ? 0 : 0.5, ease: "power3.inOut", overwrite: true, onComplete: settle });
+    };
+  }, [open]);
+}

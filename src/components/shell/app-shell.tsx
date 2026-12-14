@@ -199,7 +199,7 @@ export function AppShell({ me, unread, approvals = 0, children }: { me: Me; unre
         </aside>
       </div>
 
-      <div ref={app} className="relative min-h-dvh">
+      <div ref={app} data-app-card className="relative min-h-dvh">
         {/* Top bar */}
         <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/75 px-4 backdrop-blur-2xl md:bg-background/45 backdrop-saturate-150 md:h-16 md:px-6">
           <Link href="/" className="flex items-center gap-2 font-semibold">

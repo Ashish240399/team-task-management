@@ -122,55 +122,63 @@
 }
 
 .dark {
-  --background: var(--ink);
+  /* Ash: flat, neutral greys with no colour wash behind the glass, so the lime neon is the only
+     colour that glows. Surfaces step up in lightness instead of in hue. */
+  --ash-0: #17181a;
+  --ash-1: #1f2023;
+  --ash-2: #2a2b2f;
+  --ash-3: #3a3b40;
+  --ash-text: #ececee;
+  --navy: var(--ash-2);
+  --background: var(--ash-0);
   --pop: #c8f03c;
-  --pop-foreground: var(--ink);
-  --foreground: var(--mist);
+  --pop-foreground: var(--ash-0);
+  --foreground: var(--ash-text);
   --card: rgb(255 255 255 / 0.045);
-  --card-foreground: var(--mist);
-  --popover: rgb(27 43 68 / 0.9);
-  --popover-foreground: var(--mist);
-  --primary: var(--sky);
-  --primary-foreground: #14202f;
-  --secondary: rgb(234 244 244 / 0.08);
-  --secondary-foreground: var(--mist);
-  --muted: rgb(234 244 244 / 0.07);
-  --muted-foreground: #a8b6c6;
-  --accent: rgb(90 169 230 / 0.2);
-  --accent-foreground: var(--mist);
+  --card-foreground: var(--ash-text);
+  --popover: rgb(33 34 37 / 0.94);
+  --popover-foreground: var(--ash-text);
+  --primary: #e4e5e8;
+  --primary-foreground: var(--ash-0);
+  --secondary: rgb(255 255 255 / 0.08);
+  --secondary-foreground: var(--ash-text);
+  --muted: rgb(255 255 255 / 0.06);
+  --muted-foreground: #a2a4aa;
+  --accent: rgb(255 255 255 / 0.09);
+  --accent-foreground: var(--ash-text);
   --destructive: oklch(0.704 0.191 22.216);
-  --border: rgb(234 244 244 / 0.1);
-  --input: rgb(234 244 244 / 0.16);
-  --ring: var(--sky);
-  --chart-1: var(--sky);
-  --chart-2: #3a6ea5;
-  --chart-3: #8fc4ee;
-  --chart-4: var(--mist);
-  --chart-5: var(--navy);
-  --sidebar: rgb(26 31 39 / 0.5);
-  --sidebar-foreground: var(--mist);
-  --sidebar-primary: var(--sky);
-  --sidebar-primary-foreground: #14202f;
-  --sidebar-accent: rgb(90 169 230 / 0.18);
-  --sidebar-accent-foreground: var(--mist);
-  --sidebar-border: rgb(234 244 244 / 0.1);
-  --sidebar-ring: var(--sky);
+  --border: rgb(255 255 255 / 0.09);
+  --input: rgb(255 255 255 / 0.15);
+  --ring: var(--pop);
+  --chart-1: var(--pop);
+  --chart-2: #8fc4ee;
+  --chart-3: #b4b6bc;
+  --chart-4: #5aa9e6;
+  --chart-5: #6b6e75;
+  --sidebar: rgb(31 32 35 / 0.55);
+  --sidebar-foreground: var(--ash-text);
+  --sidebar-primary: var(--pop);
+  --sidebar-primary-foreground: var(--ash-0);
+  --sidebar-accent: rgb(255 255 255 / 0.08);
+  --sidebar-accent-foreground: var(--ash-text);
+  --sidebar-border: rgb(255 255 255 / 0.09);
+  --sidebar-ring: var(--pop);
   --success: oklch(0.7 0.15 155);
   --success-foreground: oklch(0.15 0.03 155);
   --warning: oklch(0.8 0.14 75);
   --warning-foreground: oklch(0.2 0.05 75);
-  --glass-edge: rgb(255 255 255 / 0.16);
-  --glass-highlight: rgb(255 255 255 / 0.5);
-  --glass-low: rgb(0 0 0 / 0.22);
-  --glass-inner: rgb(255 255 255 / 0.16);
-  --glass-sheen: linear-gradient(135deg, rgb(255 255 255 / 0.13), rgb(255 255 255 / 0.015) 38%, rgb(255 255 255 / 0.06));
-  --glass-shadow: 0 22px 50px -22px rgb(0 0 0 / 0.7);
-  --field: rgb(234 244 244 / 0.06);
-  --board-shadow: rgb(10 14 20 / 0.7);
-  --spot: rgb(143 196 238 / 0.13);
-  --dock: rgb(30 40 56 / 0.62);
-  --dock-lens: linear-gradient(rgb(255 255 255 / 0.2), rgb(255 255 255 / 0.06));
-  --dock-lens-edge: rgb(255 255 255 / 0.3);
+  --glass-edge: rgb(255 255 255 / 0.13);
+  --glass-highlight: rgb(255 255 255 / 0.42);
+  --glass-low: rgb(0 0 0 / 0.28);
+  --glass-inner: rgb(255 255 255 / 0.12);
+  --glass-sheen: linear-gradient(135deg, rgb(255 255 255 / 0.11), rgb(255 255 255 / 0.015) 38%, rgb(255 255 255 / 0.05));
+  --glass-shadow: 0 22px 50px -22px rgb(0 0 0 / 0.75);
+  --field: rgb(255 255 255 / 0.05);
+  --board-shadow: rgb(0 0 0 / 0.7);
+  --spot: rgb(200 240 60 / 0.07);
+  --dock: rgb(36 37 40 / 0.66);
+  --dock-lens: linear-gradient(rgb(255 255 255 / 0.18), rgb(255 255 255 / 0.05));
+  --dock-lens-edge: rgb(255 255 255 / 0.26);
 }
 
 @layer base {
@@ -191,10 +199,11 @@
     --aurora-2: rgb(255 255 255 / 0.7);
     --aurora-3: rgb(31 58 95 / 0.16);
   }
+  /* The dark theme is flat ash: no colour orbs behind the glass. */
   .dark {
-    --aurora-1: rgb(31 58 95 / 0.7);
-    --aurora-2: rgb(90 169 230 / 0.16);
-    --aurora-3: rgb(31 58 95 / 0.5);
+    --aurora-1: transparent;
+    --aurora-2: transparent;
+    --aurora-3: transparent;
   }
   html {
     @apply font-sans;
@@ -279,7 +288,7 @@
 /* People who ask for less transparency get solid surfaces. */
 @media (prefers-reduced-transparency: reduce) {
   :root { --card: #fff; --popover: #fff; --sidebar: #fff; --dock: #fff; --field: #fff; }
-  .dark { --card: #22344f; --popover: #22344f; --sidebar: #1c222b; --dock: #1e2838; --field: #1c2a40; }
+  .dark { --card: var(--ash-1); --popover: var(--ash-2); --sidebar: var(--ash-1); --dock: var(--ash-2); --field: var(--ash-1); }
 }
 
 /* The dashboard's 3D view: the board becomes a glowing grid table under the glass panels. */
@@ -468,6 +477,8 @@
   will-change: transform;
 }
 .tt-pushed * { pointer-events: none; }
+/* Swung the other way, for a side panel sliding in from the right (ui/side-panel.tsx). */
+.tt-pushed-right { box-shadow: 28px 0 70px -10px var(--board-shadow), 0 0 0 1px var(--glass-edge); }
 /* On a phone the running-timer bar is fixed to the screen, which a tilted card cannot honour. */
 @media (max-width: 767px) {
   .tt-pushed [data-slot="timer-bar"] { visibility: hidden; }

@@ -97,7 +97,7 @@ export function ItemFormDialog({
     });
 
   return (
-    <ResponsiveDialog open={open} onOpenChange={guardDiscard(hasInput, onOpenChange)} title={title} description={parentTitle ? `Under “${parentTitle}”` : undefined}>
+    <ResponsiveDialog panel open={open} onOpenChange={guardDiscard(hasInput, onOpenChange)} title={title} description={parentTitle ? `Under “${parentTitle}”` : undefined}>
       <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); submit(); }}>
         <div className="space-y-2">
           <Label htmlFor="it-title">Title</Label>

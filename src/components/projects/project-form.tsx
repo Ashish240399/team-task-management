@@ -63,7 +63,7 @@ export function ProjectFormDialog({ open, onOpenChange, users, initial, requeste
     });
 
   return (
-    <ResponsiveDialog open={open} onOpenChange={onOpenChange} title={editing ? "Edit project" : "New project"}>
+    <ResponsiveDialog panel open={open} onOpenChange={onOpenChange} title={editing ? "Edit project" : "New project"}>
       <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); submit(); }}>
         <div className="grid grid-cols-3 gap-3">
           <div className="col-span-2 space-y-2">

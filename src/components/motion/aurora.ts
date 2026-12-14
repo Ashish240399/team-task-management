@@ -5,9 +5,9 @@ type RGB = [number, number, number];
 const hex = (value: number): RGB => [(value >> 16 & 255) / 255, (value >> 8 & 255) / 255, (value & 255) / 255];
 const PALETTES: Record<"light" | "dark", { blobs: RGB[]; strength: number }> = {
   // Glass only looks like glass over something worth refracting: sky, lilac and mint on the pale
-  // page; deep blue, teal and indigo on the dark one, kept dim enough that small grey text stays readable.
+  // page. The dark page is flat ash instead, so the lime accent is the only colour on it.
   light: { blobs: [hex(0x6fb6f2), hex(0xffffff), hex(0xbfa8f0), hex(0x8fe3cf)], strength: 0.95 },
-  dark: { blobs: [hex(0x1b477f), hex(0x0e5560), hex(0x322c7c), hex(0x235488)], strength: 0.62 },
+  dark: { blobs: [hex(0x17181a), hex(0x17181a), hex(0x17181a), hex(0x17181a)], strength: 0 },
 };
 
 const vertexShader = /* glsl */ `

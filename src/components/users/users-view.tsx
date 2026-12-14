@@ -182,7 +182,7 @@ function UserDialog({ user, onClose }: { user?: U; onClose: () => void }) {
     });
 
   return (
-    <ResponsiveDialog open onOpenChange={(o) => !o && onClose()} title={user ? `Edit ${user.name}` : "Add a person"}>
+    <ResponsiveDialog panel open onOpenChange={(o) => !o && onClose()} title={user ? `Edit ${user.name}` : "Add a person"}>
       <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); submit(); }}>
         <div className="space-y-2">
           <Label htmlFor="u-name">Full name</Label>

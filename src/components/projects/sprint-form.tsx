@@ -51,7 +51,7 @@ export function SprintFormDialog({ open, onOpenChange, projectId, projectStart, 
     }
   } catch (e) { error = (e as Error).message; }
   const date = (d: string) => fmtDate(d, { day: "numeric", month: "short", year: "numeric" });
-  return <ResponsiveDialog open={open} onOpenChange={onOpenChange} title={initial ? "Edit sprint" : "Create sprint"} description="Choose a duration in working days. The 10-day default keeps 6 Development, 3 QA and 1 Deployment day.">
+  return <ResponsiveDialog panel open={open} onOpenChange={onOpenChange} title={initial ? "Edit sprint" : "Create sprint"} description="Choose a duration in working days. The 10-day default keeps 6 Development, 3 QA and 1 Deployment day.">
     <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (error || !name.trim() || pending || confirmDelete) return; start(async () => {
       setServerError("");
       const result = await saveSprintAction(projectId, { name, startDate, durationDays, ...allocation, rescheduleWork }, initial?.id);

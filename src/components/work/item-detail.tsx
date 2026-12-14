@@ -434,7 +434,7 @@ function BlockedByEditor({ d, onDone }: { d: Detail; onDone: () => void }) {
   return (
     <>
       <Button variant="ghost" size="xs" onClick={() => setOpen(true)}><Pencil />Edit</Button>
-      <ResponsiveDialog open={open} onOpenChange={setOpen} title="Can’t start until…" description="Used for planning order. The timeline won’t start this item before these finish.">
+      <ResponsiveDialog panel open={open} onOpenChange={setOpen} title="Can’t start until…" description="Used for planning order. The timeline won’t start this item before these finish.">
         <div className="max-h-72 space-y-1 overflow-y-auto rounded-lg border p-2">
           {d.projectItems.map((x) => (
             <Label key={x.id} className={cn("flex items-center gap-2 rounded-md p-2 font-normal hover:bg-muted", x.isSubtask && "pl-6")}>
@@ -591,7 +591,7 @@ function ProposeSubtask({ parentId, workingDates, allocation, onDone }: { parent
   const [open, setOpen] = useState(false);
   return <>
     <Button variant="outline" className="w-full" onClick={() => setOpen(true)}><Plus />Propose a subtask</Button>
-    <ResponsiveDialog open={open} onOpenChange={setOpen} title="Propose a subtask" description="Suggest the effort and development dates. The admin can edit them before approving.">
+    <ResponsiveDialog panel open={open} onOpenChange={setOpen} title="Propose a subtask" description="Suggest the effort and development dates. The admin can edit them before approving.">
       {open && <ProposalForm parentId={parentId} workingDates={workingDates} allocation={allocation} onDone={() => { setOpen(false); onDone(); }} />}
     </ResponsiveDialog>
   </>;

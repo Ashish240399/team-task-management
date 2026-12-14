@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { guardDiscard } from "@/lib/discard";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { SidePanel } from "@/components/ui/side-panel";
 import { HealthBadge } from "@/components/health-badge";
 import { applyChangeRequestAction, previewChangeRequestAction } from "@/app/actions/planning";
 import type { Change } from "@/lib/domain/change-request";
@@ -79,12 +79,8 @@ export function ChangeRequestDialog({ open, onOpenChange, projectId, items, memb
   // BUG-15: Esc / outside click asks before throwing away a half-filled request.
   const hasInput = !applied && !!(title.trim() || reason.trim() || adds.length || removed.size || Object.values(re).some((v) => v !== ""));
   return (
-    <Dialog open={open} onOpenChange={guardDiscard(hasInput, onOpenChange)}>
-      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-3xl">
-        <DialogHeader>
-          <DialogTitle>Change request</DialogTitle>
-          <DialogDescription>Group scope changes, preview the impact on the deadline, then apply. A new baseline is saved and affected people are notified.</DialogDescription>
-        </DialogHeader>
+    <SidePanel open={open} onOpenChange={guardDiscard(hasInput, onOpenChange)} className="md:w-[min(56rem,calc(100vw-1.5rem))]" title="Change request" description="Group scope changes, preview the impact on the deadline, then apply. A new baseline is saved and affected people are notified.">
+      <div className="grid gap-4">
 
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-2"><Label htmlFor="cr-title">Title</Label><Input id="cr-title" className="h-10" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Add payments module" /></div>
@@ -185,8 +181,8 @@ export function ChangeRequestDialog({ open, onOpenChange, projectId, items, memb
         {extend && preview?.after.finish && (
           <DateChangeDialog open onOpenChange={(o) => { if (!o) { setExtend(false); onOpenChange(false); } }} projectId={projectId} field="deadline" current={deadline} initialTo={preview.after.finish} initialReason={extendReason} />
         )}
-      </DialogContent>
-    </Dialog>
+      </div>
+    </SidePanel>
   );
 }
 

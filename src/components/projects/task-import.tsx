@@ -6,7 +6,7 @@ import { authenticatedFetch } from "@/lib/api-client";
 import { TASK_IMPORT_HEADERS, TASK_IMPORT_MAX_BYTES, type ImportAssistant, type ImportIssue, type ImportPreview, type ImportReceipt } from "@/lib/task-import";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { SidePanel } from "@/components/ui/side-panel";
 
 type Props = { projectId: string; assistant?: ImportAssistant; disabled?: boolean; onComplete?: () => void | Promise<void>; onCancel?: () => void | Promise<void> };
 export function TaskImportPanel({ projectId, assistant, disabled = false, onComplete, onCancel }: Props) {
@@ -105,5 +105,10 @@ export function TaskImportPanel({ projectId, assistant, disabled = false, onComp
 
 export function TaskImportButton({ projectId, disabled }: { projectId: string; disabled?: boolean }) {
   const router = useRouter(); const [open, setOpen] = useState(false);
-  return <Dialog open={open} onOpenChange={setOpen}><DialogTrigger asChild><Button type="button" variant="outline" size="sm" disabled={disabled} title={disabled ? "Create a sprint first" : undefined}><FileSpreadsheet />Import XLSX</Button></DialogTrigger><DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl"><DialogHeader><DialogTitle>Import tasks from XLSX</DialogTitle><DialogDescription>Review every task before creating it in this project.</DialogDescription></DialogHeader>{open && <TaskImportPanel projectId={projectId} onComplete={() => router.refresh()} />}</DialogContent></Dialog>;
+  return <>
+    <Button type="button" variant="outline" size="sm" disabled={disabled} title={disabled ? "Create a sprint first" : undefined} onClick={() => setOpen(true)}><FileSpreadsheet />Import XLSX</Button>
+    <SidePanel open={open} onOpenChange={setOpen} className="md:w-[min(56rem,calc(100vw-1.5rem))]" title="Import tasks from XLSX" description="Review every task before creating it in this project.">
+      {open && <TaskImportPanel projectId={projectId} onComplete={() => router.refresh()} />}
+    </SidePanel>
+  </>;
 }

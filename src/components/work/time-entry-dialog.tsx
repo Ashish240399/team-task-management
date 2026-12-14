@@ -55,7 +55,7 @@ export function TimeEntryDialog({ mode, onClose, onDone }: { mode: Mode; onClose
     });
 
   return (
-    <ResponsiveDialog open onOpenChange={(o) => !o && onClose()} title={title} description={desc}>
+    <ResponsiveDialog panel open onOpenChange={(o) => !o && onClose()} title={title} description={desc}>
       <form className="space-y-4" onSubmit={(ev) => { ev.preventDefault(); submit(); }}>
         {mode.kind === "manual" && (
           <div className="space-y-2">

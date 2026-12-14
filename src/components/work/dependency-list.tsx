@@ -112,7 +112,7 @@ function ConvertButton({ d }: { d: DepRow }) {
         if (!r.ok) return void toast.error(r.error);
         setSprints(r.data); setSchedule(initialSchedule(r.data)); setOpen(true);
       })}>Make it a task</Button>
-      <ResponsiveDialog open={open} onOpenChange={setOpen} title="Convert to a task" description={`A task for ${d.providerName}. “${d.itemTitle}” will wait for it.`}>
+      <ResponsiveDialog panel open={open} onOpenChange={setOpen} title="Convert to a task" description={`A task for ${d.providerName}. “${d.itemTitle}” will wait for it.`}>
         <form className="space-y-3" onSubmit={(e) => {
           e.preventDefault();
           start(async () => {
