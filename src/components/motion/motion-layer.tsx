@@ -5,6 +5,7 @@ import { onAlwaysAnimateChange, reducedMotion, themeColor } from "./gsap";
 import { startReveals } from "./reveal";
 import { pressable, startPress, startTaps } from "./press";
 import { startSpotlight } from "./spotlight";
+import { startRowLens, startTabLens } from "./lens";
 import { companionEnabled, onCheer, onCompanionToggle, watchToasts, type Reaction } from "./companion-events";
 import type { Burst } from "./burst";
 import type { Companion } from "./companion";
@@ -13,7 +14,7 @@ import type { Effects } from "./effects";
 /**
  * Mounted once in the root layout. Adds the app-wide motion without any page opting in:
  * GSAP entrances for cards, dialogs, sheets and menus, a spring on every press, a light that
- * follows the pointer across cards, and the Three.js
+ * follows the pointer across cards, glass lenses that glide over rows and tabs, and the Three.js
  * layers (aurora background, click burst and the hero companion), loaded lazily so they never
  * delay a page. The hero follows presses anywhere and greets every new page, and every action's
  * real result (task actions report it, every other screen shows a toast) plays its own effect.
@@ -44,14 +45,15 @@ export function MotionLayer() {
     // wait for the first load to settle. Later navigations render on the client and animate.
     let idle = 0;
     const begin = () => {
-      idle = window.setTimeout(() => { if (!disposed) cleanups.push(startReveals()); }, 400);
+      // The tab lens adds an element to each tab strip, so it waits for hydration like the reveals.
+      idle = window.setTimeout(() => { if (!disposed) cleanups.push(startReveals(), startTabLens()); }, 400);
     };
     if (animate) {
       if (document.readyState === "complete") begin();
       else window.addEventListener("load", begin, { once: true });
       cleanups.push(() => { window.removeEventListener("load", begin); clearTimeout(idle); });
     }
-    if (animate) cleanups.push(startPress(), startSpotlight());
+    if (animate) cleanups.push(startPress(), startSpotlight(), startRowLens());
     // Wherever someone presses, on a control or on empty space, the hero heads there; a control
     // also gets a burst. On touch screens only a real tap counts, never the start of a scroll.
     cleanups.push(startTaps((x, y, target) => {
