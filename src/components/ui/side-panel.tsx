@@ -44,7 +44,7 @@ function SidePanel({
           onPointerDownOutside={(event) => event.preventDefault()}
           onInteractOutside={(event) => event.preventDefault()}
           className={cn(
-            "tt-glass-panel fixed inset-0 z-50 flex flex-col text-sm text-popover-foreground outline-none duration-300 ease-out data-open:animate-in data-open:slide-in-from-right data-closed:animate-out data-closed:slide-out-to-right md:inset-y-3 md:right-3 md:left-auto md:w-[min(46rem,calc(100vw-1.5rem))] md:rounded-3xl",
+            "tt-glass-panel fixed inset-0 z-50 flex flex-col text-sm text-popover-foreground outline-none duration-300 ease-out data-open:animate-in data-open:fade-in-0 motion-safe:data-open:slide-in-from-right data-closed:animate-out data-closed:fade-out-0 motion-safe:data-closed:slide-out-to-right md:inset-y-3 md:right-3 md:left-auto md:w-[min(46rem,calc(100vw-1.5rem))] md:rounded-3xl",
             className
           )}
         >
