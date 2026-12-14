@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Bug, CheckCircle2, ChevronDown, MessageSquare, RotateCcw, Wrench, XCircle } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { DropCount, Liquid, type GlyphKind, type Motion, type Tone } from "@/components/marks";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -28,13 +28,19 @@ type Props = {
   me?: string;
 };
 
-export const ISSUE_STYLE: Record<IssueStatus, string> = {
-  open: "bg-destructive/10 text-destructive",
-  reopened: "bg-destructive/15 text-destructive",
-  fixed: "bg-violet-500/10 text-violet-700 dark:text-violet-300",
-  verified: "bg-success/15 text-success",
-  not_a_bug: "bg-muted text-muted-foreground",
+/** An issue's state: open ones ping for attention, a fix waiting for retest is being scanned. */
+const ISSUE_MARK: Record<IssueStatus, { fill: number; tone: Tone; motion?: Motion; glyph?: GlyphKind; struck?: boolean }> = {
+  open: { fill: 0.25, tone: "danger", motion: "beacon" },
+  reopened: { fill: 0.25, tone: "danger", motion: "jolt" },
+  fixed: { fill: 0.75, tone: "flow", motion: "scan", glyph: "inspect" },
+  verified: { fill: 1, tone: "success", motion: "draw", glyph: "done" },
+  not_a_bug: { fill: 0, tone: "muted", glyph: "struck", struck: true },
 };
+
+export function IssueStatusMark({ status, className }: { status: IssueStatus; className?: string }) {
+  const m = ISSUE_MARK[status];
+  return <Liquid fill={m.fill} tone={m.tone} motion={m.motion} glyph={m.glyph} struck={m.struck} className={className}>{ISSUE_LABEL[status]}</Liquid>;
+}
 const SEV_STYLE: Record<Severity, string> = { low: "text-muted-foreground", medium: "text-foreground/70", high: "text-orange-600 dark:text-orange-400", critical: "font-semibold text-destructive" };
 
 export function countsLine(statuses: IssueStatus[]) {
@@ -118,7 +124,7 @@ function IssueRow({ i, can, me, busy, onAction, onComment, readOnly }: { readOnl
             {lastComment?.comment && !open && <> · “{lastComment.comment.slice(0, 60)}”</>}
           </span>
         </span>
-        <Badge className={cn("shrink-0 border-0", ISSUE_STYLE[i.status])}>{ISSUE_LABEL[i.status]}</Badge>
+        <IssueStatusMark status={i.status} />
         <ChevronDown className={cn("mt-0.5 size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} />
       </button>
 
@@ -168,9 +174,9 @@ function IssueRow({ i, can, me, busy, onAction, onComment, readOnly }: { readOnl
 export function IssueBadge({ issues, className }: { issues?: { unresolved: number; awaitingRetest: number }; className?: string }) {
   if (!issues || (!issues.unresolved && !issues.awaitingRetest)) return null;
   return issues.unresolved ? (
-    <Badge className={cn("gap-1 border-0 bg-destructive/10 text-destructive", className)}><Bug className="size-3" />{issues.unresolved} open issue{issues.unresolved === 1 ? "" : "s"}</Badge>
+    <DropCount count={issues.unresolved} tone="danger" wobble className={className}>open issue{issues.unresolved === 1 ? "" : "s"}</DropCount>
   ) : (
-    <Badge className={cn("gap-1 border-0 bg-violet-500/10 text-violet-700 dark:text-violet-300", className)}><Bug className="size-3" />{issues.awaitingRetest} to retest</Badge>
+    <DropCount count={issues.awaitingRetest} tone="flow" className={className}>to retest</DropCount>
   );
 }
 

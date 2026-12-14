@@ -1,5 +1,8 @@
-import { CalendarDays } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+/** A sprint is a timebox: its name sits in a glass chip with a dashed edge. It's plain information, so it stays still. */
 export function SprintBadge({ name }: { name?: string | null }) {
-  return name ? <Badge variant="outline" className="max-w-full gap-1 text-xs font-normal"><CalendarDays className="size-3 shrink-0" /><span className="truncate">{name}</span></Badge> : null;
+  return name ? (
+    <span data-slot="mark" className="tt-liquid tt-tone-flow max-w-full font-medium! outline-1 -outline-offset-1 outline-current/25 outline-dashed">
+      <span className="truncate">{name}</span>
+    </span>
+  ) : null;
 }

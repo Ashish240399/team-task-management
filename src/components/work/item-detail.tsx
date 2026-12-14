@@ -30,6 +30,7 @@ import { ItemActions } from "./item-actions";
 import { MissingHint } from "@/components/missing-hint";
 import { DependencyList } from "./dependency-list";
 import { useWork, ResponsiveDialog, BranchDialog } from "./work-provider";
+import { Liquid, type GlyphKind, type Motion, type Tone } from "@/components/marks";
 import { ItemFormDialog } from "@/components/projects/item-form";
 import { getItemDetailAction, overrideStatusAction, setBranchAction } from "@/app/actions/work";
 import { addCommentAction, deleteCommentAction, editCommentAction } from "@/app/actions/items";
@@ -313,12 +314,12 @@ function ItemBody({ d, me, reload }: { d: Detail; me: string; reload: () => Prom
   );
 }
 
-const QA_RESULT = {
-  pass: { label: "QA ✅ Passed", cls: "bg-success/15 text-success" },
-  fail: { label: "QA ❌ Failed", cls: "bg-destructive/10 text-destructive" },
-  pending: { label: "Waiting for QA", cls: "bg-violet-500/10 text-violet-700 dark:text-violet-300" },
-  not_required: { label: "QA not required", cls: "bg-muted text-muted-foreground" },
-} as const;
+const QA_RESULT: Record<string, { label: string; fill: number; tone: Tone; motion?: Motion; glyph?: GlyphKind }> = {
+  pass: { label: "QA passed", fill: 1, tone: "success", motion: "draw", glyph: "done" },
+  fail: { label: "QA failed", fill: 0.85, tone: "danger", motion: "glitch", glyph: "failed" },
+  pending: { label: "Waiting for QA", fill: 0.75, tone: "flow", motion: "scan", glyph: "inspect" },
+  not_required: { label: "QA not required", fill: 0, tone: "muted", glyph: "struck" },
+};
 
 /** SUB-9: newest first, with clickable commit links and the QA said X → fixed by Y story. */
 function SubmissionHistory({ d, name, onDone }: { d: Detail; name: (id: string | null) => string; onDone: () => void }) {
@@ -335,7 +336,7 @@ function SubmissionHistory({ d, name, onDone }: { d: Detail; name: (id: string |
               <div className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="font-semibold">#{s.number}</span>
                 <span className="text-muted-foreground">{fmtDateTime(s.submittedAt)} · {name(s.developerId)} · {hoursLabel(s.devHoursSinceLast)}</span>
-                <Badge className={cn("ml-auto border-0", qa.cls)}>{qa.label}</Badge>
+                <Liquid fill={qa.fill} tone={qa.tone} motion={qa.motion} glyph={qa.glyph} className="ml-auto">{qa.label}</Liquid>
               </div>
               {s.fixDescription && <p className="text-sm"><span className="font-medium">Fix:</span> {s.fixDescription}</p>}
               <ul className="space-y-1">

@@ -3,7 +3,6 @@ import { useState, useTransition } from "react";
 import { useBusy } from "@/hooks/use-busy";
 import { toast } from "sonner";
 import { ArrowRight, CalendarClock } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { dependencyAction } from "@/app/actions/work";
@@ -15,16 +14,18 @@ import { fmtDate, timeAgo } from "@/lib/format";
 import type { DepRow } from "@/server/queries";
 import { useWork } from "./work-provider";
 import { cn } from "@/lib/utils";
+import { Liquid, type GlyphKind, type Motion, type Tone } from "@/components/marks";
 import { SprintFields, initialSchedule } from "@/components/projects/sprint-fields";
 import { sprintChoicesAction } from "@/app/actions/sprints";
 import type { SprintRow } from "@/lib/domain/sprints";
 
-const STYLE = {
-  open: "bg-destructive/10 text-destructive",
-  acknowledged: "bg-warning/15 text-warning-foreground dark:text-warning",
-  delivered: "bg-sky-500/10 text-sky-700 dark:text-sky-300",
-  resolved: "bg-success/15 text-success",
-} as const;
+/** A dependency is a four-step hand-off: the glass fills a quarter per step, and an open one pings. */
+const STEP: Record<string, { fill: number; tone: Tone; motion?: Motion; glyph?: GlyphKind }> = {
+  open: { fill: 0.25, tone: "danger", motion: "beacon" },
+  acknowledged: { fill: 0.5, tone: "warn", motion: "breathe" },
+  delivered: { fill: 0.75, tone: "flow", motion: "scan" },
+  resolved: { fill: 1, tone: "success", motion: "draw", glyph: "done" },
+};
 
 export function DependencyList({ deps, me, isAdmin, empty = "Nothing here.", showItem = true, readOnly = false }: { readOnly?: boolean; deps: DepRow[]; me: string; isAdmin?: boolean; empty?: string; showItem?: boolean }) {
   if (!deps.length) return <p className="py-6 text-center text-sm text-muted-foreground">{empty}</p>;
@@ -61,7 +62,7 @@ function DependencyRow({ d, me, isAdmin, showItem, readOnly }: { readOnly: boole
         <span className="font-medium">{d.requesterName}</span>
         <ArrowRight className="size-3.5 text-muted-foreground" />
         <span className="font-medium">{d.providerName}{!d.providerId && <span className="ml-1 text-xs text-muted-foreground">(external)</span>}</span>
-        <Badge className={cn("ml-auto border-0", STYLE[d.status])}>{DEP_LABEL[d.status]}</Badge>
+        <Liquid fill={STEP[d.status].fill} tone={STEP[d.status].tone} motion={STEP[d.status].motion} glyph={STEP[d.status].glyph} className="ml-auto">{DEP_LABEL[d.status]}</Liquid>
       </div>
       <p className="text-sm">{d.description}</p>
       {lastNote && <p className="rounded bg-muted px-2 py-1 text-xs">“{lastNote}”</p>}

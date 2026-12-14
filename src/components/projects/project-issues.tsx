@@ -2,12 +2,11 @@
 import { useState } from "react";
 import { Bug } from "lucide-react";
 import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CsvButton } from "@/components/csv-button";
 import { useWork } from "@/components/work/work-provider";
-import { ISSUE_STYLE, countsLine } from "@/components/work/issue-sheet";
-import { ISSUE_LABEL, type IssueStatus } from "@/lib/domain/issues";
+import { IssueStatusMark, countsLine } from "@/components/work/issue-sheet";
+import { type IssueStatus } from "@/lib/domain/issues";
 import { fmtDateTime } from "@/lib/format";
 import { projectIssuesCsvRows } from "@/lib/report-csv";
 import type { IssueView } from "@/server/queries";
@@ -52,7 +51,7 @@ export function ProjectIssues({ issues, code }: { issues: IssueView[]; code: str
                 {lastDev(i) && <> · fix: “{lastDev(i)}”</>}
               </span>
             </span>
-            <Badge className={cn("shrink-0 border-0", ISSUE_STYLE[i.status])}>{ISSUE_LABEL[i.status]}</Badge>
+            <IssueStatusMark status={i.status} />
           </button>
         ))}
         {!rows.length && <p className="p-6 text-center text-sm text-muted-foreground">{issues.length ? `Nothing ${f.label.toLowerCase()}.` : "QA logs issues on a task while testing it."}</p>}

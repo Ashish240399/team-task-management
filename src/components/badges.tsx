@@ -1,64 +1,58 @@
-import { Badge } from "@/components/ui/badge";
+import { LedChip, Liquid, Vial, type GlyphKind, type Motion, type Tone } from "@/components/marks";
 import { cn } from "@/lib/utils";
 import { STATUS_LABEL, type Status } from "@/lib/domain/workflow";
 
-const STATUS_STYLE: Record<Status, string> = {
-  todo: "bg-muted text-muted-foreground",
-  in_progress: "bg-primary/10 text-primary",
-  partial: "bg-amber-500/15 text-amber-800 dark:text-amber-300",
-  paused: "bg-warning/15 text-warning-foreground dark:text-warning",
-  blocked: "bg-destructive/10 text-destructive",
-  ready_for_qa: "bg-violet-500/10 text-violet-700 dark:text-violet-300",
-  in_qa: "bg-sky-500/10 text-sky-700 dark:text-sky-300",
-  qa_failed: "bg-destructive/10 text-destructive",
-  done: "bg-success/15 text-success",
-  ready_for_prod: "bg-emerald-600 text-white",
-};
-
-const DOT: Record<Status, string> = {
-  todo: "bg-muted-foreground/50",
-  in_progress: "bg-primary animate-pulse",
-  partial: "bg-amber-500",
-  paused: "bg-warning",
-  blocked: "bg-destructive",
-  ready_for_qa: "bg-violet-500",
-  in_qa: "bg-sky-500",
-  qa_failed: "bg-destructive",
-  done: "bg-success",
-  ready_for_prod: "bg-white",
+/**
+ * Work status: a glass capsule that fills as the task moves along, and moves the way the state
+ * feels: a drop falls into an empty To Do, In Progress bubbles, Blocked jolts, In QA is scanned,
+ * Done writes its tick and Ready for prod glints.
+ */
+const STATUS_MARK: Record<Status, { fill: number; tone: Tone; motion: Motion; glyph?: GlyphKind }> = {
+  todo: { fill: 0, tone: "muted", motion: "drip" },
+  in_progress: { fill: 0.4, tone: "live", motion: "flow" },
+  partial: { fill: 0.55, tone: "live", motion: "slosh" },
+  paused: { fill: 0.4, tone: "warn", motion: "breathe", glyph: "paused" },
+  blocked: { fill: 0.4, tone: "danger", motion: "jolt", glyph: "blocked" },
+  ready_for_qa: { fill: 0.75, tone: "flow", motion: "beacon" },
+  in_qa: { fill: 0.85, tone: "flow", motion: "scan", glyph: "inspect" },
+  qa_failed: { fill: 0.85, tone: "danger", motion: "glitch", glyph: "failed" },
+  done: { fill: 1, tone: "success", motion: "draw", glyph: "done" },
+  ready_for_prod: { fill: 1, tone: "success", motion: "glint", glyph: "shipped" },
 };
 
 export function StatusBadge({ status, className }: { status: Status; className?: string }) {
-  return (
-    <Badge className={cn("gap-1.5 border-0 font-medium", STATUS_STYLE[status], className)}>
-      <span className={cn("size-1.5 rounded-full", DOT[status])} />
-      {STATUS_LABEL[status]}
-    </Badge>
-  );
+  const m = STATUS_MARK[status];
+  return <Liquid fill={m.fill} tone={m.tone} motion={m.motion} glyph={m.glyph} className={className}>{STATUS_LABEL[status]}</Liquid>;
 }
 
-const PRIORITY_STYLE = {
-  low: "text-muted-foreground",
-  medium: "text-foreground/70",
-  high: "text-orange-600 dark:text-orange-400",
-  critical: "text-destructive font-semibold",
+/** Priority: a vial filled to its level; high glows, critical fizzes. */
+const PRIORITY = {
+  low: { level: 1, tone: "muted" },
+  medium: { level: 2, tone: "flow" },
+  high: { level: 3, tone: "warn", glow: true },
+  critical: { level: 3, tone: "danger", glow: true, fizz: true },
 } as const;
 
-export function PriorityBadge({ priority }: { priority: keyof typeof PRIORITY_STYLE }) {
+export function PriorityBadge({ priority }: { priority: keyof typeof PRIORITY }) {
+  const p = PRIORITY[priority];
   return (
-    <Badge variant="outline" className={cn("capitalize", PRIORITY_STYLE[priority])}>
+    <span data-slot="mark" title={`Priority: ${priority}`} className={cn("tt-count capitalize", `tt-tone-${p.tone}`)}>
+      <Vial level={p.level} tone={p.tone} glow={"glow" in p} fizz={"fizz" in p} />
       {priority}
-    </Badge>
+    </span>
   );
 }
 
+/** A project's state: an indicator light with a heartbeat while active, a standby blink on hold. */
+const PROJECT: Record<string, { tone: Tone; led: "on" | "pulse" | "blink" | "off"; struck?: boolean }> = {
+  planning: { tone: "muted", led: "off" },
+  active: { tone: "success", led: "pulse" },
+  on_hold: { tone: "warn", led: "blink" },
+  completed: { tone: "flow", led: "on" },
+  cancelled: { tone: "danger", led: "off", struck: true },
+};
+
 export function ProjectStatusBadge({ status }: { status: string }) {
-  const map: Record<string, string> = {
-    planning: "bg-muted text-muted-foreground",
-    active: "bg-success/15 text-success",
-    on_hold: "bg-warning/15 text-warning-foreground dark:text-warning",
-    completed: "bg-primary/10 text-primary",
-    cancelled: "bg-destructive/10 text-destructive",
-  };
-  return <Badge className={cn("border-0 capitalize", map[status])}>{status.replace("_", " ")}</Badge>;
+  const p = PROJECT[status] ?? PROJECT.planning;
+  return <LedChip tone={p.tone} led={p.led} struck={p.struck}>{status.replace("_", " ")}</LedChip>;
 }
