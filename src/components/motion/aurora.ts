@@ -5,9 +5,9 @@ type RGB = [number, number, number];
 const hex = (value: number): RGB => [(value >> 16 & 255) / 255, (value >> 8 & 255) / 255, (value & 255) / 255];
 const PALETTES: Record<"light" | "dark", { blobs: RGB[]; strength: number }> = {
   // Glass only looks like glass over something worth refracting: sky, lilac and mint on the pale
-  // page; deep blue, teal and indigo on the dark one.
+  // page; deep blue, teal and indigo on the dark one, kept dim enough that small grey text stays readable.
   light: { blobs: [hex(0x6fb6f2), hex(0xffffff), hex(0xbfa8f0), hex(0x8fe3cf)], strength: 0.95 },
-  dark: { blobs: [hex(0x2f7fd6), hex(0x149a9a), hex(0x5a4fd0), hex(0x4a9be0)], strength: 0.72 },
+  dark: { blobs: [hex(0x1b477f), hex(0x0e5560), hex(0x322c7c), hex(0x235488)], strength: 0.62 },
 };
 
 const vertexShader = /* glsl */ `
@@ -24,9 +24,11 @@ uniform vec2 uPointer;
 uniform vec3 uBase;
 uniform vec3 uBlob[4];
 uniform float uStrength;
+uniform float uNarrow;
 varying vec2 vUv;
 
-float field(vec2 p, vec2 c, float r) { vec2 d = p - c; return exp(-dot(d, d) / (r * r)); }
+// On a tall, narrow screen the orbs shrink with it, or they would flood the whole page.
+float field(vec2 p, vec2 c, float r) { vec2 d = p - c; r *= uNarrow; return exp(-dot(d, d) / (r * r)); }
 
 void main() {
   float aspect = uRes.x / uRes.y;
@@ -67,6 +69,7 @@ export function createAurora(animate: boolean): (() => void) | null {
     uBase: { value: new THREE.Vector3() },
     uBlob: { value: [0, 1, 2, 3].map(() => new THREE.Vector3()) },
     uStrength: { value: 1 },
+    uNarrow: { value: 1 },
   };
   const material = new THREE.ShaderMaterial({ vertexShader, fragmentShader, uniforms, depthTest: false, depthWrite: false });
   const geometry = new THREE.PlaneGeometry(2, 2);
@@ -86,6 +89,7 @@ export function createAurora(animate: boolean): (() => void) | null {
     renderer.setPixelRatio(0.5);
     renderer.setSize(window.innerWidth, window.innerHeight, false);
     uniforms.uRes.value.set(window.innerWidth, window.innerHeight);
+    uniforms.uNarrow.value = Math.min(1, Math.max(0.5, (window.innerWidth / window.innerHeight) * 1.05));
     draw();
   };
   const theme = new MutationObserver(applyTheme);
