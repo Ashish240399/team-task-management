@@ -5,7 +5,7 @@ import { onAlwaysAnimateChange, reducedMotion, themeColor } from "./gsap";
 import { startReveals } from "./reveal";
 import { pressable, startPress, startTaps } from "./press";
 import { startSpotlight } from "./spotlight";
-import { startRowLens, startTabLens } from "./lens";
+import { startRowLens } from "./lens";
 import { companionEnabled, onCheer, onCompanionToggle, watchToasts, type Reaction } from "./companion-events";
 import type { Burst } from "./burst";
 import type { Companion } from "./companion";
@@ -45,8 +45,7 @@ export function MotionLayer() {
     // wait for the first load to settle. Later navigations render on the client and animate.
     let idle = 0;
     const begin = () => {
-      // The tab lens adds an element to each tab strip, so it waits for hydration like the reveals.
-      idle = window.setTimeout(() => { if (!disposed) cleanups.push(startReveals(), startTabLens()); }, 400);
+      idle = window.setTimeout(() => { if (!disposed) cleanups.push(startReveals()); }, 400);
     };
     if (animate) {
       if (document.readyState === "complete") begin();

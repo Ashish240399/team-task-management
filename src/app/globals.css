@@ -587,6 +587,9 @@
     z-index: -1;
     border-radius: 9999px;
     pointer-events: none;
+    /* Rendered with the strip but shown only once motion/lens.ts has placed it. */
+    visibility: hidden;
+    opacity: 0;
   }
 
   /* Buttons: a band of light crosses a solid or outlined button as the pointer arrives. */

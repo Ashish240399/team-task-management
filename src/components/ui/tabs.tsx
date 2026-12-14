@@ -4,6 +4,7 @@ import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "@/lib/utils"
 import { Tabs as TabsPrimitive } from "radix-ui"
+import { useTabLens } from "@/components/motion/lens"
 
 function Tabs({
   className,
@@ -41,16 +42,31 @@ const tabsListVariants = cva(
 function TabsList({
   className,
   variant = "default",
+  children,
+  ref,
   ...props
 }: React.ComponentProps<typeof TabsPrimitive.List> &
   VariantProps<typeof tabsListVariants>) {
+  const strip = React.useRef<HTMLDivElement | null>(null)
+  const setRef = React.useCallback((node: HTMLDivElement | null) => {
+    strip.current = node
+    if (typeof ref === "function") ref(node)
+    else if (ref) ref.current = node
+  }, [ref])
+  const glass = variant !== "line"
+  useTabLens(strip, glass)
   return (
     <TabsPrimitive.List
+      ref={setRef}
       data-slot="tabs-list"
       data-variant={variant}
       className={cn(tabsListVariants({ variant }), className)}
       {...props}
-    />
+    >
+      {children}
+      {/* The glass lens that springs to the selected tab (motion/lens.ts); hidden until placed. */}
+      {glass && <span aria-hidden="true" className="tt-tab-lens tt-dock-lens" />}
+    </TabsPrimitive.List>
   )
 }
 

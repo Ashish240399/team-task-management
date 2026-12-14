@@ -1,4 +1,5 @@
-import { gsap } from "./gsap";
+import { useEffect, useState, type RefObject } from "react";
+import { gsap, onAlwaysAnimateChange, reducedMotion } from "./gsap";
 
 /** Rows a pointer can run down: table rows and the rows of divided lists, on the page itself. */
 const ROWS = "main tbody > tr, main .divide-y > *";
@@ -62,60 +63,47 @@ export function startRowLens() {
   };
 }
 
-const LISTS = '[data-slot="tabs-list"]:not([data-variant="line"])';
-
 /**
- * Every tab strip gets a glass lens that springs to the selected tab, in place of each tab
- * lighting up on its own. It follows the selection however it changes and re-measures when the
- * strip resizes.
+ * Every tab strip has a glass lens that springs to the selected tab, in place of each tab lighting
+ * up on its own. TabsList (ui/tabs.tsx) renders the lens itself, hidden, so the page matches its
+ * server HTML; this hook takes it over only once the strip is on screen and hydrated. It follows the
+ * selection however it changes, re-measures when the strip resizes, and stands down when motion is
+ * reduced (the selected tab then lights up on its own).
  */
-export function startTabLens() {
-  const lenses = new Map<HTMLElement, HTMLElement>();
-  const resize = new ResizeObserver((entries) => entries.forEach((entry) => sync(entry.target as HTMLElement, true)));
+export function useTabLens(list: RefObject<HTMLElement | null>, enabled: boolean) {
+  const [animate, setAnimate] = useState(false);
+  useEffect(() => {
+    const check = () => setAnimate(!reducedMotion());
+    check();
+    return onAlwaysAnimateChange(check);
+  }, []);
 
-  function sync(list: HTMLElement, instant = false) {
-    const tab = list.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
-    let lens = lenses.get(list);
-    if (!lens) {
-      lens = document.createElement("span");
-      lens.className = "tt-tab-lens tt-dock-lens";
-      lens.setAttribute("aria-hidden", "true");
-      list.append(lens);
-      lenses.set(list, lens);
-      list.dataset.lens = "ready";
-      resize.observe(list);
-      instant = true;
-    }
-    if (!tab) return void gsap.set(lens, { autoAlpha: 0 });
-    const to = { x: tab.offsetLeft, y: tab.offsetTop, width: tab.offsetWidth, height: tab.offsetHeight };
-    if (instant) return void gsap.set(lens, { ...to, autoAlpha: 1 });
-    gsap.to(lens, { ...to, autoAlpha: 1, duration: 0.6, ease: "elastic.out(1, 0.78)", overwrite: "auto" });
-    gsap.fromTo(lens, { scaleX: 1.3, scaleY: 0.88 }, { scaleX: 1, scaleY: 1, duration: 0.55, ease: "power3.out" });
-  }
-
-  const scan = (root: ParentNode) => root.querySelectorAll<HTMLElement>(LISTS).forEach((list) => { if (!lenses.has(list)) sync(list); });
-  const observer = new MutationObserver((records) => {
-    for (const record of records) {
-      if (record.type === "attributes") {
-        const list = (record.target as Element).closest<HTMLElement>(LISTS);
-        if (list && (record.target as Element).getAttribute("aria-selected") === "true") sync(list);
-        continue;
-      }
-      for (const node of record.addedNodes) {
-        if (!(node instanceof HTMLElement) || node.classList.contains("tt-tab-lens")) continue;
-        if (node.matches(LISTS) && !lenses.has(node)) sync(node);
-        scan(node);
-      }
-    }
-    for (const [list, lens] of lenses) if (!list.isConnected) { resize.unobserve(list); lens.remove(); lenses.delete(list); }
-  });
-  observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-selected"] });
-  scan(document);
-
-  return () => {
-    observer.disconnect();
-    resize.disconnect();
-    for (const [list, lens] of lenses) { gsap.killTweensOf(lens); lens.remove(); delete list.dataset.lens; }
-    lenses.clear();
-  };
+  useEffect(() => {
+    const strip = list.current;
+    const lens = strip?.querySelector<HTMLElement>(":scope > .tt-tab-lens");
+    if (!enabled || !animate || !strip || !lens) return;
+    const sync = (instant = false) => {
+      const tab = strip.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+      if (!tab) return void gsap.set(lens, { autoAlpha: 0 });
+      const to = { x: tab.offsetLeft, y: tab.offsetTop, width: tab.offsetWidth, height: tab.offsetHeight };
+      if (instant) return void gsap.set(lens, { ...to, autoAlpha: 1 });
+      gsap.to(lens, { ...to, autoAlpha: 1, duration: 0.6, ease: "elastic.out(1, 0.78)", overwrite: "auto" });
+      gsap.fromTo(lens, { scaleX: 1.3, scaleY: 0.88 }, { scaleX: 1, scaleY: 1, duration: 0.55, ease: "power3.out" });
+    };
+    sync(true);
+    strip.dataset.lens = "ready";
+    const resize = new ResizeObserver(() => sync(true));
+    resize.observe(strip);
+    const selection = new MutationObserver((records) => {
+      if (records.some((record) => (record.target as Element).getAttribute("aria-selected") === "true")) sync();
+    });
+    selection.observe(strip, { subtree: true, attributes: true, attributeFilter: ["aria-selected"] });
+    return () => {
+      selection.disconnect();
+      resize.disconnect();
+      gsap.killTweensOf(lens);
+      gsap.set(lens, { clearProps: "all" });
+      delete strip.dataset.lens;
+    };
+  }, [list, enabled, animate]);
 }
