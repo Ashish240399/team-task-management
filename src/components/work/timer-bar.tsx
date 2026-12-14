@@ -57,9 +57,9 @@ function TimerRow({ timer }: { timer: RunningTimers[number] }) {
         <span className="block truncate text-xs opacity-80">{KIND[timer.kind]} · {timer.projectCode}</span>
       </button>
       <span role="timer" className="font-mono text-base font-semibold tabular-nums sm:text-lg">{formatElapsed(elapsed)}</span>
-      <PauseButton itemId={timer.itemId} variant="secondary" className="h-9" />
+      <PauseButton itemId={timer.itemId} variant="secondary" className="h-9 bg-primary-foreground/15 text-primary-foreground hover:bg-primary-foreground/25" />
       {timer.kind !== "qa" && (
-        <Button variant="secondary" className="h-9 max-sm:px-2" onClick={() => work.complete(timer.itemId)} disabled={work.pending} loading={work.isBusy(`complete:${timer.itemId}`)}>
+        <Button variant="secondary" className="h-9 bg-primary-foreground/15 text-primary-foreground hover:bg-primary-foreground/25 max-sm:px-2" onClick={() => work.complete(timer.itemId)} disabled={work.pending} loading={work.isBusy(`complete:${timer.itemId}`)}>
           <CheckCircle2 /><span className="max-sm:sr-only">Complete</span>
         </Button>
       )}

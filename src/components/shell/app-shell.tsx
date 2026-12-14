@@ -222,7 +222,7 @@ export function AppShell({ me, unread, approvals = 0, children }: { me: Me; unre
             </button>
           </nav>
           <div className="ml-auto flex items-center gap-1 md:ml-0">
-            {isReadOnly(me) && <span className="mr-2 rounded-md bg-muted px-2 py-1 text-xs font-medium">Read-only access</span>}
+            {isReadOnly(me) && <span className="mr-2 rounded-md bg-muted px-2 py-1 text-xs font-medium max-sm:sr-only">Read-only access</span>}
             <ThemeSelector />
             <Bell_ initial={unread} />
             <UserMenu me={me} />

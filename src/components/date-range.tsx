@@ -27,10 +27,10 @@ export function DateRangePicker({ from, to, today }: { from: string; to: string;
   };
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <div className="flex items-center gap-1">
-        <Input type="date" aria-label="From" className="h-10 w-38" value={from} max={to} onChange={(e) => e.target.value && go(e.target.value, to)} />
+      <div className="flex w-full min-w-0 items-center gap-1 sm:w-auto">
+        <Input type="date" aria-label="From" className="h-10 w-0 flex-1 sm:w-38 sm:flex-none" value={from} max={to} onChange={(e) => e.target.value && go(e.target.value, to)} />
         <span className="text-muted-foreground">–</span>
-        <Input type="date" aria-label="To" className="h-10 w-38" value={to} min={from} onChange={(e) => e.target.value && go(from, e.target.value)} />
+        <Input type="date" aria-label="To" className="h-10 w-0 flex-1 sm:w-38 sm:flex-none" value={to} min={from} onChange={(e) => e.target.value && go(from, e.target.value)} />
       </div>
       <div className="flex flex-wrap gap-1">
         {presets(today).map((p) => (

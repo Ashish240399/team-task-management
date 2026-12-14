@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import mongoose from "mongoose";
 import { startTestReplSet, type TestReplSet } from "@/server/test-utils/replset";
 import { AuditLog, Dependency, Project, Sprint, User, WorkItem } from "@/server/models";
 import { raiseDependency, actOnDependency } from "@/server/work";
@@ -25,6 +26,11 @@ let db: TestReplSet;
 let projectId: string, sprintId: string;
 beforeAll(async () => {
   db = await startTestReplSet();
+  // Transactions can conflict with background collection/index creation on a fresh database.
+  await Promise.all(Object.values(mongoose.models).map(async model => {
+    await model.createCollection();
+    await model.createIndexes();
+  }));
   vi.stubEnv("ADMIN_ASSISTANT_ENABLED", "true");
   vi.stubEnv("OPENAI_API_KEY", "test");
   const project = await Project.create({ name: "Payments", code: "PAY", status: "active", startDate: new Date("2020-01-01"), deadline: new Date("2030-01-01") });
