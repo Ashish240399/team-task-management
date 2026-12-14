@@ -185,7 +185,7 @@ export function AssistantView({ availability, adminName, projects = [] }: { proj
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <span className="flex size-11 items-center justify-center rounded-xl bg-primary/10 text-primary"><Sparkles className="size-5" aria-hidden="true" /></span>
-          <div><h1 className="text-2xl font-semibold tracking-tight">Admin Assistant</h1><p className="mt-0.5 text-sm text-muted-foreground">A little less searching. A little more getting things done.</p></div>
+          <div><h1 className="font-display text-4xl leading-none">Admin Assistant</h1><p className="mt-0.5 text-sm text-muted-foreground">A little less searching. A little more getting things done.</p></div>
         </div>
         <span className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium text-muted-foreground"><ShieldCheck className="size-3.5" aria-hidden="true" />Admin access</span>
       </div>

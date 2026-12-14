@@ -138,13 +138,14 @@ export function AppShell({ me, unread, approvals = 0, children }: { me: Me; unre
   const matches = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
   const best = hrefs.filter(matches).sort((a, b) => b.length - a.length)[0];
   const active = (href: string) => href === best;
-  // One highlight glides between the tabs instead of each tab lighting up on its own.
+  // One highlight glides between the tabs instead of each tab lighting up on its own: a pill in
+  // the sidebar, a glass lens in the phone's floating dock.
   const sideNav = useRef<HTMLElement>(null);
   const sidePill = useRef<HTMLSpanElement>(null);
   const tabNav = useRef<HTMLElement>(null);
   const tabPill = useRef<HTMLSpanElement>(null);
   useGlide(sideNav, sidePill, best, "y");
-  useGlide(tabNav, tabPill, best, "x", 0.25);
+  useGlide(tabNav, tabPill, best, "x");
 
   return (
     <div className="min-h-dvh md:pl-60">
@@ -154,7 +155,7 @@ export function AppShell({ me, unread, approvals = 0, children }: { me: Me; unre
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r bg-sidebar shadow-[inset_-1px_0_0_0_var(--glass-highlight)] backdrop-blur-2xl backdrop-saturate-150 md:flex">
         <Link href="/" className="flex h-16 items-center gap-2 px-5 font-semibold">
           <span className="flex size-8 items-center justify-center rounded-lg bg-pop text-pop-foreground shadow-[0_6px_18px_-6px_var(--pop)]"><Timer className="size-4.5" /></span>
-          TeamTrack
+          <span className="font-display text-2xl font-normal leading-none">TeamTrack</span>
         </Link>
         <nav ref={sideNav} className="relative flex-1 space-y-4 overflow-y-auto px-3 pb-4">
           <span ref={sidePill} aria-hidden="true" className="pointer-events-none absolute inset-x-3 top-0 h-10 rounded-lg bg-sidebar-accent opacity-0 shadow-[inset_0_1px_0_0_var(--glass-highlight),0_10px_24px_-12px_var(--primary)] before:absolute before:inset-y-2 before:left-0 before:w-1 before:rounded-full before:bg-pop before:shadow-[0_0_10px_1px_var(--pop)]" />
@@ -172,7 +173,7 @@ export function AppShell({ me, unread, approvals = 0, children }: { me: Me; unre
       <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/75 px-4 backdrop-blur-2xl md:bg-background/45 backdrop-saturate-150 md:h-16 md:px-6">
         <Link href="/" className="flex items-center gap-2 font-semibold md:hidden">
           <span className="flex size-7 items-center justify-center rounded-lg bg-pop text-pop-foreground shadow-[0_6px_18px_-6px_var(--pop)]"><Timer className="size-4" /></span>
-          TeamTrack
+          <span className="font-display text-xl font-normal leading-none">TeamTrack</span>
         </Link>
         <div className="ml-auto flex items-center gap-1">
           {isReadOnly(me) && <span className="mr-2 rounded-md bg-muted px-2 py-1 text-xs font-medium">Read-only access</span>}
@@ -186,19 +187,20 @@ export function AppShell({ me, unread, approvals = 0, children }: { me: Me; unre
 
       <main id="main" tabIndex={-1} className="mx-auto max-w-6xl px-4 pb-[calc(12rem+env(safe-area-inset-bottom))] pt-4 outline-none md:px-6 md:pb-12 md:pt-6">{children}</main>
 
-      {/* Mobile bottom tabs */}
-      <nav ref={tabNav} className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t bg-background/80 pb-[env(safe-area-inset-bottom)] shadow-[inset_0_1px_0_0_var(--glass-highlight)] backdrop-blur-2xl backdrop-saturate-150 md:hidden">
-        <span ref={tabPill} aria-hidden="true" className="pointer-events-none absolute left-0 top-0 h-0.5 w-10 rounded-full bg-pop opacity-0 shadow-[0_0_12px_2px_var(--pop)]" />
+      {/* Mobile bottom tabs: a floating glass dock; the page fades out beneath it. */}
+      <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 bottom-0 z-30 h-28 bg-linear-to-t from-background to-transparent md:hidden" />
+      <nav ref={tabNav} className="tt-dock fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-40 grid grid-cols-5 rounded-[1.75rem] p-1 md:hidden">
+        <span ref={tabPill} aria-hidden="true" className="tt-dock-lens pointer-events-none absolute inset-y-1 left-0 w-16 rounded-3xl opacity-0" />
         {nav.tabs.map((n) => (
-          <Link key={n.href} href={n.href} aria-current={active(n.href) ? "page" : undefined} className={cn("relative flex h-16 flex-col items-center justify-center gap-1 text-[11px] font-medium text-muted-foreground", active(n.href) && "text-primary")}>
+          <Link key={n.href} href={n.href} aria-current={active(n.href) ? "page" : undefined} className={cn("relative flex h-14 flex-col items-center justify-center gap-0.5 rounded-3xl text-[11px] font-medium text-muted-foreground transition-colors duration-300", active(n.href) && "text-foreground")}>
             <LinkIcon icon={n.icon} className="size-5" />
             {n.short}
-            {!!n.badge && <span className="absolute right-[22%] top-2 min-w-4 rounded-full bg-destructive px-1 text-center text-[10px] leading-4 text-white">{n.badge}</span>}
+            {!!n.badge && <span className="absolute right-[22%] top-1.5 min-w-4 rounded-full bg-destructive px-1 text-center text-[10px] leading-4 text-white">{n.badge}</span>}
           </Link>
         ))}
         <Sheet open={moreOpen} onOpenChange={setMoreOpen}>
           <SheetTrigger asChild>
-            <button className="flex h-16 flex-col items-center justify-center gap-1 text-[11px] font-medium text-muted-foreground"><Menu className="size-5" />More</button>
+            <button className="relative flex h-14 flex-col items-center justify-center gap-0.5 rounded-3xl text-[11px] font-medium text-muted-foreground"><Menu className="size-5" />More</button>
           </SheetTrigger>
           <SheetContent side="bottom" className="max-h-[85dvh] overflow-y-auto rounded-t-2xl pb-[calc(1rem+env(safe-area-inset-bottom))]">
             <SheetHeader><SheetTitle>Menu</SheetTitle></SheetHeader>

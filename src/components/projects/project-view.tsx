@@ -89,7 +89,7 @@ export function ProjectView({ d, plan, report, users, me }: { d: D; plan: Plan; 
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 border-l-4 border-pop pl-3">
             <p className="text-xs font-semibold text-muted-foreground">{p.code}</p>
-            <h1 className="text-2xl font-semibold tracking-tight">{p.name}</h1>
+            <h1 className="font-display text-4xl leading-none [overflow-wrap:anywhere]">{p.name}</h1>
             {p.description && <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{p.description}</p>}
             <p className="mt-1 text-xs text-muted-foreground">Requested by {p.requestedBy} · {fmtDate(p.requestedAt, { day: "numeric", month: "short", year: "numeric" })}</p>
           </div>

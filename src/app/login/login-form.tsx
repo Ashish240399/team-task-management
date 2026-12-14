@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { loginAction } from "@/app/actions/auth";
 import { ThemeSelector } from "@/components/theme-selector";
+import { Tilt } from "@/components/motion/tilt";
 
 export function LoginForm({ next = "/" }: { next?: string }) {
   const [username, setUsername] = useState("");
@@ -19,6 +20,7 @@ export function LoginForm({ next = "/" }: { next?: string }) {
   return (
     <>
     <div className="fixed right-4 top-4"><ThemeSelector /></div>
+    <Tilt>
     <Card>
       <CardContent>
         <form
@@ -56,6 +58,7 @@ export function LoginForm({ next = "/" }: { next?: string }) {
         </form>
       </CardContent>
     </Card>
+    </Tilt>
     </>
   );
 }

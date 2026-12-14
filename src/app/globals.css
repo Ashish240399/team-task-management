@@ -16,6 +16,7 @@
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono);
   --font-heading: var(--font-sans);
+  --font-display: var(--font-instrument-serif), "Iowan Old Style", "Palatino Linotype", Georgia, serif;
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -109,6 +110,11 @@
   --glass-highlight: rgb(255 255 255 / 0.8);
   --glass-shadow: 0 10px 36px -14px rgb(31 58 95 / 0.3);
   --board-shadow: rgb(31 58 95 / 0.42);
+  /* The light that follows the pointer across a card, and the phone dock with its glass lens. */
+  --spot: rgb(90 169 230 / 0.2);
+  --dock: rgb(255 255 255 / 0.66);
+  --dock-lens: linear-gradient(rgb(90 169 230 / 0.3), rgb(90 169 230 / 0.14));
+  --dock-lens-edge: rgb(255 255 255 / 0.85);
 }
 
 .dark {
@@ -153,6 +159,10 @@
   --glass-highlight: rgb(234 244 244 / 0.1);
   --glass-shadow: 0 14px 44px -14px rgb(0 0 0 / 0.6);
   --board-shadow: rgb(10 14 20 / 0.7);
+  --spot: rgb(143 196 238 / 0.13);
+  --dock: rgb(30 40 56 / 0.62);
+  --dock-lens: linear-gradient(rgb(255 255 255 / 0.2), rgb(255 255 255 / 0.06));
+  --dock-lens-edge: rgb(255 255 255 / 0.3);
 }
 
 @layer base {
@@ -212,6 +222,44 @@
   [data-slot="card"] {
     background-image: linear-gradient(180deg, oklch(1 0 0 / 0.14), transparent 42%);
   }
+  /* Under a mouse, a pool of light follows the pointer across the card it is over
+     (motion/spotlight.ts keeps --mx and --my up to date) and fades as the pointer leaves. */
+  @media (hover: hover) and (pointer: fine) {
+    [data-slot="card"],
+    [data-reveal] {
+      transition: --spot-on 0.45s ease-out;
+    }
+    [data-slot="card"]:hover,
+    [data-reveal]:hover {
+      --spot-on: 1;
+    }
+    [data-slot="card"] {
+      background-image:
+        radial-gradient(24rem circle at var(--mx, 50%) var(--my, 0%), oklch(from var(--spot) l c h / calc(alpha * var(--spot-on))), transparent 62%),
+        linear-gradient(180deg, oklch(1 0 0 / 0.14), transparent 42%);
+    }
+    [data-reveal] {
+      background-image: radial-gradient(24rem circle at var(--mx, 50%) var(--my, 0%), oklch(from var(--spot) l c h / calc(alpha * var(--spot-on))), transparent 62%);
+    }
+  }
+
+  /* The phone's tab bar: a floating glass capsule, with a lens that springs between the tabs. */
+  .tt-dock {
+    background-color: var(--dock);
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(170%);
+    backdrop-filter: blur(var(--glass-blur)) saturate(170%);
+    box-shadow: inset 0 0 0 1px var(--glass-edge), inset 0 1px 0 0 var(--glass-highlight), 0 18px 40px -16px var(--board-shadow);
+  }
+  .tt-dock-lens {
+    background-image: var(--dock-lens);
+    box-shadow: inset 0 1px 0 0 var(--dock-lens-edge), inset 0 -1px 0 0 oklch(1 0 0 / 0.12), 0 4px 12px -2px rgb(0 0 0 / 0.2);
+  }
+}
+
+@property --spot-on {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
 }
 
 @media (max-width: 767px) {
@@ -220,8 +268,8 @@
 
 /* People who ask for less transparency get solid surfaces. */
 @media (prefers-reduced-transparency: reduce) {
-  :root { --card: #fff; --popover: #fff; --sidebar: #fff; }
-  .dark { --card: #22344f; --popover: #22344f; --sidebar: #1c222b; }
+  :root { --card: #fff; --popover: #fff; --sidebar: #fff; --dock: #fff; }
+  .dark { --card: #22344f; --popover: #22344f; --sidebar: #1c222b; --dock: #1e2838; }
 }
 
 /* The dashboard's 3D view: the board becomes a glowing grid table under the glass panels. */

@@ -30,7 +30,7 @@ export function ProfileView({ p, metrics, range, isAdmin, readOnly = false }: { 
       <div className="flex flex-wrap items-center gap-4">
         <Avatar className="size-14"><AvatarFallback className="bg-primary/10 text-lg font-semibold text-primary">{initials(u.name)}</AvatarFallback></Avatar>
         <div className="min-w-0 flex-1">
-          <h1 className="text-2xl font-semibold tracking-tight">{u.name}</h1>
+          <h1 className="font-display text-4xl leading-none">{u.name}</h1>
           <p className="text-sm text-muted-foreground">@{u.username} · {u.roles.map((r) => (r === "qa" ? "QA" : r)).join(", ")} · {u.capacityHoursPerDay} h/day {!u.isActive && <Badge variant="destructive" className="ml-1">Deactivated</Badge>}</p>
         </div>
         <div className="flex flex-wrap gap-2">

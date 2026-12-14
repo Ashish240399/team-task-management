@@ -5,7 +5,7 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
   return (
     <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
       <div className="border-l-4 border-pop pl-3">
-        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+        <h1 className="font-display text-4xl leading-none text-balance">{title}</h1>
         {subtitle && <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p>}
       </div>
       {actions && <div className="pop-actions flex flex-wrap gap-2">{actions}</div>}
@@ -40,7 +40,7 @@ export function StatCard({ label, value, hint, className }: { label: string; val
   return (
     <div data-reveal className={cn("glass relative rounded-xl border border-(--glass-edge) p-4 before:absolute before:left-4 before:top-0 before:h-[3px] before:w-8 before:rounded-b-full before:bg-pop", className)}>
       <p className="text-xs font-medium text-muted-foreground">{label}</p>
-      <p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p>
+      <p className="mt-1 font-display text-4xl leading-none">{value}</p>
       {hint && <div className="mt-0.5 text-xs text-muted-foreground">{hint}</div>}
     </div>
   );
