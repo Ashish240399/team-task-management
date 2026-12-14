@@ -508,3 +508,7 @@
   will-change: transform;
 }
 .tt-pushed * { pointer-events: none; }
+/* On a phone the running-timer bar is fixed to the screen, which a tilted card cannot honour. */
+@media (max-width: 767px) {
+  .tt-pushed [data-slot="timer-bar"] { visibility: hidden; }
+}

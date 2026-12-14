@@ -2,9 +2,8 @@
 import Link from "next/link";
 import { canViewAll, isReadOnly } from "@/lib/domain/permissions";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Bell, BarChart3, CalendarRange, FolderKanban, GanttChart, Home, Inbox, ListTodo, LogOut, Menu, ScrollText, Settings2, Sparkles, TestTube2, Trophy, Users, Timer } from "lucide-react";
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { PushToggle } from "@/components/shell/push-toggle";
 import { AccountDialog } from "@/components/shell/account-dialog";
 import { ThemeSelector } from "@/components/theme-selector";
@@ -135,8 +134,6 @@ function UserMenu({ me }: { me: Me }) {
 export function AppShell({ me, unread, approvals = 0, children }: { me: Me; unread: number; approvals?: number; children: ReactNode }) {
   const pathname = usePathname();
   const nav = navFor(me, approvals);
-  const [moreOpen, setMoreOpen] = useState(false);
-  useEffect(() => setMoreOpen(false), [pathname]);
   const hrefs = nav.groups.flatMap((g) => g.items.map((i) => i.href));
   const matches = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
   const best = hrefs.filter(matches).sort((a, b) => b.length - a.length)[0];
@@ -152,12 +149,14 @@ export function AppShell({ me, unread, approvals = 0, children }: { me: Me; unre
   useGlide(sideNav, sidePill, best, "y");
   useGlide(tabNav, tabPill, best, "x");
   useGlide(barNav, barLens, best, "x");
-  // Desktop: the full menu lives behind the app, which tilts aside in 3D to show it.
+  // The full menu lives behind the app, which tilts aside in 3D to show it. "More" opens it, from
+  // the end of the desktop nav pill and from the phone dock alike.
   const app = useRef<HTMLDivElement>(null);
   const menuLayer = useRef<HTMLDivElement>(null);
-  const menuButton = useRef<HTMLButtonElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const closeMenu = () => { setMenuOpen(false); menuButton.current?.focus({ preventScroll: true }); };
+  const toggleMenu = (event: MouseEvent<HTMLElement>) => { opener.current = event.currentTarget; setMenuOpen((open) => !open); };
+  const closeMenu = () => { setMenuOpen(false); opener.current?.focus({ preventScroll: true }); };
   useEffect(() => setMenuOpen(false), [pathname]);
   usePushDrawer(app, menuLayer, menuOpen, closeMenu, pathname);
 
@@ -166,15 +165,22 @@ export function AppShell({ me, unread, approvals = 0, children }: { me: Me; unre
       <Rift />
       {/* BUG-64: keyboard users can jump past the navigation. */}
       <a href="#main" className="sr-only z-50 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground focus:not-sr-only focus:fixed focus:left-3 focus:top-3">Skip to content</a>
-      {/* Desktop menu, behind the app until the app is pushed aside */}
-      <div ref={menuLayer} className="invisible fixed inset-0 hidden opacity-0 md:block">
+      {/* The menu, behind the app until the app is pushed aside */}
+      <div ref={menuLayer} className="invisible fixed inset-0 opacity-0">
         {menuOpen && <WarpedGrid />}
-        <aside className="absolute inset-y-0 left-0 flex w-72 flex-col">
+        <aside className="absolute inset-y-0 left-0 flex w-[min(18rem,68vw)] flex-col pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)]">
           <Link href="/" data-drawer-item className="flex h-16 items-center gap-2 px-6 font-semibold">
             <span className="flex size-8 items-center justify-center rounded-lg bg-pop text-pop-foreground shadow-[0_6px_18px_-6px_var(--pop)]"><Timer className="size-4.5" /></span>
             <span className="font-display text-2xl font-normal leading-none">TeamTrack</span>
           </Link>
-          <nav ref={sideNav} aria-label="All pages" className="no-scrollbar relative flex-1 space-y-4 overflow-y-auto px-4 pb-4">
+          <div data-drawer-item className="mx-4 mb-4 flex items-center gap-3 rounded-xl bg-sidebar-accent/60 p-3 ring-1 ring-(--glass-edge)">
+            <Avatar className="size-9 ring-2 ring-pop"><AvatarFallback className="bg-primary/10 text-xs font-semibold text-primary">{initials(me.name)}</AvatarFallback></Avatar>
+            <div className="min-w-0">
+              <p className="truncate text-sm font-medium">{me.name}</p>
+              <p className="truncate text-xs text-muted-foreground">@{me.username}</p>
+            </div>
+          </div>
+          <nav ref={sideNav} aria-label="All pages" className="no-scrollbar relative flex-1 space-y-4 overflow-y-auto px-4 pb-24 md:pb-4">
             <span ref={sidePill} aria-hidden="true" className="pointer-events-none absolute inset-x-4 top-0 h-10 rounded-lg bg-sidebar-accent opacity-0 shadow-[inset_0_1px_0_0_var(--glass-highlight),0_10px_24px_-12px_var(--primary)] before:absolute before:inset-y-2 before:left-0 before:w-1 before:rounded-full before:bg-pop before:shadow-[0_0_10px_1px_var(--pop)]" />
             {nav.groups.map((g, gi) => (
               <div key={gi} className="space-y-1">
@@ -183,14 +189,13 @@ export function AppShell({ me, unread, approvals = 0, children }: { me: Me; unre
               </div>
             ))}
           </nav>
-          <p data-drawer-item className="px-6 pb-6 text-xs text-muted-foreground">{isReadOnly(me) ? "Product Manager · View all business information" : "Start the timer when you start, pause it for every break."}</p>
+          <p data-drawer-item className="hidden px-6 pb-6 text-xs text-muted-foreground md:block">{isReadOnly(me) ? "Product Manager · View all business information" : "Start the timer when you start, pause it for every break."}</p>
         </aside>
       </div>
 
       <div ref={app} className="relative min-h-dvh">
         {/* Top bar */}
         <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/75 px-4 backdrop-blur-2xl md:bg-background/45 backdrop-saturate-150 md:h-16 md:px-6">
-          <Button ref={menuButton} variant="ghost" size="icon" className="hidden size-10 md:inline-flex" aria-label="Menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}><Menu className="size-5" /></Button>
           <Link href="/" className="flex items-center gap-2 font-semibold">
             <span className="flex size-7 items-center justify-center rounded-lg bg-pop text-pop-foreground shadow-[0_6px_18px_-6px_var(--pop)] md:size-8"><Timer className="size-4 md:size-4.5" /></span>
             <span className="font-display text-xl font-normal leading-none md:text-2xl">TeamTrack</span>
@@ -198,13 +203,17 @@ export function AppShell({ me, unread, approvals = 0, children }: { me: Me; unre
           {/* Desktop navigation: a liquid-glass pill whose lens springs to the current page */}
           <nav ref={barNav} aria-label="Main" className="tt-dock relative mx-auto hidden h-11 items-stretch rounded-full p-1 md:flex">
             <span ref={barLens} aria-hidden="true" className="tt-dock-lens pointer-events-none absolute inset-y-1 left-0 w-16 rounded-full opacity-0" />
-            {nav.groups[0].items.map((n) => (
+            {nav.tabs.map((n) => (
               <Link key={n.href} href={n.href} title={n.label} aria-current={active(n.href) ? "page" : undefined} className={cn("relative flex items-center gap-2 rounded-full px-3.5 text-sm font-medium text-muted-foreground transition-colors duration-300 hover:text-foreground xl:px-4", active(n.href) && "text-foreground")}>
                 <LinkIcon icon={n.icon} className="size-4.5" />
-                <span className="sr-only xl:not-sr-only">{n.short}</span>
+                <span className="sr-only lg:not-sr-only">{n.short}</span>
                 {!!n.badge && <span className="rounded-full bg-destructive px-1.5 text-[11px] font-semibold leading-5 text-white">{n.badge}</span>}
               </Link>
             ))}
+            <button type="button" aria-expanded={menuOpen} aria-label="More pages" title="All pages" onClick={toggleMenu} className="relative flex items-center gap-2 rounded-full px-3.5 text-sm font-medium text-muted-foreground transition-colors duration-300 hover:text-foreground xl:px-4">
+              <Menu className="size-4.5" />
+              <span aria-hidden="true" className="hidden lg:inline">More</span>
+            </button>
           </nav>
           <div className="ml-auto flex items-center gap-1 md:ml-0">
             {isReadOnly(me) && <span className="mr-2 rounded-md bg-muted px-2 py-1 text-xs font-medium">Read-only access</span>}
@@ -220,33 +229,17 @@ export function AppShell({ me, unread, approvals = 0, children }: { me: Me; unre
       </div>
 
       {/* Mobile bottom tabs: a floating glass dock; the page fades out beneath it. */}
-      <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 bottom-0 z-30 h-28 bg-linear-to-t from-background to-transparent md:hidden" />
+      {!menuOpen && <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 bottom-0 z-30 h-28 bg-linear-to-t from-background to-transparent md:hidden" />}
       <nav ref={tabNav} className="tt-dock fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-40 grid grid-cols-5 rounded-[1.75rem] p-1 md:hidden">
         <span ref={tabPill} aria-hidden="true" className="tt-dock-lens pointer-events-none absolute inset-y-1 left-0 w-16 rounded-3xl opacity-0" />
         {nav.tabs.map((n) => (
-          <Link key={n.href} href={n.href} aria-current={active(n.href) ? "page" : undefined} className={cn("relative flex h-14 flex-col items-center justify-center gap-0.5 rounded-3xl text-[11px] font-medium text-muted-foreground transition-colors duration-300", active(n.href) && "text-foreground")}>
+          <Link key={n.href} href={n.href} onClick={() => setMenuOpen(false)} aria-current={active(n.href) ? "page" : undefined} className={cn("relative flex h-14 flex-col items-center justify-center gap-0.5 rounded-3xl text-[11px] font-medium text-muted-foreground transition-colors duration-300", active(n.href) && "text-foreground")}>
             <LinkIcon icon={n.icon} className="size-5" />
             {n.short}
             {!!n.badge && <span className="absolute right-[22%] top-1.5 min-w-4 rounded-full bg-destructive px-1 text-center text-[10px] leading-4 text-white">{n.badge}</span>}
           </Link>
         ))}
-        <Sheet open={moreOpen} onOpenChange={setMoreOpen}>
-          <SheetTrigger asChild>
-            <button className="relative flex h-14 flex-col items-center justify-center gap-0.5 rounded-3xl text-[11px] font-medium text-muted-foreground"><Menu className="size-5" />More</button>
-          </SheetTrigger>
-          <SheetContent side="bottom" className="max-h-[85dvh] overflow-y-auto rounded-t-2xl pb-[calc(1rem+env(safe-area-inset-bottom))]">
-            <SheetHeader><SheetTitle>Menu</SheetTitle></SheetHeader>
-            <div className="space-y-4 px-4">
-              {nav.groups.map((g, gi) => (
-                <div key={gi} className="space-y-1">
-                  {g.title && <p className="px-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70">{g.title}</p>}
-                  {g.items.map((n) => <SideLink key={n.href} n={n} active={active(n.href)} />)}
-                </div>
-              ))}
-              {!isReadOnly(me) && <PushToggle />}
-            </div>
-          </SheetContent>
-        </Sheet>
+        <button type="button" aria-expanded={menuOpen} onClick={toggleMenu} className={cn("relative flex h-14 flex-col items-center justify-center gap-0.5 rounded-3xl text-[11px] font-medium text-muted-foreground transition-colors duration-300", menuOpen && "text-foreground")}><Menu className="size-5" />More</button>
       </nav>
     </div>
   );

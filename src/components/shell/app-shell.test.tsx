@@ -11,7 +11,7 @@ vi.mock("@/components/work/timer-bar", () => ({ TimerBar: () => null }));
 vi.mock("./link-pending", () => ({ LinkIcon: () => null }));
 import { AppShell } from "./app-shell";
 
-it("gives Product Managers admin business navigation and read-only status without Assistant on desktop or mobile", async () => {
+it("gives Product Managers admin business navigation and read-only status without Assistant in the menu", async () => {
   render(<AppShell me={{ name: "Product Manager", username: "pm", roles: ["product_manager"], isAdmin: false, isQa: false }} unread={0}>PM</AppShell>);
   const sidebar = within(screen.getByRole("complementary"));
   for (const label of ["Dashboard", "Projects", "QA queue", "Approvals", "Workload & queues", "Daily report", "Timesheet", "Team scorecard", "Team & logins", "Settings", "Audit log"]) {
@@ -19,14 +19,13 @@ it("gives Product Managers admin business navigation and read-only status withou
   }
   expect(screen.getByText("Read-only access")).toBeInTheDocument();
   expect(screen.queryByRole("link", { name: "Assistant" })).not.toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: "More" }));
-  const mobile = within(screen.getByRole("dialog", { name: "Menu" }));
-  expect(mobile.getByRole("link", { name: "Dashboard" })).toBeInTheDocument();
-  expect(mobile.getByRole("link", { name: "Audit log" })).toBeInTheDocument();
-  expect(mobile.queryByRole("link", { name: "Assistant" })).not.toBeInTheDocument();
+  const more = screen.getByRole("button", { name: "More" });
+  await userEvent.click(more);
+  expect(more).toHaveAttribute("aria-expanded", "true");
+  expect(sidebar.queryByRole("link", { name: "Assistant" })).not.toBeInTheDocument();
 });
 
-it("includes My work in the admin sidebar and mobile More menu", async () => {
+it("includes My work in the admin menu, which More opens from the dock and the nav pill", async () => {
   render(<AppShell me={{ name: "Admin", username: "admin", roles: ["admin"], isAdmin: true, isQa: false }} unread={0}>Admin</AppShell>);
   const sidebar = within(screen.getByRole("complementary"));
   const more = screen.getByRole("button", { name: "More" });
@@ -34,7 +33,8 @@ it("includes My work in the admin sidebar and mobile More menu", async () => {
   expect(sidebar.getByRole("link", { name: "My work" })).toHaveAttribute("href", "/my-work");
   expect(tabs.getAllByRole("link").map(link => link.getAttribute("href"))).toEqual(["/dashboard", "/projects", "/qa", "/approvals"]);
   await userEvent.click(more);
-  expect(within(screen.getByRole("dialog", { name: "Menu" })).getByRole("link", { name: "My work" })).toHaveAttribute("href", "/my-work");
+  expect(more).toHaveAttribute("aria-expanded", "true");
+  expect(screen.getByRole("button", { name: "More pages" })).toHaveAttribute("aria-expanded", "true");
 });
 
 it("offers an explicit admin Change password action in the account menu", async () => {

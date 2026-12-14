@@ -31,7 +31,8 @@ export function usePushDrawer(app: RefObject<HTMLElement | null>, layer: RefObje
         pushed.current = true;
       }
       gsap.set(card, { transformPerspective: 1400, transformOrigin: "0% 50%" });
-      gsap.to(card, { x: 296, scale: 0.86, rotationY: -14, borderRadius: 28, duration: instant ? 0 : 1, ease: "elastic.out(1, 0.8)", overwrite: true });
+      // On a phone the card keeps a strip of itself on screen, as the menu takes two thirds of the width.
+      gsap.to(card, { x: Math.min(296, window.innerWidth * 0.7), scale: window.innerWidth < 768 ? 0.82 : 0.86, rotationY: -14, borderRadius: 28, duration: instant ? 0 : 1, ease: "elastic.out(1, 0.8)", overwrite: true });
       gsap.to(menu, { autoAlpha: 1, duration: instant ? 0 : 0.3, overwrite: true });
       gsap.fromTo(links, { autoAlpha: 0, x: -18 }, { autoAlpha: 1, x: 0, duration: instant ? 0 : 0.45, stagger: instant ? 0 : 0.03, delay: instant ? 0 : 0.1, ease: "power3.out", overwrite: true, clearProps: "transform" });
       menu.querySelector<HTMLElement>('nav a[aria-current="page"], nav a')?.focus({ preventScroll: true });
@@ -39,15 +40,11 @@ export function usePushDrawer(app: RefObject<HTMLElement | null>, layer: RefObje
       // Any press on the tilted app closes the menu instead of reaching the page.
       const swallow = (event: Event) => { event.preventDefault(); event.stopPropagation(); close.current(); };
       const key = (event: KeyboardEvent) => { if (event.key === "Escape") close.current(); };
-      const narrow = window.matchMedia("(min-width: 768px)");
-      const resized = () => { if (!narrow.matches) close.current(); };
       card.addEventListener("click", swallow, true);
       window.addEventListener("keydown", key);
-      narrow.addEventListener("change", resized);
       return () => {
         card.removeEventListener("click", swallow, true);
         window.removeEventListener("keydown", key);
-        narrow.removeEventListener("change", resized);
       };
     }
     if (!pushed.current) return;
