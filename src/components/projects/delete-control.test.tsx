@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 const m = vi.hoisted(() => ({ project: vi.fn(), sprint: vi.fn(), item: vi.fn(), push: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: m.push, refresh: m.refresh }) }));
@@ -14,7 +14,7 @@ it.each(["project", "sprint", "task", "subtask"] as const)("confirms %s deletion
   await userEvent.click(screen.getByRole("button", { name: `Delete ${kind}` }));
   expect(screen.getByRole("dialog")).toHaveTextContent(/time logs, submissions, issues and comments/);
   expect(m.project).not.toHaveBeenCalled(); expect(m.sprint).not.toHaveBeenCalled(); expect(m.item).not.toHaveBeenCalled();
-  await userEvent.click(screen.getByRole("button", { name: `Confirm delete ${kind}` }));
+  fireEvent.click(screen.getByRole("button", { name: `Confirm delete ${kind}` }));
   await waitFor(() => expect(m.refresh).toHaveBeenCalled());
   if (kind === "project") { expect(m.project).toHaveBeenCalledWith("target"); expect(m.push).toHaveBeenCalledWith("/projects"); }
   else if (kind === "sprint") { expect(m.sprint).toHaveBeenCalledWith("project", "target"); expect(m.push).not.toHaveBeenCalled(); }
@@ -27,7 +27,18 @@ it("cancels without mutation and keeps server errors available for retry", async
   await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(m.project).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole("button", { name: "Delete project" }));
-  await userEvent.click(screen.getByRole("button", { name: "Confirm delete project" }));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm delete project" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(/Project changed/);
   expect(m.push).not.toHaveBeenCalled();
+});
+
+it("does not delete on a quick press: the confirm button has to be held", async () => {
+  render(<DeleteControl target={{ kind: "project", id: "p", name: "Project", projectId: "p" }} />);
+  await userEvent.click(screen.getByRole("button", { name: "Delete project" }));
+  const confirm = screen.getByRole("button", { name: "Confirm delete project" });
+  fireEvent.pointerDown(confirm, { pointerId: 1 });
+  fireEvent.pointerUp(confirm, { pointerId: 1 });
+  fireEvent.click(confirm);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(m.project).not.toHaveBeenCalled();
 });

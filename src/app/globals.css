@@ -443,59 +443,6 @@
 .tt-aurora { z-index: -1; }
 .tt-burst { z-index: 2147483000; }
 
-/* Liquid-glass controls (components/liquid-glass): WebGL draws the liquid shape, this styles the
-   text, icons and hit targets laid over it. The pane is clear glass in the theme's colours. */
-:root { --lg-frost: #f2f8ff; --lg-frost-alpha: 0.22; --lg-edge-shade: 0.22; }
-.dark { --lg-frost: #c6d8f5; --lg-frost-alpha: 0.11; --lg-edge-shade: 0; }
-.lg {
-  position: relative;
-  font: 600 15px/1 var(--font-sans);
-  color: var(--foreground);
-  user-select: none;
-  -webkit-user-select: none;
-}
-.lg canvas { position: absolute; inset: 0; display: block; }
-.lg-layer { position: absolute; left: 50%; top: 50%; }
-.lg-item { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 8px; white-space: nowrap; pointer-events: none; }
-.lg-hit {
-  pointer-events: auto;
-  cursor: pointer;
-  background: none;
-  border: 0;
-  padding: 0;
-  color: inherit;
-  font: inherit;
-  justify-content: center;
-  border-radius: 999px;
-  touch-action: none;
-  -webkit-tap-highlight-color: transparent;
-}
-.lg-hit:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
-.lg-ico { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
-.lg-div { width: 1px; height: 28px; background: var(--glass-edge); }
-.lg-cap { font-size: 12px; letter-spacing: 0.02em; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
-.lg-done { font-size: 16px; color: #fff; }
-.lg-big { font-size: 16px; }
-.lg-bubble {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  border: 1.5px solid color-mix(in srgb, var(--c), white 45%);
-  background: radial-gradient(circle at 35% 30%, #fff8, transparent 60%);
-}
-.lg-knob {
-  width: 46px;
-  height: 46px;
-  justify-content: center;
-  border-radius: 50%;
-  border: 1.5px solid var(--glass-edge);
-  background: radial-gradient(circle at 50% 25%, rgb(255 255 255 / 0.5), rgb(255 255 255 / 0.05) 70%);
-  box-shadow: 0 4px 12px -4px var(--board-shadow);
-  color: var(--lg-knob, #ffc83d);
-}
-.lg-knob .lg-ico { width: 24px; height: 24px; }
-.lg-stars { display: block; width: 90px; height: 50px; }
-.lg-stars i { position: absolute; width: 3px; height: 3px; border-radius: 50%; background: var(--sky); }
 
 /* The rift that opens the app after sign-in (motion/rift.tsx). */
 .tt-rift {
@@ -679,9 +626,53 @@
 }
 :root { --row-lens: linear-gradient(rgb(255 255 255 / 0.55), rgb(255 255 255 / 0.2)); }
 .dark { --row-lens: linear-gradient(rgb(255 255 255 / 0.08), rgb(255 255 255 / 0.02)); }
-/* A glass control that floats over the page (Share Bloom): only its pill and orbs take presses. */
-/* It hangs over the page rather than sitting in the row, so the row cannot squeeze it. */
-.lg.lg-float { position: absolute; flex-shrink: 0; pointer-events: none; }
-.lg-float canvas { pointer-events: none; }
-.lg-share-label { font-size: 14px; }
-.lg-share-label .lg-ico { width: 17px; height: 17px; }
+
+/* Liquid-glass controls (components/liquid-glass): the same material as the nav pill and the
+   cards, so they read as part of the page. A capsule, a panel, and small glass orbs. */
+:root { --glass-tint: rgb(255 255 255 / 0.45); }
+.dark { --glass-tint: rgb(255 255 255 / 0.07); }
+.tt-glass-pill,
+.tt-glass-panel {
+  background-color: var(--dock);
+  background-image: var(--glass-sheen);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  box-shadow: inset 0 0 0 1px var(--glass-edge), inset 0 1px 0 0 var(--glass-highlight), inset 0 -1px 0 0 var(--glass-low), 0 10px 26px -14px var(--board-shadow);
+}
+.tt-glass-pill:hover { background-color: oklch(from var(--dock) l c h / calc(alpha + 0.1)); }
+.tt-glass-pill:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+/* Confirmed: the capsule floods with the accent colour. */
+.tt-glass-pill-done,
+.tt-glass-pill-done:hover {
+  color: var(--primary-foreground);
+  background-color: var(--primary);
+  box-shadow: inset 0 1px 0 0 oklch(1 0 0 / 0.4), 0 10px 28px -10px var(--primary);
+}
+/* A panel floats over the page, so it is denser glass, like the app's menus, to keep text readable. */
+.tt-glass-panel { background-color: var(--popover); box-shadow: inset 0 0 0 1px var(--glass-edge), inset 0 1px 0 0 var(--glass-highlight), 0 24px 48px -20px var(--board-shadow); }
+.tt-glass-orb {
+  background-image: radial-gradient(circle at 50% 18%, oklch(1 0 0 / 0.55), oklch(1 0 0 / 0.06) 62%), var(--dock-lens);
+  box-shadow: inset 0 0 0 1px var(--glass-edge), inset 0 1px 0 0 var(--glass-highlight), 0 6px 14px -8px var(--board-shadow);
+}
+/* Hold to delete: red liquid rises from the left (--p, 0 to 1) and its edge bulges (--bulge). */
+.tt-hold { --p: 0; --bulge: 0; }
+.tt-hold-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(var(--p) * 100%);
+  background: linear-gradient(180deg, oklch(from var(--destructive) calc(l + 0.08) c h), var(--destructive));
+  box-shadow: inset 0 1px 0 0 oklch(1 0 0 / 0.35);
+}
+.tt-hold-fill::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 0;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 9999px;
+  background: inherit;
+  translate: 50% -50%;
+  scale: calc(var(--bulge) * 0.9);
+}
+.tt-hold-over { clip-path: inset(0 calc(100% - var(--p) * 100% - var(--bulge) * 1.1rem) 0 0); }
