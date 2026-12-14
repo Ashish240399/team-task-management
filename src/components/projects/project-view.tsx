@@ -28,6 +28,7 @@ import { ProjectReport } from "./project-report";
 import { buildTree, type TreeNode } from "./tree";
 import { formatDuration } from "@/lib/domain/time";
 import { fmtDate, hoursLabel, initials, plural } from "@/lib/format";
+import { ShareBloom } from "@/components/liquid-glass/share-bloom";
 import type { ItemRow, UserLite, projectDetail } from "@/server/queries";
 import type { projectPlan, projectReport } from "@/server/insights";
 import { cn } from "@/lib/utils";
@@ -94,6 +95,7 @@ export function ProjectView({ d, plan, report, users, me }: { d: D; plan: Plan; 
             <p className="mt-1 text-xs text-muted-foreground">Requested by {p.requestedBy} · {fmtDate(p.requestedAt, { day: "numeric", month: "short", year: "numeric" })}</p>
           </div>
           <div className="pop-actions flex flex-wrap items-center gap-2">
+            <ShareBloom path={`/projects/${p.id}`} title={`${p.code} ${p.name}`} summary={`${p.code} ${p.name}: ${pct}% done, deadline ${fmtDate(p.deadline, { day: "numeric", month: "short", year: "numeric" })}`} />
             <ProjectStatusBadge status={p.status} />
             <PriorityBadge priority={p.priority as never} />
             {me.isAdmin && <Button variant="outline" size="sm" onClick={() => setEdit(true)}><Pencil />Edit</Button>}

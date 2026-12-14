@@ -15,6 +15,9 @@ uniform vec2 uRK[${MAX}];     // corner radius, smooth-union k
 uniform vec3 uTint, uGlowCol;
 uniform float uMix, uEdge, uLine;
 uniform vec4 uGlow;           // x, y, radius, strength
+uniform vec3 uFrost;          // clear glass: the pane's own colour and how much of it shows
+uniform float uFrostA;
+uniform float uShade;         // a darker refracted edge, which glass shows over a pale page
 
 float box(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + r; return min(max(q.x, q.y), 0.) + length(max(q, 0.)) - r; }
 float smin(float a, float b, float k){ float h = max(k - abs(a - b), 0.) / k; return min(a, b) - h * h * k * .25; }
@@ -38,17 +41,37 @@ void main(){
   float d0 = box(p - uShape[0].xy, uShape[0].zw, min(uRK[0].x, min(uShape[0].z, uShape[0].w)));
   float fill = uMix * (1. - smoothstep(-1., 1., p.x - uEdge)) * smoothstep(16., 10., d0);
 
-  vec3 smoke = vec3(.085, .09, .115) + .05 * up * (1. - depth);
-  vec3 tint = uTint * (.72 + .33 * depth) + .12 * up * (1. - depth);
-  vec3 col = mix(smoke, tint, fill);
+  // Clean, clear glass: a faint pane of the theme's colour that the page shows through, brighter
+  // at the top than the bottom, with the highlights real glass has: a crisp bright rim, a glossy
+  // band of light just inside the top edge, a glint near the top-left and a soft bounce of sky
+  // light inside the bottom edge. Where colour floods in (a confirmation, a fill) it turns solid.
+  vec4 s0 = uShape[0];
+  float rel = clamp((p.y - s0.y) / max(s0.w, 1.), -1., 1.);     // -1 top of the pill, +1 bottom
+  float inner = -d;                                             // distance in from the edge
+  vec3 pane = uFrost * (1.06 - .12 * (rel * .5 + .5));
+  vec3 tint = uTint * (.78 + .3 * depth) + .14 * up * (1. - depth);
+  vec3 col = mix(pane, tint, fill);
   vec2 q = p - uGlow.xy;
-  col += uGlowCol * uGlow.w * exp(-dot(q, q) / (uGlow.z * uGlow.z));
+  float glow = uGlow.w * exp(-dot(q, q) / (uGlow.z * uGlow.z));
+  col += uGlowCol * glow;
   col += (uTint * .6 + .5) * uLine * uMix * exp(-abs(p.x - uEdge) / 1.6);
-  col += smoothstep(3., .5, -d) * (.07 + .30 * max(up, 0.) + .06 * max(-up, 0.));
 
-  float shadow = max(.55 * smoothstep(16., -6., map(p - vec2(0., 7.))), .85 * smoothstep(2.5, 0., d));
-  float a = mix(shadow, 1., inside);
-  gl_FragColor = vec4(mix(uTint * .25 * fill, col, inside) * a, a);
+  float rimLine = exp(-abs(inner - .9) / .55);                  // a hairline of light on the edge
+  float topBand = pow(max(up, 0.), 2.) * smoothstep(10., 2., inner) * smoothstep(.2, 1.6, inner);
+  vec2 g = (p - vec2(s0.x - s0.z * .45, s0.y - s0.w * .42)) / vec2(max(s0.z, 1.) * .32, max(s0.w, 1.) * .2);
+  float glint = exp(-dot(g, g)) * (1. - fill * .5);             // the bright fleck near the top-left
+  float bounce = max(-up, 0.) * smoothstep(8., 1., inner);      // sky light caught inside the bottom
+  vec3 sky = vec3(.55, .78, 1.);
+  col = mix(col, vec3(1.), clamp(rimLine * (.55 + .45 * max(up, 0.)) + topBand * .55 + glint * .7, 0., 1.));
+  col = mix(col, sky, bounce * .35);
+  float edgeShade = uShade * exp(-abs(inner - 2.6) / 1.3) * (1. - fill);
+  col = mix(col, vec3(.12, .2, .34), edgeShade);
+  float body = clamp(mix(uFrostA, .94, fill) + rimLine * .7 + topBand * .45 + glint * .6 + bounce * .18 + glow * .6 + edgeShade * .9, 0., 1.);
+
+  float shadow = .26 * smoothstep(18., -6., map(p - vec2(0., 8.)));
+  float a = mix(shadow, body, inside);
+  // Premultiplied: the soft shadow outside is dark, the pane inside is its own colour.
+  gl_FragColor = vec4(col * body * inside, a);
 }`;
 
 export const rgb = (hex: string) => {
@@ -62,12 +85,18 @@ export const ICON = {
   trash: svg('<path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v5M14 11v5"/>'),
   sun: svg('<circle cx="12" cy="12" r="4"/><path d="M12 2.5V5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3L7 7M17 17l1.7 1.7M18.7 5.3L17 7M7 17l-1.7 1.7"/>'),
   moon: svg('<path d="M19.5 14.5a8 8 0 0 1-10-10 8 8 0 1 0 10 10z"/>'),
+  share: svg('<path d="M12 15V4M8 7.5l4-4 4 4M5 12v7h14v-7"/>'),
+  x: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
+  link: svg('<path d="M10 14a4 4 0 0 0 5.7 0l3-3A4 4 0 0 0 13 5.3l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>'),
+  mail: svg('<rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="M4 7.5l8 6 8-6"/>'),
+  send: svg('<path d="M20.5 3.5l-17 7 6.5 3 3 6.5 7.5-16.5zM10 13.5l4-4"/>'),
+  chat: svg('<path d="M4.5 5.5h15v10h-9l-4 3.5v-3.5h-2z"/>'),
 };
 
 export type Shape = { x: number; y: number; w: number; h: number; r: number; k: number };
 
 /**
- * A smoked-glass surface: Three.js draws the liquid shape from up to eight fusing pills, GSAP
+ * A liquid-glass surface: Three.js draws the liquid shape from up to eight fusing pills, GSAP
  * tweens them (`shapes`, `s`), and ordinary DOM on top carries the text, icons and hit targets.
  * The host element needs the `lg` class. Throws when WebGL is unavailable, so callers can keep a
  * plain control instead.
@@ -97,6 +126,7 @@ export class Glass {
       uTint: { value: this.tint },
       uGlowCol: { value: this.glowCol },
       uMix: { value: 0 }, uEdge: { value: 0 }, uLine: { value: 0 }, uGlow: { value: new THREE.Vector4() },
+      uFrost: { value: new THREE.Vector3(1, 1, 1) }, uFrostA: { value: 0.5 }, uShade: { value: 0 },
     };
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(w, h);
@@ -104,8 +134,20 @@ export class Glass {
     this.mesh.frustumCulled = false;
     this.layer.className = "lg-layer";
     el.append(this.renderer.domElement, this.layer);
+    this.applyTheme();
+    this.theme.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
     gsap.ticker.add(this.render);
   }
+
+  /** The pane takes the theme's frost colour and strength, and its edge shade (--lg-frost, --lg-frost-alpha, --lg-edge-shade). */
+  private applyTheme = () => {
+    const styles = getComputedStyle(this.el);
+    const [r, g, b] = gsap.utils.splitColor(styles.getPropertyValue("--lg-frost").trim() || "#ffffff");
+    this.uniforms.uFrost.value.set(r / 255, g / 255, b / 255);
+    this.uniforms.uFrostA.value = parseFloat(styles.getPropertyValue("--lg-frost-alpha")) || 0.4;
+    this.uniforms.uShade.value = parseFloat(styles.getPropertyValue("--lg-edge-shade")) || 0;
+  };
+  private readonly theme = new MutationObserver(this.applyTheme);
 
   private render = () => {
     const { uniforms: u, s } = this;
@@ -120,6 +162,7 @@ export class Glass {
 
   destroy() {
     gsap.ticker.remove(this.render);
+    this.theme.disconnect();
     this.live.forEach((animation) => animation.kill());
     gsap.killTweensOf([this.s, this.tint, this.glowCol, ...this.shapes]);
     this.mesh.geometry.dispose();

@@ -39,6 +39,7 @@ import { formatDuration, formatSpan } from "@/lib/domain/time";
 import { shortSha } from "@/lib/domain/commits";
 import { STATUSES, STATUS_LABEL, type Status } from "@/lib/domain/workflow";
 import { fmtDate, fmtDateTime, fmtTime, hoursLabel, timeAgo } from "@/lib/format";
+import { ShareBloom } from "@/components/liquid-glass/share-bloom";
 import { cn } from "@/lib/utils";
 import { SprintBadge } from "@/components/sprint-badge";
 import { ProposalForm, ProposalReview } from "./proposal-forms";
@@ -157,6 +158,7 @@ function ItemBody({ d, me, reload }: { d: Detail; me: string; reload: () => Prom
             </p>}
           </div>
           <div className="flex flex-wrap gap-2 lg:shrink-0">
+            <ShareBloom path={`/items/${item.id}`} title={`${item.projectCode} · ${item.title}`} summary={`${item.projectCode} · ${item.title} (${STATUS_LABEL[item.status as Status]})`} />
             {d.can.admin && <Button variant="outline" size="sm" onClick={() => setEdit(true)}><Pencil />Edit</Button>}
             {d.can.reschedule && sprint && <ItemDatesButton item={item} sprint={sprint} onDone={reload} requiresApproval={!d.can.admin} />}
             {d.can.admin && <DeleteControl target={{ kind: item.type, id: item.id, name: item.title, projectId: item.projectId, parentId: item.parentId }} />}

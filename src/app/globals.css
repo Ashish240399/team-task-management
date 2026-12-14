@@ -443,12 +443,14 @@
 .tt-aurora { z-index: -1; }
 .tt-burst { z-index: 2147483000; }
 
-/* Smoked-glass controls (components/liquid-glass): WebGL draws the liquid shape, this styles the
-   text, icons and hit targets laid over it. The glass is always dark, in both themes. */
+/* Liquid-glass controls (components/liquid-glass): WebGL draws the liquid shape, this styles the
+   text, icons and hit targets laid over it. The pane is clear glass in the theme's colours. */
+:root { --lg-frost: #f2f8ff; --lg-frost-alpha: 0.22; --lg-edge-shade: 0.22; }
+.dark { --lg-frost: #c6d8f5; --lg-frost-alpha: 0.11; --lg-edge-shade: 0; }
 .lg {
   position: relative;
   font: 600 15px/1 var(--font-sans);
-  color: #eceef6;
+  color: var(--foreground);
   user-select: none;
   -webkit-user-select: none;
 }
@@ -470,7 +472,7 @@
 }
 .lg-hit:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
 .lg-ico { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
-.lg-div { width: 1px; height: 28px; background: rgb(255 255 255 / 0.1); }
+.lg-div { width: 1px; height: 28px; background: var(--glass-edge); }
 .lg-cap { font-size: 12px; letter-spacing: 0.02em; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
 .lg-done { font-size: 16px; color: #fff; }
 .lg-big { font-size: 16px; }
@@ -486,13 +488,14 @@
   height: 46px;
   justify-content: center;
   border-radius: 50%;
-  border: 1.5px solid rgb(255 255 255 / 0.28);
-  background: radial-gradient(circle at 50% 25%, rgb(255 255 255 / 0.14), rgb(255 255 255 / 0.02) 70%);
+  border: 1.5px solid var(--glass-edge);
+  background: radial-gradient(circle at 50% 25%, rgb(255 255 255 / 0.5), rgb(255 255 255 / 0.05) 70%);
+  box-shadow: 0 4px 12px -4px var(--board-shadow);
   color: var(--lg-knob, #ffc83d);
 }
 .lg-knob .lg-ico { width: 24px; height: 24px; }
 .lg-stars { display: block; width: 90px; height: 50px; }
-.lg-stars i { position: absolute; width: 3px; height: 3px; border-radius: 50%; background: #cfe0ff; }
+.lg-stars i { position: absolute; width: 3px; height: 3px; border-radius: 50%; background: var(--sky); }
 
 /* The rift that opens the app after sign-in (motion/rift.tsx). */
 .tt-rift {
@@ -676,3 +679,9 @@
 }
 :root { --row-lens: linear-gradient(rgb(255 255 255 / 0.55), rgb(255 255 255 / 0.2)); }
 .dark { --row-lens: linear-gradient(rgb(255 255 255 / 0.08), rgb(255 255 255 / 0.02)); }
+/* A glass control that floats over the page (Share Bloom): only its pill and orbs take presses. */
+/* It hangs over the page rather than sitting in the row, so the row cannot squeeze it. */
+.lg.lg-float { position: absolute; flex-shrink: 0; pointer-events: none; }
+.lg-float canvas { pointer-events: none; }
+.lg-share-label { font-size: 14px; }
+.lg-share-label .lg-ico { width: 17px; height: 17px; }
