@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useId, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { DndContext, KeyboardSensor, PointerSensor, TouchSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
@@ -67,10 +67,13 @@ function PriorityGroup({ priority, items: initial, readOnly }: { priority: strin
     });
   };
 
+  // dnd-kit numbers its accessibility ids from a counter, which differs between the server and the
+  // browser when a page has several boards; React's id is the same on both.
+  const dndId = useId();
   return (
     <div className={cn("space-y-1", pending && "opacity-70")}>
       <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{priority}</p>
-      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+      <DndContext id={dndId} sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
         <SortableContext items={items.map((i) => i.id)} strategy={verticalListSortingStrategy}>
           <ul className="space-y-1">{items.map((i) => <QueueRow key={i.id} i={i} readOnly={readOnly} />)}</ul>
         </SortableContext>

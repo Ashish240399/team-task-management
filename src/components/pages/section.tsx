@@ -28,7 +28,7 @@ export function Section({ title, count, children, className, action }: { title: 
 
 export function Empty({ icon, title, hint }: { icon?: ReactNode; title: string; hint?: ReactNode }) {
   return (
-    <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed bg-card/40 p-8 text-center">
+    <div data-reveal className="glass flex flex-col items-center gap-2 rounded-xl border border-(--glass-edge) p-8 text-center">
       {icon && <div className="text-muted-foreground">{icon}</div>}
       <p className="font-medium">{title}</p>
       {hint && <p className="max-w-sm text-sm text-muted-foreground">{hint}</p>}

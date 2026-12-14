@@ -540,6 +540,22 @@
     }
   }
 
+  /* Every bordered box inside a page (info boxes, list wrappers, empty states, sub-panels) is a
+     pane of the same glass, so no screen keeps a flat box. Controls carry a data-slot and keep
+     their own look. Inside a card the pane is a lighter inset, as a second blur adds nothing. */
+  main :is(.rounded-md, .rounded-lg, .rounded-xl, .rounded-2xl):is(.border, .border-dashed):not([data-slot], [data-slot] *, button, a, input, select, textarea) {
+    border-color: var(--glass-edge);
+    background-image: var(--glass-sheen);
+    -webkit-backdrop-filter: blur(calc(var(--glass-blur) * 0.6)) saturate(var(--glass-saturate));
+    backdrop-filter: blur(calc(var(--glass-blur) * 0.6)) saturate(var(--glass-saturate));
+    box-shadow: inset 0 1px 0 0 var(--glass-highlight), 0 10px 28px -20px var(--board-shadow);
+  }
+  main :is([data-slot="card"], .glass) :is(.rounded-md, .rounded-lg, .rounded-xl, .rounded-2xl):is(.border, .border-dashed):not([data-slot], button, a, input, select, textarea) {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: inset 0 1px 0 0 var(--glass-highlight);
+  }
+
   /* Tables sit in a glass panel; the header is a frosted band. */
   [data-slot="table-container"] {
     border-radius: var(--radius-xl);

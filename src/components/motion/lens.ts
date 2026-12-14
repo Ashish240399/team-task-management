@@ -29,8 +29,11 @@ export function startRowLens() {
     const next = (last?.target as Element | null)?.closest?.<HTMLElement>(ROWS) ?? null;
     if (next === row) return;
     if (!next) return hide();
+    // A wide table scrolls sideways inside its frame: the lens covers only the visible part.
     const box = next.getBoundingClientRect();
-    const to = { x: box.left + 4, y: box.top + 3, width: box.width - 8, height: box.height - 6 };
+    const clip = next.closest('[data-slot="table-container"], .overflow-x-auto, .overflow-auto')?.getBoundingClientRect();
+    const left = Math.max(box.left, clip?.left ?? -Infinity), right = Math.min(box.right, clip?.right ?? Infinity);
+    const to = { x: left + 4, y: box.top + 3, width: Math.max(0, right - left - 8), height: box.height - 6 };
     if (!row) {
       gsap.set(lens, to);
       gsap.to(lens, { autoAlpha: 1, duration: 0.2, overwrite: "auto" });

@@ -1,5 +1,5 @@
 "use client";
-import { useState, useTransition } from "react";
+import { useId, useState, useTransition } from "react";
 import { isFinished } from "@/lib/domain/workflow";
 import { toast } from "sonner";
 import { DndContext, KeyboardSensor, PointerSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
@@ -33,6 +33,8 @@ export function ProjectBoard({ items, memberName, canDrag }: { items: ItemRow[];
   const [move, setMove] = useState<{ item: ItemRow; to: Status } | null>(null);
   const [reason, setReason] = useState("Moved on the board");
   const [pending, start] = useTransition();
+  // A stable id keeps dnd-kit's accessibility ids the same on the server and in the browser.
+  const dndId = useId();
 
   const onDragEnd = (e: DragEndEvent) => {
     const item = items.find((i) => i.id === e.active.id);
@@ -43,7 +45,7 @@ export function ProjectBoard({ items, memberName, canDrag }: { items: ItemRow[];
 
   return (
     <>
-      <DndContext sensors={sensors} onDragEnd={onDragEnd}>
+      <DndContext id={dndId} sensors={sensors} onDragEnd={onDragEnd}>
         {/* BUG-24: readable columns that scroll sideways until there's room for all six. */}
         <div className="-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-2 md:mx-0 md:px-0 2xl:grid 2xl:grid-cols-6">
           {COLUMNS.map((col) => (
@@ -78,7 +80,7 @@ export function ProjectBoard({ items, memberName, canDrag }: { items: ItemRow[];
 function Column({ id, title, count, children }: { id: string; title: string; count: number; children: React.ReactNode }) {
   const { setNodeRef, isOver } = useDroppable({ id });
   return (
-    <div ref={setNodeRef} className={cn("min-h-40 w-72 shrink-0 snap-start space-y-2 rounded-xl bg-muted/50 p-2 transition-colors 2xl:w-auto", isOver && "bg-primary/10 ring-2 ring-primary/40")}>
+    <div ref={setNodeRef} className={cn("glass min-h-40 w-72 shrink-0 snap-start space-y-2 rounded-xl p-2 ring-1 ring-(--glass-edge) transition-colors 2xl:w-auto", isOver && "bg-primary/10 ring-2 ring-primary/40")}>
       <p className="flex items-center justify-between px-1 text-sm font-semibold">{title}<span className="text-xs text-muted-foreground">{count}</span></p>
       {children}
     </div>
