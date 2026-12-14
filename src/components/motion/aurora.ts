@@ -38,8 +38,10 @@ uniform float uRimAlpha;
 uniform float uShine;
 varying vec2 vUv;
 
-const int DROPS = 36;
-float hash(float n) { return fract(sin(n) * 43758.5453); }
+const int DROPS = 28;
+// Each drop's centre (xy) and radius (z), worked out once per frame on the CPU (dropLayout below),
+// so a pixel does only a little arithmetic per drop instead of a dozen sines and cosines.
+uniform vec3 uDrops[DROPS];
 
 // On a tall, narrow screen the orbs shrink with it, or they would flood the whole page.
 float field(vec2 p, vec2 c, float r) { vec2 d = p - c; r *= uNarrow; return exp(-dot(d, d) / (r * r)); }
@@ -54,22 +56,14 @@ vec3 scene(vec2 p, float aspect, float t, vec2 lean) {
 }
 
 // The drops, as one liquid field: x is how deep inside a drop the point is (1 at its edge), yz the
-// field's slope. Each drop wanders its own slow loop; two that meet bulge together and merge.
-vec3 drops(vec2 p, float aspect, float t, vec2 lean) {
+// field's slope. Two drops that meet bulge together and merge.
+vec3 drops(vec2 p) {
   vec3 acc = vec3(0.0);
   for (int i = 0; i < DROPS; i++) {
-    float fi = float(i);
-    float a = hash(fi * 12.9898), b = hash(fi * 78.233), c = hash(fi * 39.425);
-    float r = (0.005 + 0.011 * b * b) * mix(1.0, uNarrow, 0.5);
-    // Smaller drops travel a little faster.
-    float speed = (0.45 + a * 0.6) * (1.25 - b * 0.5);
-    vec2 centre = vec2(
-      aspect * (0.5 + 0.48 * sin(t * speed + fi * 1.7 + b * 6.283) * cos(t * speed * 0.31 + c * 3.0)),
-      0.5 + 0.48 * cos(t * speed * 0.79 + fi * 2.3 + c * 6.283)
-    ) + lean * (0.4 + b);
-    vec2 d = p - centre;
+    vec3 drop = uDrops[i];
+    vec2 d = p - drop.xy;
     float dd = max(dot(d, d), 1e-7);
-    float f = (r * r) / dd;
+    float f = (drop.z * drop.z) / dd;
     acc.x += f;
     acc.yz -= 2.0 * f * d / dd;
   }
@@ -83,7 +77,7 @@ void main() {
   vec2 lean = (uPointer - 0.5) * 0.08;
   vec3 col = scene(p, aspect, t, lean);
 
-  vec3 dr = drops(p, aspect, uTime * 0.03, lean * 0.5);
+  vec3 dr = drops(p);
   float f = dr.x;
   // A crisp edge, about a pixel wide whatever the screen.
   // (Measured on a capped field: it spikes at a drop's very centre, which would blur that pixel.)
@@ -111,8 +105,24 @@ void main() {
 }
 `;
 
+const DROPS = 28;
+const hash = (n: number) => { const x = Math.sin(n) * 43758.5453; return x - Math.floor(x); };
+const DROP_SEEDS = Array.from({ length: DROPS }, (_, i) => ({ a: hash(i * 12.9898), b: hash(i * 78.233), c: hash(i * 39.425) }));
+
+/** Where each drop is at `seconds`: its own slow loop, nudged by the pointer. Smaller drops travel a little faster. */
+function dropLayout(out: THREE.Vector3[], seconds: number, aspect: number, narrow: number, pointer: THREE.Vector2) {
+  const t = seconds * 0.03;
+  const leanX = (pointer.x - 0.5) * 0.04, leanY = (pointer.y - 0.5) * 0.04;
+  DROP_SEEDS.forEach(({ a, b, c }, i) => {
+    const speed = (0.45 + a * 0.6) * (1.25 - b * 0.5);
+    const x = aspect * (0.5 + 0.48 * Math.sin(t * speed + i * 1.7 + b * 6.283) * Math.cos(t * speed * 0.31 + c * 3)) + leanX * (0.4 + b);
+    const y = 0.5 + 0.48 * Math.cos(t * speed * 0.79 + i * 2.3 + c * 6.283) + leanY * (0.4 + b);
+    out[i].set(x, y, (0.005 + 0.011 * b * b) * (1 + (narrow - 1) * 0.5));
+  });
+}
+
 /**
- * Full-screen animated background. It draws at 30fps (the motion is slow, so nobody can tell) and
+ * Full-screen animated background. It draws at 20fps (the motion is slow, so nobody can tell) and
  * draws a single still frame when motion is reduced.
  * Returns a cleanup, or null when WebGL is unavailable and the CSS gradient stays in place.
  */
@@ -136,6 +146,7 @@ export function createAurora(animate: boolean): (() => void) | null {
     uBlob: { value: [0, 1, 2, 3].map(() => new THREE.Vector3()) },
     uStrength: { value: 1 },
     uNarrow: { value: 1 },
+    uDrops: { value: Array.from({ length: DROPS }, () => new THREE.Vector3()) },
     uTint: { value: new THREE.Vector3() },
     uTintAlpha: { value: 0 },
     uRim: { value: new THREE.Vector3() },
@@ -147,7 +158,10 @@ export function createAurora(animate: boolean): (() => void) | null {
   const scene = new THREE.Scene();
   scene.add(new THREE.Mesh(geometry, material));
   const camera = new THREE.Camera();
-  const draw = () => renderer.render(scene, camera);
+  const draw = () => {
+    dropLayout(uniforms.uDrops.value, uniforms.uTime.value, uniforms.uRes.value.x / uniforms.uRes.value.y, uniforms.uNarrow.value, uniforms.uPointer.value);
+    renderer.render(scene, camera);
+  };
 
   const applyTheme = () => {
     const palette = PALETTES[document.documentElement.classList.contains("dark") ? "dark" : "light"];
@@ -162,8 +176,9 @@ export function createAurora(animate: boolean): (() => void) | null {
     draw();
   };
   const resize = () => {
-    // Full resolution (one pixel per CSS pixel), or the small drops would blur into smudges.
-    renderer.setPixelRatio(Math.min(1, window.devicePixelRatio || 1));
+    // Three quarters of the screen's resolution: enough for the small drops to stay crisp (their
+    // edges are smoothed per pixel), a little over half the work of full resolution.
+    renderer.setPixelRatio(Math.min(0.75, window.devicePixelRatio || 1));
     renderer.setSize(window.innerWidth, window.innerHeight, false);
     uniforms.uRes.value.set(window.innerWidth, window.innerHeight);
     uniforms.uNarrow.value = Math.min(1, Math.max(0.5, (window.innerWidth / window.innerHeight) * 1.05));
@@ -179,9 +194,12 @@ export function createAurora(animate: boolean): (() => void) | null {
   const point = (event: PointerEvent) => target.set(event.clientX / window.innerWidth, 1 - event.clientY / window.innerHeight);
   let frame = 0;
   let last = 0;
+  // The still first frame shows at once; the drops start moving a moment later, so the page gets the
+  // processor to itself while it loads and comes alive. Nothing is drawn while the tab is hidden.
+  const wakeAt = performance.now() + 1200;
   const loop = (now: number) => {
     frame = requestAnimationFrame(loop);
-    if (now - last < 33) return;
+    if (now < wakeAt || document.hidden || now - last < 50) return;
     last = now;
     uniforms.uTime.value = now / 1000;
     uniforms.uPointer.value.lerp(target, 0.04);
