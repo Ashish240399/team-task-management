@@ -19,6 +19,9 @@ import { unreadCountAction } from "@/app/actions/notifications";
 import { initials } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useGlide } from "@/components/motion/glide";
+import { usePushDrawer } from "@/components/motion/push-drawer";
+import { WarpedGrid } from "@/components/motion/warped-grid";
+import { Rift } from "@/components/motion/rift";
 
 type Me = { name: string; username: string; roles: string[]; isAdmin: boolean; isQa: boolean };
 
@@ -138,54 +141,83 @@ export function AppShell({ me, unread, approvals = 0, children }: { me: Me; unre
   const matches = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
   const best = hrefs.filter(matches).sort((a, b) => b.length - a.length)[0];
   const active = (href: string) => href === best;
-  // One highlight glides between the tabs instead of each tab lighting up on its own: a pill in
-  // the sidebar, a glass lens in the phone's floating dock.
+  // One highlight glides between the links instead of each lighting up on its own: a glass lens
+  // in the desktop nav pill and the phone dock, a pill in the menu behind the app.
   const sideNav = useRef<HTMLElement>(null);
   const sidePill = useRef<HTMLSpanElement>(null);
   const tabNav = useRef<HTMLElement>(null);
   const tabPill = useRef<HTMLSpanElement>(null);
+  const barNav = useRef<HTMLElement>(null);
+  const barLens = useRef<HTMLSpanElement>(null);
   useGlide(sideNav, sidePill, best, "y");
   useGlide(tabNav, tabPill, best, "x");
+  useGlide(barNav, barLens, best, "x");
+  // Desktop: the full menu lives behind the app, which tilts aside in 3D to show it.
+  const app = useRef<HTMLDivElement>(null);
+  const menuLayer = useRef<HTMLDivElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const closeMenu = () => { setMenuOpen(false); menuButton.current?.focus({ preventScroll: true }); };
+  useEffect(() => setMenuOpen(false), [pathname]);
+  usePushDrawer(app, menuLayer, menuOpen, closeMenu, pathname);
 
   return (
-    <div className="min-h-dvh md:pl-60">
+    <div className="relative min-h-dvh">
+      <Rift />
       {/* BUG-64: keyboard users can jump past the navigation. */}
       <a href="#main" className="sr-only z-50 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground focus:not-sr-only focus:fixed focus:left-3 focus:top-3">Skip to content</a>
-      {/* Desktop sidebar */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r bg-sidebar shadow-[inset_-1px_0_0_0_var(--glass-highlight)] backdrop-blur-2xl backdrop-saturate-150 md:flex">
-        <Link href="/" className="flex h-16 items-center gap-2 px-5 font-semibold">
-          <span className="flex size-8 items-center justify-center rounded-lg bg-pop text-pop-foreground shadow-[0_6px_18px_-6px_var(--pop)]"><Timer className="size-4.5" /></span>
-          <span className="font-display text-2xl font-normal leading-none">TeamTrack</span>
-        </Link>
-        <nav ref={sideNav} className="relative flex-1 space-y-4 overflow-y-auto px-3 pb-4">
-          <span ref={sidePill} aria-hidden="true" className="pointer-events-none absolute inset-x-3 top-0 h-10 rounded-lg bg-sidebar-accent opacity-0 shadow-[inset_0_1px_0_0_var(--glass-highlight),0_10px_24px_-12px_var(--primary)] before:absolute before:inset-y-2 before:left-0 before:w-1 before:rounded-full before:bg-pop before:shadow-[0_0_10px_1px_var(--pop)]" />
-          {nav.groups.map((g, gi) => (
-            <div key={gi} className="space-y-1">
-              {g.title && <p className="px-3 pt-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70">{g.title}</p>}
-              {g.items.map((n) => <SideLink key={n.href} n={n} active={active(n.href)} />)}
-            </div>
-          ))}
-        </nav>
-        <div className="border-t p-3 text-xs text-muted-foreground">{isReadOnly(me) ? "Product Manager · View all business information" : "Start the timer when you start, pause it for every break."}</div>
-      </aside>
+      {/* Desktop menu, behind the app until the app is pushed aside */}
+      <div ref={menuLayer} className="invisible fixed inset-0 hidden opacity-0 md:block">
+        {menuOpen && <WarpedGrid />}
+        <aside className="absolute inset-y-0 left-0 flex w-72 flex-col">
+          <Link href="/" data-drawer-item className="flex h-16 items-center gap-2 px-6 font-semibold">
+            <span className="flex size-8 items-center justify-center rounded-lg bg-pop text-pop-foreground shadow-[0_6px_18px_-6px_var(--pop)]"><Timer className="size-4.5" /></span>
+            <span className="font-display text-2xl font-normal leading-none">TeamTrack</span>
+          </Link>
+          <nav ref={sideNav} aria-label="All pages" className="no-scrollbar relative flex-1 space-y-4 overflow-y-auto px-4 pb-4">
+            <span ref={sidePill} aria-hidden="true" className="pointer-events-none absolute inset-x-4 top-0 h-10 rounded-lg bg-sidebar-accent opacity-0 shadow-[inset_0_1px_0_0_var(--glass-highlight),0_10px_24px_-12px_var(--primary)] before:absolute before:inset-y-2 before:left-0 before:w-1 before:rounded-full before:bg-pop before:shadow-[0_0_10px_1px_var(--pop)]" />
+            {nav.groups.map((g, gi) => (
+              <div key={gi} className="space-y-1">
+                {g.title && <p data-drawer-item className="px-3 pt-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70">{g.title}</p>}
+                {g.items.map((n) => <SideLink key={n.href} n={n} active={active(n.href)} />)}
+              </div>
+            ))}
+          </nav>
+          <p data-drawer-item className="px-6 pb-6 text-xs text-muted-foreground">{isReadOnly(me) ? "Product Manager · View all business information" : "Start the timer when you start, pause it for every break."}</p>
+        </aside>
+      </div>
 
-      {/* Top bar */}
-      <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/75 px-4 backdrop-blur-2xl md:bg-background/45 backdrop-saturate-150 md:h-16 md:px-6">
-        <Link href="/" className="flex items-center gap-2 font-semibold md:hidden">
-          <span className="flex size-7 items-center justify-center rounded-lg bg-pop text-pop-foreground shadow-[0_6px_18px_-6px_var(--pop)]"><Timer className="size-4" /></span>
-          <span className="font-display text-xl font-normal leading-none">TeamTrack</span>
-        </Link>
-        <div className="ml-auto flex items-center gap-1">
-          {isReadOnly(me) && <span className="mr-2 rounded-md bg-muted px-2 py-1 text-xs font-medium">Read-only access</span>}
-          <ThemeSelector />
-          <Bell_ initial={unread} />
-          <UserMenu me={me} />
-        </div>
-      </header>
+      <div ref={app} className="relative min-h-dvh">
+        {/* Top bar */}
+        <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/75 px-4 backdrop-blur-2xl md:bg-background/45 backdrop-saturate-150 md:h-16 md:px-6">
+          <Button ref={menuButton} variant="ghost" size="icon" className="hidden size-10 md:inline-flex" aria-label="Menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}><Menu className="size-5" /></Button>
+          <Link href="/" className="flex items-center gap-2 font-semibold">
+            <span className="flex size-7 items-center justify-center rounded-lg bg-pop text-pop-foreground shadow-[0_6px_18px_-6px_var(--pop)] md:size-8"><Timer className="size-4 md:size-4.5" /></span>
+            <span className="font-display text-xl font-normal leading-none md:text-2xl">TeamTrack</span>
+          </Link>
+          {/* Desktop navigation: a liquid-glass pill whose lens springs to the current page */}
+          <nav ref={barNav} aria-label="Main" className="tt-dock relative mx-auto hidden h-11 items-stretch rounded-full p-1 md:flex">
+            <span ref={barLens} aria-hidden="true" className="tt-dock-lens pointer-events-none absolute inset-y-1 left-0 w-16 rounded-full opacity-0" />
+            {nav.groups[0].items.map((n) => (
+              <Link key={n.href} href={n.href} title={n.label} aria-current={active(n.href) ? "page" : undefined} className={cn("relative flex items-center gap-2 rounded-full px-3.5 text-sm font-medium text-muted-foreground transition-colors duration-300 hover:text-foreground xl:px-4", active(n.href) && "text-foreground")}>
+                <LinkIcon icon={n.icon} className="size-4.5" />
+                <span className="sr-only xl:not-sr-only">{n.short}</span>
+                {!!n.badge && <span className="rounded-full bg-destructive px-1.5 text-[11px] font-semibold leading-5 text-white">{n.badge}</span>}
+              </Link>
+            ))}
+          </nav>
+          <div className="ml-auto flex items-center gap-1 md:ml-0">
+            {isReadOnly(me) && <span className="mr-2 rounded-md bg-muted px-2 py-1 text-xs font-medium">Read-only access</span>}
+            <ThemeSelector />
+            <Bell_ initial={unread} />
+            <UserMenu me={me} />
+          </div>
+        </header>
 
-      {!isReadOnly(me) && <TimerBar />}
+        {!isReadOnly(me) && <TimerBar />}
 
-      <main id="main" tabIndex={-1} className="mx-auto max-w-6xl px-4 pb-[calc(12rem+env(safe-area-inset-bottom))] pt-4 outline-none md:px-6 md:pb-12 md:pt-6">{children}</main>
+        <main id="main" tabIndex={-1} className="mx-auto max-w-6xl px-4 pb-[calc(12rem+env(safe-area-inset-bottom))] pt-4 outline-none md:px-6 md:pb-12 md:pt-6">{children}</main>
+      </div>
 
       {/* Mobile bottom tabs: a floating glass dock; the page fades out beneath it. */}
       <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 bottom-0 z-30 h-28 bg-linear-to-t from-background to-transparent md:hidden" />

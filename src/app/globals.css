@@ -432,3 +432,79 @@
 }
 .tt-aurora { z-index: -1; }
 .tt-burst { z-index: 2147483000; }
+
+/* Smoked-glass controls (components/liquid-glass): WebGL draws the liquid shape, this styles the
+   text, icons and hit targets laid over it. The glass is always dark, in both themes. */
+.lg {
+  position: relative;
+  font: 600 15px/1 var(--font-sans);
+  color: #eceef6;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.lg canvas { position: absolute; inset: 0; display: block; }
+.lg-layer { position: absolute; left: 50%; top: 50%; }
+.lg-item { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 8px; white-space: nowrap; pointer-events: none; }
+.lg-hit {
+  pointer-events: auto;
+  cursor: pointer;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  justify-content: center;
+  border-radius: 999px;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.lg-hit:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
+.lg-ico { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.lg-div { width: 1px; height: 28px; background: rgb(255 255 255 / 0.1); }
+.lg-cap { font-size: 12px; letter-spacing: 0.02em; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.lg-done { font-size: 16px; color: #fff; }
+.lg-big { font-size: 16px; }
+.lg-bubble {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.5px solid color-mix(in srgb, var(--c), white 45%);
+  background: radial-gradient(circle at 35% 30%, #fff8, transparent 60%);
+}
+.lg-knob {
+  width: 46px;
+  height: 46px;
+  justify-content: center;
+  border-radius: 50%;
+  border: 1.5px solid rgb(255 255 255 / 0.28);
+  background: radial-gradient(circle at 50% 25%, rgb(255 255 255 / 0.14), rgb(255 255 255 / 0.02) 70%);
+  color: var(--lg-knob, #ffc83d);
+}
+.lg-knob .lg-ico { width: 24px; height: 24px; }
+.lg-stars { display: block; width: 90px; height: 50px; }
+.lg-stars i { position: absolute; width: 3px; height: 3px; border-radius: 50%; background: #cfe0ff; }
+
+/* The rift that opens the app after sign-in (motion/rift.tsx). */
+.tt-rift {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483600;
+  width: 100vw;
+  height: 100dvh;
+  pointer-events: none;
+}
+
+/* The app while the 3D menu is open (motion/push-drawer.ts): a viewport-sized card swung aside. */
+.tt-pushed {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  cursor: pointer;
+  background-color: var(--background);
+  background-image:
+    radial-gradient(40rem 32rem at 12% 8%, var(--aurora-1), transparent 70%),
+    radial-gradient(36rem 30rem at 88% 18%, var(--aurora-2), transparent 70%);
+  box-shadow: -28px 0 70px -10px var(--board-shadow), 0 0 0 1px var(--glass-edge);
+  will-change: transform;
+}
+.tt-pushed * { pointer-events: none; }

@@ -6,6 +6,7 @@ import { Bot, Monitor, Moon, Sparkles, Sun, SunMoon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { companionEnabled, setCompanionEnabled } from "@/components/motion/companion-events";
+import { GlassThemeSwitch } from "@/components/liquid-glass/glass-theme-switch";
 import { alwaysAnimate, deviceReducesMotion, setAlwaysAnimate } from "@/components/motion/gsap";
 
 export function ThemeSelector() {
@@ -22,8 +23,9 @@ export function ThemeSelector() {
     <DropdownMenuTrigger asChild>
       <Button type="button" variant="ghost" size="icon" aria-label="Change theme"><SunMoon aria-hidden="true" /></Button>
     </DropdownMenuTrigger>
-    <DropdownMenuContent align="end">
+    <DropdownMenuContent align="end" className="min-w-60">
       <DropdownMenuLabel>Appearance</DropdownMenuLabel>
+      <GlassThemeSwitch />
       <DropdownMenuSeparator />
       <DropdownMenuRadioGroup aria-label="Theme" value={theme ?? "system"} onValueChange={setTheme}>
         <DropdownMenuRadioItem value="light"><Sun aria-hidden="true" />Light</DropdownMenuRadioItem>

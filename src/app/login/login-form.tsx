@@ -9,6 +9,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { loginAction } from "@/app/actions/auth";
 import { ThemeSelector } from "@/components/theme-selector";
 import { Tilt } from "@/components/motion/tilt";
+import { markArrival } from "@/components/motion/rift";
 
 export function LoginForm({ next = "/" }: { next?: string }) {
   const [username, setUsername] = useState("");
@@ -31,8 +32,10 @@ export function LoginForm({ next = "/" }: { next?: string }) {
             if (!username.trim() || !password) return setError("Enter your username and password.");
             setError(null);
             start(async () => {
+              // A successful sign-in redirects from inside the action; the app then opens with the rift.
+              markArrival(true);
               const r = await loginAction({ username, password, remember: true, next });
-              if (r && !r.ok) setError(r.error);
+              if (r && !r.ok) { markArrival(false); setError(r.error); }
             });
           }}
         >
